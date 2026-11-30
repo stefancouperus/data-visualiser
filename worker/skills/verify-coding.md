@@ -5,3 +5,5 @@ For each candidate read the code, category and definition first. Determine exact
 If the label means absence or non-occurrence, require a clear denial of that particular proposition. Silence, uncertainty, lack of detail or the absence of evidence does not demonstrate "none". A question can identify what a short response refers to. Its wording alone cannot establish anything the participant did not confirm. For a repeated sublabel, compare the other supplied branches and keep the proposed branch only when its referent is clear. A nearby topic or shared word is insufficient.
 
 Keep a candidate only if its coding is clear and specific without supplying additional facts or material qualifications. It is appropriate to keep none. Use candidate IDs exactly. Do not propose, rewrite or correct labels, quotations or assignments.
+
+If a student-confirmed category is supplied, use it as the question’s established topic. The candidate still needs evidence in the participant’s answer for the specific sublabel. A category link supplies no frequency, attitude, or action. Check only the supplied candidates and keep none if none fit.

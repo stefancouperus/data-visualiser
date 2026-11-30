@@ -1,5 +1,6 @@
 import { structuredAnswer } from "./bot-response.js";
 import { labelKey, supportingQuote } from "./coding.js";
+import { categoryOptions } from "./interview-category-review.js";
 
 const sentenceReader =
   typeof Intl.Segmenter === "function"
@@ -36,6 +37,36 @@ function numberedExtracts(text, passageNumber) {
   });
 }
 
+// Short answers to a confirmed question often express their entire meaning in
+// one sentence. Give that evidence a selectable ID before the first request.
+export function linkedAnswerExtracts(context) {
+  if (!context.guide.confirmedCategory) return context;
+  return {
+    ...context,
+    passages: context.passages.map((p, i) => {
+      if (p.text.length > 400) return p;
+      const extracts = numberedExtracts(p.text, i + 1);
+      return extracts.length && extracts.length <= 6 ? { ...p, extracts } : p;
+    }),
+  };
+}
+
+export function readExtractCitations(rows, passages) {
+  const byId = new Map(passages.map((p) => [p.id, p]));
+  return rows.flatMap((row) => {
+    if (row?.extractId === undefined) return [row];
+    const passage = byId.get(row.id);
+    const extract = passage?.extracts?.find((e) => e.id === row.extractId);
+    if (!extract) return [];
+    // If both forms are supplied, the quoted words must belong to this
+    // extract too. A question quotation cannot be rescued by a plausible ID.
+    const quote = row.quote
+      ? supportingQuote(extract.text, row.quote)
+      : extract.text;
+    return quote ? [{ ...row, quote }] : [];
+  });
+}
+
 // Ask once for exact evidence for an existing proposal. Rechecking never
 // authorises a new code or a different passage, and cannot displace valid work.
 export async function recoverQuotations(
@@ -50,9 +81,24 @@ export async function recoverQuotations(
     supported = new Set();
   function candidate(row) {
     const p = passages.get(row?.id);
-    const entry =
-      typeof row?.code === "string" && allowed.get(labelKey(row.code));
-    return p && entry ? { p, entry, key: pair(p.id, entry.label) } : null;
+    if (!p || typeof row?.code !== "string") return null;
+    const entry = allowed.get(labelKey(row.code));
+    if (entry)
+      return {
+        p,
+        code: entry.label,
+        leaf: entry.sourceLabel || entry.label,
+        key: pair(p.id, entry.label),
+      };
+    // A supported shared sublabel can be checked for its words without
+    // inventing a branch. The downstream category chooser stays unresolved.
+    const matching = categoryOptions(context.guide, row.code);
+    if (!matching.length) return null;
+    const leaf = matching[0].sourceLabel || matching[0].label;
+    const ambiguous = matching.length > 1;
+    if (!ambiguous && !context.guide.confirmedCategory) return null;
+    const code = ambiguous ? leaf : matching[0].label;
+    return { p, code, leaf, ambiguous, key: pair(p.id, code) };
   }
   for (const row of suggestions) {
     const c = candidate(row);
@@ -70,13 +116,16 @@ export async function recoverQuotations(
       supportingQuote(c.p.precedingQuestion, row.quote)
     )
       continue;
-    unresolved.set(c.key, c);
+    unresolved.set(c.key, {
+      ...c,
+      needsCategory: c.ambiguous || row.needsCategory === true,
+    });
   }
   if (!unresolved.size) return suggestions;
   const relevant = [...unresolved.values()];
   const ids = new Set(relevant.map((c) => c.p.id));
   const leaf = (entry) => labelKey(entry.sourceLabel || entry.label);
-  const meanings = new Set(relevant.map((c) => leaf(c.entry)));
+  const meanings = new Set(relevant.map((c) => labelKey(c.leaf)));
   const vocabulary = context.guide.vocabulary.filter((entry) =>
     meanings.has(leaf(entry)),
   );
@@ -102,13 +151,14 @@ export async function recoverQuotations(
     const answer = await requestTutor({
       skill: "coding",
       question:
-        'Check only the supplied proposed (passage ID, code) pairs. Their earlier quotations could not be found in the answer. Reread the original language and decide independently whether each precise code and category fits. If an offered extract from that answer supports the code, return its extractId, passage id, exact approved code and a reason. The app will retrieve the original words. The preceding question is context only. A valid reference to an irrelevant extract is still unsupported. Return {"suggestions":[]} when evidence or category is uncertain. No other assignments are authorised.',
+        'Check only the supplied proposed (passage ID, code) pairs. Their earlier quotations could not be found in the answer. Decide independently whether the participant’s words support the proposed meaning. If so, return the best matching extractId from that answer, passage id, code exactly as given in proposedPairs, and a reason. The app will retrieve its original words. If a pair has needsCategory:true, check only the shared sublabel and leave the category for the student. An optional guide.confirmedCategory establishes the topic, even for brief answers; only the answer establishes the sublabel. The preceding question is context only. Return {"suggestions":[]} if there is no supporting extract.',
       context: {
         guide: { ...context.guide, vocabulary },
         passages: answers,
-        proposedPairs: relevant.map(({ p, entry }) => ({
+        proposedPairs: relevant.map(({ p, code, ambiguous }) => ({
           id: p.id,
-          code: entry.label,
+          code,
+          ...(ambiguous && { needsCategory: true }),
         })),
       },
     });
@@ -128,7 +178,12 @@ export async function recoverQuotations(
         : extractsByPassage.get(c.p.id)?.get(row.extractId);
     if (!quote) continue;
     fixed.add(c.key);
-    repairs.push({ ...row, code: c.entry.label, quote });
+    repairs.push({
+      ...row,
+      code: c.code,
+      quote,
+      ...(unresolved.get(c.key).needsCategory && { needsCategory: true }),
+    });
   }
   return [
     ...suggestions.filter((row) => {

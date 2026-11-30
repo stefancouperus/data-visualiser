@@ -51,14 +51,23 @@ export async function verifyMissedSuggestions(
     }));
   const ids = new Set(candidates.map((c) => c.id));
   let question =
-    'Independently verify these proposed assignments. Keep only candidate IDs whose exact code and branch are clearly supported by the quoted words read in their answer. Check the actor, activity, timing and any negation. A reference to a similar activity or a lack of information is insufficient. Prefer to leave a doubtful interpretation for manual coding. An empty keep array is valid. Return only {"keep":[...]} using supplied candidate IDs.';
+    'Independently verify these proposed assignments. Check the actor, activity, timing and any negation. A reference to a similar activity or a lack of information is insufficient. Prefer to leave a doubtful interpretation for manual coding. An empty keep array is valid. Return only {"keep":[...]} using supplied candidate IDs.';
+  question += guide.confirmedCategory
+    ? " The student has already established the topic in confirmedCategory, including when the interview question is withheld. Assess what the participant says about that topic. Their words must support the sublabel itself. A brief answer need not repeat the topic."
+    : " Check that the topic is established by the answer or the supplied preceding question, and the participant’s own words support the exact code in context.";
   for (let attempt = 0; attempt < 2; attempt++) {
     // Transport failures pause the draft. Only an unreadable verdict triggers
     // a second request for the same, already checked candidates.
     const response = await requestTutor({
       skill: "verifyCoding",
       question,
-      context: { passages: answers, candidates },
+      context: {
+        passages: answers,
+        candidates,
+        ...(guide.confirmedCategory && {
+          confirmedCategory: guide.confirmedCategory,
+        }),
+      },
     });
     let verdict;
     try {

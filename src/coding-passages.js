@@ -29,6 +29,10 @@ export const speakerTag = (text) => {
   return match?.[1] || match?.[2]?.trim() || "";
 };
 
+// A caller uses this on an identified interviewer turn.
+export const questionWithoutSpeaker = (text) =>
+  text.trim().replace(speakerPrefix, "").trim();
+
 function originalTurns(originals) {
   const turns = [];
   for (const p of originals) {
@@ -42,7 +46,7 @@ function originalTurns(originals) {
 
 // Evaluate a complete turn even when the reader displays it in several pieces.
 // Only the immediately following answer in that interview can use its question.
-export function interviewPassageScope(originals) {
+export function interviewPassageScope(originals, isLinkedWording) {
   const included = new Set(),
     questions = new Map(),
     previous = new Map();
@@ -88,7 +92,7 @@ export function interviewPassageScope(originals) {
       !mixed &&
       !administrative &&
       text.length <= 1200 &&
-      /[?？]/u.test(content) &&
+      (/[?？]/u.test(content) || isLinkedWording?.(content)) &&
       !proceduralQuestion.test(content)
         ? text
         : "";

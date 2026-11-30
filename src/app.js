@@ -2745,6 +2745,42 @@ async function ask(question, skill, intent = "") {
   if (requesting) throw Error("A tutor request is already pending.");
   if (!botURL)
     throw Error("The workshop tutor service has not been connected.");
+  // Coding requests from a figure's passage reader use the same category
+  // restrictions and project review as requests made in Code interviews.
+  const interview = getData();
+  if (
+    skill === "coding" &&
+    isInterview(interview) &&
+    interviews(interview).established &&
+    approvedBook(interview).some((entry) => entry.category)
+  ) {
+    const selected = selectedPassages();
+    if (!selected.length)
+      throw Error("Select the passages you want the bot to code.");
+    const sources = [...new Set(selected.map((p) => p.source))];
+    const state = interviews(interview);
+    bot = false;
+    lastQuestion = "";
+    if (step !== 1) goto(1);
+    else render();
+    if (state.draft) {
+      notice("Finish the current coding review before starting another.");
+      return;
+    }
+    await handleInterview(
+      "iv-auto",
+      {
+        dataset: {},
+        scopeRequest: {
+          scope: "selected",
+          sources,
+          passageIds: selected.map((p) => p.id),
+        },
+      },
+      interview,
+    );
+    return;
+  }
   if (!botSession()) {
     openBot(question);
     if (skill === "coding") {

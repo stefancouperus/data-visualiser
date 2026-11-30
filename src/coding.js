@@ -230,6 +230,10 @@ function validateSuggestions(raw, passages, guide, newLabelLimit, excluded) {
     if (excluded) excluded[reason] = (excluded[reason] || 0) + 1;
   };
   for (const entry of raw) {
+    if (entry?.needsCategory === true) {
+      skip("label");
+      continue;
+    }
     const source = sources.get(entry?.id);
     if (source === undefined) {
       skip("passage");
@@ -479,7 +483,19 @@ export function applyCodingBatch(d, pending, guide = codingGuide(d)) {
         targetIds.has(p.id),
       )
     : [...targetIds].map((id) => byId.get(id)).filter(Boolean);
-  const valid = checkedCollectedSuggestions(pending, targets, activeGuide);
+  const excluded = {};
+  const valid = checkedCollectedSuggestions(
+    pending,
+    targets,
+    activeGuide,
+    excluded,
+  );
+  if (guide.mode === "deductive" && excluded.capacity)
+    throw Error(
+      secondLook
+        ? "Choose up to two additional suggestions per passage. Untick another suggestion or leave a category choice uncoded, then apply your review again."
+        : "A passage can have up to two bot-suggested labels in this review, including labels already applied. Untick another suggestion or leave a category choice uncoded, then apply your review again.",
+    );
   const oldMeanings =
     guide.mode === "deductive" &&
     new Map(guide.vocabulary.map((e) => [key(e.label), e.definition]));

@@ -3,6 +3,7 @@ import { test, expect } from "@playwright/test";
 import { fresh } from "../../src/project.js";
 import { corpus, texts } from "../../src/import.js";
 import { newView } from "../../src/analysis.js";
+import { bookEntries } from "../../src/coding.js";
 
 const fare = "The fare has doubled.";
 const waits = "I waited for an hour.";
@@ -128,6 +129,91 @@ function assignments(dataset) {
 function expected(source, text, code) {
   return { source, text, codes: [code], evidence: [{ code, quote: text }] };
 }
+
+test("one confirmed question scopes two interviews even when questions are withheld, while a different question stays open for review", async ({
+  page,
+}) => {
+  const question = "How often do you visit clubs?";
+  const saved = project({
+    One: [
+      "Interviewer: " + question,
+      "P: Usually monthly.",
+      "Interviewer: How often do you get updates?",
+      "P: Also monthly.",
+    ],
+    Two: ["Interviewer: " + question, "P: Roughly monthly."],
+  });
+  saved.datasets[0].coding.book = bookEntries(
+    ["Clubs", "Councils"].map((branch) => ({
+      category: "Contacts › " + branch,
+      label: "Monthly",
+      definition: "Once a month",
+    })),
+  );
+  const calls = [];
+  await page.addInitScript(() => sessionStorage.setItem("dv-session", "test"));
+  await page.route("https://tutor.example.test/ask", (route) => {
+    const { context } = route.request().postDataJSON();
+    calls.push(context);
+    const suggestions = context.passages.flatMap((p) =>
+      (context.guide.confirmedCategory
+        ? ["Clubs › Monthly", "Councils › Monthly"]
+        : ["Monthly"]
+      ).map((code) => ({
+        id: p.id,
+        code,
+        quote: "monthly",
+      })),
+    );
+    return route.fulfill({ json: { answer: JSON.stringify({ suggestions }) } });
+  });
+  await open(page, saved);
+  await button(page, "Link questions to categories").click();
+  await page.locator("#iv-link-question").selectOption({ label: question });
+  await expect(page.locator("#iv-link-count")).toContainText(
+    "2 answers in 2 interviews",
+  );
+  await page.locator("#iv-link-category").selectOption("Contacts › Clubs");
+  await button(page, "Confirm link").click();
+  await expect(page.locator("#iv-link-status")).toHaveText("Link saved.");
+  await page
+    .getByRole("dialog")
+    .getByRole("button", { name: "Close", exact: true })
+    .click();
+  await choose(page, "iv-auto", "all");
+  await page.locator("#iv-use-questions").uncheck();
+  await submit(page);
+  await button(page, "Review suggested coding").click();
+  const scoped = calls.filter(
+    (c) => c.guide.confirmedCategory === "Contacts › Clubs",
+  );
+  expect(scoped.flatMap((c) => c.passages.map((p) => p.text))).toEqual(
+    expect.arrayContaining(["P: Usually monthly.", "P: Roughly monthly."]),
+  );
+  for (const c of scoped)
+    expect(c.guide.vocabulary.map((e) => e.category)).toEqual([
+      "Contacts › Clubs",
+    ]);
+  for (const c of calls)
+    expect(c.passages.every((p) => !p.precedingQuestion)).toBe(true);
+  await expect(page.locator("[name=iv-match]:checked")).toHaveCount(2);
+  const choice = page.locator("[data-category-choice]");
+  await expect(choice).toHaveCount(1);
+  await expect(choice).toHaveValue("");
+  await expect(choice).toContainText("Contacts › Councils › Monthly");
+  await apply(page);
+  const [d] = (await save(page)).datasets;
+  expect(d.coding.questionLinks).toEqual([
+    { question, category: "Contacts › Clubs" },
+  ]);
+  expect(assignments(d).map((p) => [p.source, p.codes])).toEqual([
+    ["One", ["Clubs › Monthly"]],
+    ["Two", ["Clubs › Monthly"]],
+  ]);
+  expect(d.passages.find((p) => p.text === "P: Also monthly.").codes).toEqual(
+    [],
+  );
+});
 
 test("pooled discovery includes and reviews one passage from each of eleven interviews", async ({
   page,
@@ -557,21 +643,20 @@ test("repeated sublabels without a shared question require an explicit category 
       .locator(".iv-match")
       .filter({ has: tab.locator(".iv-chip", { hasText: name }) })
       .getByRole("checkbox");
-  const club = "Organisation › Clubs › Monthly",
-    council = "Organisation › Councils › Monthly";
-  await expect(page.getByRole("dialog")).toContainText(
-    "suggestion starts unticked",
-  );
-  await expect(tick(page, club)).not.toBeChecked();
-  await expect(tick(page, council)).not.toBeChecked();
-  await expect(tick(page, "Access")).toBeChecked();
-  await tick(page, club).check();
+  const choice = (tab, index) =>
+    tab.locator("[data-category-choice]").nth(index);
+  await expect(page.getByRole("dialog")).toContainText("Which category fits?");
+  await expect(choice(page, 0)).toHaveValue("");
+  await expect(choice(page, 1)).toHaveValue("");
+  await expect(choice(page, 0)).toContainText("Organisation › Clubs › Monthly");
+  await expect(tick(page, "Transport › Access")).toBeChecked();
+  await choice(page, 0).selectOption("Clubs › Monthly");
   await page
     .getByRole("dialog")
     .getByRole("button", { name: "Close", exact: true })
     .click();
   await button(page, "Review suggested coding").click();
-  await expect(tick(page, club)).toBeChecked();
+  await expect(choice(page, 0)).toHaveValue("Clubs › Monthly");
   await page
     .getByRole("dialog")
     .getByRole("button", { name: "Close", exact: true })
@@ -579,8 +664,8 @@ test("repeated sublabels without a shared question require an explicit category 
   const reopened = await page.context().newPage();
   await open(reopened, await save(page));
   await button(reopened, "Review suggested coding").click();
-  await expect(tick(reopened, club)).toBeChecked();
-  await expect(tick(reopened, council)).not.toBeChecked();
+  await expect(choice(reopened, 0)).toHaveValue("Clubs › Monthly");
+  await expect(choice(reopened, 1)).toHaveValue("");
   await apply(reopened);
   const [result] = (await save(reopened)).datasets;
   expect(result.passages[0].codes.sort()).toEqual([
@@ -648,8 +733,18 @@ test("a confirmed interviewer tag supplies questions as optional read-only conte
       .setChecked(include);
     await submit(page);
     await button(page, "Review suggested coding").click();
-    await expect(page.locator("[name=iv-match]")).toHaveCount(include ? 2 : 0);
+    await expect(page.locator("[data-category-choice]")).toHaveCount(
+      include ? 2 : 0,
+    );
     if (include) {
+      for (const [i, code] of [
+        "Clubs › Monthly",
+        "Councils › Monthly",
+      ].entries()) {
+        const picker = page.locator("[data-category-choice]").nth(i);
+        await expect(picker).toHaveValue("");
+        await picker.selectOption(code);
+      }
       const firstAnswer = page.locator(".iv-review-passage").first();
       await firstAnswer.locator("details > summary").click();
       await expect(firstAnswer).toContainText(first);

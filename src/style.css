@@ -1246,6 +1246,10 @@ label.tick, label.iv-match { cursor: pointer; }
 .iv-stage h3 { font-size: .97rem; margin: .65rem 0 .25rem; }
 .iv-stage p { margin: .4rem 0 .55rem; }
 .iv-workflow button { width: auto; margin: .18rem 0; }
+#iv-link-editor select { width: 100%; min-width: 0; }
+#iv-link-manual[hidden] { display: none; }
+.iv-question-link { padding: .65rem 0; border-top: 1px solid var(--line); overflow-wrap: anywhere; }
+.iv-question-link .action-row { margin-top: .3rem; }
 .iv-stage-actions { display: flex; gap: .5rem; flex-wrap: wrap; align-items: center; }
 .iv-workflow .iv-legend { max-height: 8rem; overflow: auto; }
 .iv-workflow .iv-legend > div { display: flex; gap: .2rem .45rem; align-items: baseline; flex-wrap: wrap; }

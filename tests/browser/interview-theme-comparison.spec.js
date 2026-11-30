@@ -3,6 +3,7 @@ import { readFile } from "node:fs/promises";
 import { fresh } from "../../src/project.js";
 import { corpus } from "../../src/import.js";
 import { newView } from "../../src/analysis.js";
+import { backupContents } from "./backup-helpers.js";
 
 const button = (scope, name) =>
   scope.getByRole("button", { name, exact: true });
@@ -81,6 +82,91 @@ const cell = (figure, theme, comparison) =>
   figure.locator(
     `[data-pattern-row][data-theme="${theme}"][data-comparison="${comparison}"]`,
   );
+
+test("coding a highlight from a figure sends only that quotation under its parent's confirmed category", async ({
+  page,
+}) => {
+  const p = project();
+  const d = p.datasets[0];
+  const original = d.passages.find((r) => r.id === "a1");
+  original.codes = ["Kosten"];
+  d.coding.book = [
+    { label: "Kosten", category: "Prijs", definition: "Reiskosten." },
+    {
+      label: "Zomertoeslag",
+      category: "Prijs",
+      definition: "Een seizoensgebonden verhoging.",
+    },
+    { label: "Wachttijd", category: "Tijd", definition: "Wachten." },
+  ];
+  d.coding.questionLinks = [
+    { question: "Wat vond u van de prijs?", category: "Prijs" },
+  ];
+  const selection = "vooral in de zomer";
+  await page.addInitScript(() => sessionStorage.setItem("dv-session", "test"));
+  const calls = [];
+  await page.route("**/ask", (route) => {
+    const { context } = route.request().postDataJSON();
+    calls.push(context);
+    return route.fulfill({
+      json: {
+        answer: JSON.stringify({
+          suggestions: [
+            {
+              id: context.passages[0].id,
+              code: "Zomertoeslag",
+              quote: selection,
+            },
+          ],
+        }),
+      },
+    });
+  });
+  await open(page, p);
+  await page.locator('[data-act="passages"]').first().click();
+  await page.locator('[data-passage-text="a1"]').evaluate((el, words) => {
+    const range = document.createRange();
+    const start = el.textContent.indexOf(words);
+    range.setStart(el.firstChild, start);
+    range.setEnd(el.firstChild, start + words.length);
+    getSelection().removeAllRanges();
+    getSelection().addRange(range);
+  }, selection);
+  await button(page, "Use highlighted words as a passage").click();
+  await page.getByText("Code with the Data bot", { exact: true }).click();
+  await button(page, "Suggest codes for selected passages").click();
+  await expect(page.locator("[name=iv-example]:checked")).toHaveCount(1);
+  await expect(page.locator("#iv-use-questions")).toBeChecked();
+  await page.locator("#iv-use-questions").uncheck();
+  expect(calls).toHaveLength(0);
+  await button(page, "Send to bot for coding").click();
+  await page
+    .locator(".iv-review")
+    .getByRole("button", { name: "Review suggested coding" })
+    .click();
+  expect(calls).toHaveLength(1);
+  expect(calls[0].guide.confirmedCategory).toBe("Prijs");
+  expect(calls[0].guide.vocabulary.map((e) => e.label)).toEqual([
+    "Kosten",
+    "Zomertoeslag",
+  ]);
+  expect(calls[0].passages.map((answer) => answer.text)).toEqual([selection]);
+  expect(calls[0].passages[0].precedingQuestion).toBeUndefined();
+  expect(JSON.stringify(calls[0])).not.toContain(original.text);
+  await expect(page.locator(".iv-match q")).toHaveText(selection);
+  await button(page, "Apply reviewed coding").click();
+  const download = page.waitForEvent("download");
+  await button(page, "Save coding project").click();
+  const chunks = [];
+  for await (const chunk of await (await download).createReadStream())
+    chunks.push(chunk);
+  const saved = backupContents(Buffer.concat(chunks)).datasets[0].passages;
+  expect(
+    saved
+      .filter((r) => r.codes.includes("Zomertoeslag"))
+      .map((r) => [r.parent, r.text]),
+  ).toEqual([["a1", selection]]);
+});
 
 test("one interview shows recurring themes and opens a jointly coded original passage", async ({
   page,

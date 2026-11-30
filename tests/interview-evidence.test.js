@@ -271,10 +271,14 @@ test("a single quote correction keeps verified work, stays within approved pairs
       },
     );
     const valid = checkedSuggestions(found, d.passages, guide);
+    assert.deepEqual(
+      found.filter((row) => row.needsCategory).map((row) => row.code),
+      fixes.length ? ["Monthly"] : [],
+    );
     assert.equal(calls, 2);
     assert.deepEqual(
       valid.map((r) => r.code),
-      fixes.length ? ["Price", "Travel › Monthly"] : ["Price"],
+      ["Price"],
     );
   }
 });

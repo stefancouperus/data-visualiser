@@ -1,4 +1,12 @@
-import { codingSelection, interviewPassageScope } from "./coding-passages.js";
+import { questionLink, questionsForLinks } from "./interview-question-links.js";
+import {
+  guideForQuestionCategory,
+  prepareCategoryReview,
+  splitCategorySuggestions,
+  fullCodePath,
+  reviewCategoryKey,
+} from "./interview-category-review.js";
+import { codingSelection } from "./coding-passages.js";
 import {
   chooseCodingPassages,
   showQuestionPreview,
@@ -28,6 +36,7 @@ import {
   codingLimits,
   discoveryLimit,
 } from "./coding.js";
+import { manageQuestionLinks } from "./interview-question-links-ui.js";
 import { codingControls, bindCodingControls } from "./codebook-ui.js";
 import {
   chip,
@@ -190,6 +199,14 @@ function codebookSetup(d, state, labels, sampleReview) {
       ? b("iv-editbook", "Manage labels", "plain")
       : "") +
     confirmation +
+    (approved.some((entry) => entry.category) || d.coding?.questionLinks?.length
+      ? b(
+          "iv-question-links",
+          "Link questions to categories",
+          "plain",
+          disabled,
+        )
+      : "") +
     inductive +
     "</section>"
   );
@@ -243,7 +260,7 @@ export function interviewScreen(d, storageStatus = "") {
     reviewPanel = `<section class="iv-review" aria-live="polite">
       <h3>${draft.sample ? (ready ? "Draft labels to review" : "Developing labels from passages") : draft.reviewPass === "missed" ? "Second look for missed labels" : "Bot coding draft"}</h3>
       ${activity ? busyIndicator(activity, false) : ""}
-      <p>${draft.next} of ${draft.total} batches processed · ${draft.matches.length} new suggested matches</p>
+      <p>${draft.next} of ${draft.total} batches processed · ${draft.matches.length} new suggested matches${draft.unresolved?.length ? " · " + draft.unresolved.length + " category decisions to review" : ""}</p>
       <small>Interviews in this draft: ${draftSources.map(esc).join(", ")}</small>
       ${preview.length ? labelList(d, preview, "iv-legend iv-draft-legend") : ""}
       ${draft.error ? "<p>" + esc(draft.error) + "</p>" : ""}
@@ -284,17 +301,24 @@ function codingScope(
       ? request.scope
       : "current";
   const initialSources = new Set(request?.sources ?? [source]);
+  const requestedIds = request?.passageIds ? new Set(request.passageIds) : null;
   const lists = new Map(d.sources.map((name) => [name, []]));
   const ordinals = transcriptOrdinals(d.passages);
-  const { included, questions } = interviewPassageScope(
+  const { included, questions } = questionsForLinks(
+    d,
     d.passages.filter((p) => !p.parent),
   );
   for (const p of d.passages) {
     const list = lists.get(p.source);
     if (!list) continue;
-    const position = ordinals.get(p.id);
-    if (!p.parent && included.has(p.id) && p.text.trim())
+    if (p.parent && !requestedIds?.has(p.id)) continue;
+    const original = p.parent || p.id;
+    if (included.has(original) && p.text.trim()) {
+      const position = ordinals.get(original);
+      if (p.parent && questions.has(original))
+        questions.set(p.id, questions.get(original));
       list.push({ p, position });
+    }
   }
   const activeLabels = approvedBook(d);
   const labelAllowance = sample
@@ -351,6 +375,9 @@ function codingScope(
           "</summary>" +
           labelList(d, activeLabels) +
           "</details>") +
+      (!sample && d.coding?.questionLinks?.length
+        ? "<p>Your confirmed question links limit which labels the bot can use, even if you leave out the interviewer’s wording.</p>"
+        : "") +
       (!resuming && d.sources.length > 1
         ? formselect(
             "iv-scope",
@@ -426,6 +453,10 @@ function codingScope(
       return {
         sources: used,
         ids,
+        withQuotations:
+          requestedIds &&
+          selected &&
+          d.passages.some((p) => p.parent && selected.has(p.id)),
         includeQuestions: !!get("iv-use-questions")?.checked,
         focus: val("iv-focus").trim(),
       };
@@ -468,7 +499,7 @@ function codingScope(
     );
     get("iv-scope-summary").innerHTML = draft
       ? `<p>Resume the saved ${sample ? "sample" : "coding"} for <strong>${names}</strong>. ${draft.next} of ${draft.total} batches are complete.</p>`
-      : `<p>${sources.length ? "<strong>" + names + "</strong> · " + items + " original passages available for coding" : "Select the interviews to include."}</p>`;
+      : `<p>${sources.length ? "<strong>" + names + "</strong> · " + items + (requestedIds ? " passages available for coding" : " original passages available for coding") : "Select the interviews to include."}</p>`;
 
     if (
       request?.prompt &&
@@ -480,15 +511,17 @@ function codingScope(
       get("iv-scope-summary").append(prompt);
     }
     if (!get(pickerId)) return;
-    const defaults = new Set(
-      sample
-        ? balancedSample(
-            d,
-            sources,
-            sources.length > 1 ? sampleLimit(sources) : 6,
-          )
-        : sources.flatMap((name) => lists.get(name).map(({ p }) => p.id)),
-    );
+    const defaults =
+      requestedIds ??
+      new Set(
+        sample
+          ? balancedSample(
+              d,
+              sources,
+              sources.length > 1 ? sampleLimit(sources) : 6,
+            )
+          : sources.flatMap((name) => lists.get(name).map(({ p }) => p.id)),
+      );
     get(pickerId).innerHTML = sources
       .map(
         (name) =>
@@ -560,6 +593,7 @@ export async function interviewAction(act, el, d, api) {
     s.passage = null;
   }
   if (act === "iv-select") s.passage = el.dataset.id;
+  if (act === "iv-question-links") return manageQuestionLinks(d, api, refresh);
   if (act === "iv-inclusion") {
     const originals = transcriptIndex(ps).originals;
     const apply = await chooseCodingPassages(originals, s.source);
@@ -718,7 +752,7 @@ export async function interviewAction(act, el, d, api) {
         sample,
         ...(secondLook ? { reviewPass: "missed" } : {}),
         ...(sample ? { codeExamples: false } : {}),
-        originalOnly: true,
+        originalOnly: !selection.withQuotations,
         includeQuestions: selection.includeQuestions,
         ids: selection.ids,
         next: 0,
@@ -727,19 +761,31 @@ export async function interviewAction(act, el, d, api) {
       };
     }
     const draft = s.draft,
-      sources = draft.sources || [draft.source],
-      batches = interviewBatches(
-        d,
-        draft.sources || draft.source,
-        draft.ids,
-        draft.originalOnly,
-        secondLook,
-      );
+      sources = draft.sources || [draft.source];
     const scoped = d.passages.filter((p) => sources.includes(p.source));
-    const questions = draft.includeQuestions
-      ? interviewPassageScope(scoped.filter((p) => !p.parent)).questions
-      : new Map();
     const byId = new Map(scoped.map((p) => [p.id, p]));
+    const localQuestions = questionsForLinks(
+      d,
+      scoped.filter((p) => !p.parent),
+    ).questions;
+    const questionFor = (id) => localQuestions.get(byId.get(id)?.parent || id);
+    if (!resuming && !sample && d.coding?.questionLinks?.length) {
+      const vocabulary = approvedBook(d);
+      draft.categoryLinks = Object.fromEntries(
+        draft.ids.flatMap((id) => {
+          const link = questionLink(d, questionFor(id), vocabulary);
+          return link ? [[id, link]] : [];
+        }),
+      );
+    }
+    const batches = interviewBatches(
+      d,
+      draft.sources || draft.source,
+      draft.ids,
+      draft.originalOnly,
+      secondLook,
+      draft.categoryLinks,
+    );
     const excerpts = new Map();
     for (const p of scoped)
       if (p.parent) {
@@ -760,17 +806,22 @@ export async function interviewAction(act, el, d, api) {
         api.current() === d
       ) {
         const batch = batches[draft.next];
-        const guide = draftGuide(d, sample, draft.matches);
+        const link = draft.categoryLinks?.[batch[0].passageId];
+        const guide = guideForQuestionCategory(
+          draftGuide(d, sample, draft.matches),
+          link,
+        );
         const verificationState = secondLook
           ? {
               pending: draft.verifying?.suggestions,
-              checkpoint: async (suggestions, rejected) => {
+              unresolved: draft.verifying?.unresolved,
+              checkpoint: async (suggestions, rejected, unresolved = []) => {
                 if (s.draft !== draft || api.current() !== d)
                   throw Error("The active coding draft changed.");
                 const excluded = { ...draft.verifying?.excluded };
                 for (const [kind, count] of Object.entries(rejected))
                   excluded[kind] = (excluded[kind] || 0) + count;
-                draft.verifying = { suggestions, excluded };
+                draft.verifying = { suggestions, excluded, unresolved };
                 await api.checkpoint();
                 if (s.draft !== draft || api.current() !== d)
                   throw Error("The active coding draft changed.");
@@ -778,28 +829,42 @@ export async function interviewAction(act, el, d, api) {
               },
             }
           : undefined;
-        const result = await api.code(
-          {
-            guide,
-            passages: batch.map(
-              ({ id, passageId, source, text, codes, declinedCodes }) => ({
-                ...(declinedCodes?.length ? { declinedCodes } : {}),
-                ...(questions.has(passageId)
-                  ? { precedingQuestion: questions.get(passageId) }
-                  : {}),
-                id,
-                source,
-                text,
-                codes,
-              }),
-            ),
-          },
-          verificationState,
-        );
+        const result =
+          link && !guide.vocabulary.length
+            ? []
+            : await api.code(
+                {
+                  guide,
+                  passages: batch.map(
+                    ({
+                      id,
+                      passageId,
+                      source,
+                      text,
+                      codes,
+                      declinedCodes,
+                    }) => ({
+                      ...(declinedCodes?.length ? { declinedCodes } : {}),
+                      ...(draft.includeQuestions && questionFor(passageId)
+                        ? { precedingQuestion: questionFor(passageId) }
+                        : {}),
+                      id,
+                      source,
+                      text,
+                      codes,
+                    }),
+                  ),
+                },
+                verificationState,
+              );
         if (s.draft !== draft || api.current() !== d) break;
         const excluded = (draft.excluded ||= {});
         if (draft.verifying) {
-          const dropped = draft.verifying.suggestions.length - result.length;
+          const dropped = Math.max(
+            0,
+            draft.verifying.suggestions.length -
+              result.filter((row) => !row?.needsCategory).length,
+          );
           const counts = { ...draft.verifying.excluded, evidence: dropped };
           for (const [kind, count] of Object.entries(counts)) {
             if (!count) continue;
@@ -808,13 +873,33 @@ export async function interviewAction(act, el, d, api) {
           }
           delete draft.verifying;
         }
-        const validated = reviewedMatches(result, batch, guide, excluded);
+        const { assignments, unresolved } = splitCategorySuggestions(
+          result,
+          batch,
+          guide,
+        );
+        if (unresolved.length) {
+          const saved = (draft.unresolved ||= []);
+          const keys = new Set(saved.map(reviewCategoryKey));
+          for (const row of unresolved) {
+            const item = {
+              ...row,
+              id: batch.find((p) => p.id === row.id).passageId,
+            };
+            if (!keys.has(reviewCategoryKey(item))) {
+              saved.push(item);
+              keys.add(reviewCategoryKey(item));
+            }
+          }
+        }
+        const validated = reviewedMatches(assignments, batch, guide, excluded);
         const found = validated.filter(
           (m) => !coveredByQuotation(m, byId.get(m.id), excerpts.get(m.id)),
         );
         excluded.duplicate =
           (excluded.duplicate || 0) + validated.length - found.length;
-        draft.skipped = (draft.skipped || 0) + result.length - found.length;
+        draft.skipped =
+          (draft.skipped || 0) + assignments.length - found.length;
         draft.matches.push(...found);
         draft.next++;
         await api.checkpoint();
@@ -866,9 +951,15 @@ export async function interviewAction(act, el, d, api) {
       if (!children.has(p.parent)) children.set(p.parent, []);
       children.get(p.parent).push(p);
     }
+    const effectiveTargets = targets.map(effective);
+    const { ordinary, decisions, omitted } = prepareCategoryReview(
+      draft,
+      guide,
+      effectiveTargets,
+    );
     const matches = checkedCollectedSuggestions(
-      draft.matches,
-      targets.map(effective),
+      ordinary,
+      effectiveTargets,
       guide,
       reviewExcluded,
     ).filter((m) => {
@@ -888,47 +979,23 @@ export async function interviewAction(act, el, d, api) {
     });
     const key = (id, code) => JSON.stringify([id, code]);
     const questions = draft.includeQuestions
-      ? interviewPassageScope(
+      ? questionsForLinks(
+          d,
           [...sourcePassages.values()].flat().filter((p) => !p.parent),
         ).questions
       : new Map();
-    // A familiar leaf can mean different things under different questions.
-    // Keep an unconfirmed branch out of the student's assignments by default.
-    const byLeaf = new Map();
-    for (const entry of guide.vocabulary) {
-      const leaf = labelKey(entry.sourceLabel || entry.label);
-      if (!byLeaf.has(leaf)) byLeaf.set(leaf, []);
-      byLeaf.get(leaf).push(entry);
+    const entriesByLabel = new Map(guide.vocabulary.map((e) => [e.label, e]));
+    const decisionsByPassage = new Map();
+    for (const [i, row] of decisions.entries()) {
+      if (!decisionsByPassage.has(row.id)) decisionsByPassage.set(row.id, []);
+      decisionsByPassage.get(row.id).push(i);
     }
-    const branchPaths = new Map();
-    for (const entries of byLeaf.values()) {
-      if (
-        new Set(entries.map((entry) => labelKey(entry.category || ""))).size < 2
-      )
-        continue;
-      for (const e of entries)
-        branchPaths.set(
-          e.label,
-          [
-            e.category || "Labels without a category",
-            e.sourceLabel || e.label,
-          ].join(" › "),
-        );
-    }
-    const categoryChecks = new Set(
-      !secondLook && !draft.sample
-        ? matches
-            .filter((m) => !questions.has(m.id) && branchPaths.has(m.code))
-            .map((m) => key(m.id, m.code))
-        : [],
-    );
     const explicitRejections = new Set(draft.rejected || []);
     const rejected = new Set(explicitRejections),
       accepted = new Set(draft.accepted || []);
     for (const m of matches) {
       const id = key(m.id, m.code);
-      if ((secondLook || categoryChecks.has(id)) && !accepted.has(id))
-        rejected.add(id);
+      if (secondLook && !accepted.has(id)) rejected.add(id);
     }
     const manual = new Set(draft.manual || []);
     const book =
@@ -947,7 +1014,11 @@ export async function interviewAction(act, el, d, api) {
     const repeats =
       (draft.excluded?.duplicate || 0) + (reviewExcluded.duplicate || 0);
     const otherExcluded =
-      (draft.skipped || 0) + draft.matches.length - matches.length - repeats;
+      (draft.skipped || 0) +
+      omitted +
+      ordinary.length -
+      matches.length -
+      repeats;
     const reasons = [
       [
         "label",
@@ -980,35 +1051,68 @@ export async function interviewAction(act, el, d, api) {
           esc(m.definition) +
           "</small>"
         );
-      if (categoryChecks.has(key(m.id, m.code)))
-        return (
-          chip(branchPaths.get(m.code), styles, m.code) +
-          "<small>Check this category</small>"
-        );
-      return chip(m.code, styles);
+      const entry = entriesByLabel.get(m.code);
+      return chip(entry ? fullCodePath(entry) : m.code, styles, m.code);
     };
     const groupHtml = new Map(sources.map((source) => [source, []]));
     targets.forEach((p, target) => {
       const items = byPassage.get(p.id) || [];
+      const choices = decisionsByPassage.get(p.id) || [];
+      const linked = draft.categoryLinks?.[p.id];
       groupHtml.get(p.source).push(
         '<section class="iv-review-passage"><strong>Passage ' +
           positions.get(p.id) +
           "</strong>" +
+          (linked
+            ? "<p><small>" +
+              (linked.valid
+                ? "Linked category: "
+                : "Linked category unavailable: ") +
+              esc(linked.category) +
+              "</small></p>"
+            : "") +
           items
             .map(
               ({ m, index }) =>
                 `<label class="iv-match"><input type="checkbox" name="iv-match" value="${index}" ${rejected.has(key(m.id, m.code)) ? "" : "checked"}><span><small>Passage ${positions.get(m.id)}</small>${proposalLabel(m)}<q>${esc(m.quote)}</q><small>${esc(m.reason)}</small></span></label>`,
             )
             .join("") +
-          (items.length ? "" : "<p>No suggested label.</p>") +
+          choices
+            .map((index) => {
+              const row = decisions[index];
+              return (
+                '<div class="iv-category-decision"><label><strong>' +
+                esc(row.code) +
+                '</strong> · Which category fits?<select data-category-choice="' +
+                index +
+                '"><option value="">Leave uncoded</option>' +
+                row.options
+                  .map(
+                    (e) =>
+                      '<option value="' +
+                      esc(e.label) +
+                      '"' +
+                      (row.choice === e.label ? " selected" : "") +
+                      ">" +
+                      esc(fullCodePath(e)) +
+                      "</option>",
+                  )
+                  .join("") +
+                "</select></label><q>" +
+                esc(row.quote) +
+                "</q></div>"
+              );
+            })
+            .join("") +
+          (items.length || choices.length ? "" : "<p>No suggested label.</p>") +
           '<details data-review-passage="' +
           target +
           '"><summary>Read full passage' +
           (book.length ? " and check for missed labels" : "") +
           "</summary>" +
-          (questions.has(p.id)
+          (questions.has(p.parent || p.id)
             ? "<p><small>Interviewer question supplied as context</small><br>" +
-              esc(questions.get(p.id)) +
+              esc(questions.get(p.parent || p.id)) +
               "</p>"
             : "") +
           "<blockquote>" +
@@ -1036,8 +1140,12 @@ export async function interviewAction(act, el, d, api) {
           : secondLook
             ? "<p>Tick only additions whose meaning is supported by the quotation. You can finish with none selected. Finishing applies the ticked labels and records the other suggestions as declined for these passages. Closing this window leaves the draft open.</p>"
             : "<p>Read the full passage to check the meaning. Untick unsuitable suggestions and check for missed labels.</p>") +
-        (categoryChecks.size
-          ? "<p>Some labels appear in more than one category. Where the bot had no interviewer question, the suggestion starts unticked. Check the category before ticking it, or run the coding again with the question included.</p>"
+        (decisions.length
+          ? "<p>" +
+            decisions.length +
+            " category " +
+            (decisions.length === 1 ? "choice needs" : "choices need") +
+            " your review. Read the quotation and choose a category only when the evidence supports it. Close this window to decide later. If you finish with ‘Leave uncoded’, the passage keeps its existing labels.</p>"
           : "") +
         (repeats
           ? `<p>${repeats} repeated label suggestions were left out because the coding already exists or the same assignment was suggested twice.</p>`
@@ -1045,7 +1153,7 @@ export async function interviewAction(act, el, d, api) {
         (otherExcluded > 0
           ? `<p>${otherExcluded} additional suggestions were left out during checks on quotations, labels and coding limits.</p>${reasons.length ? "<ul>" + reasons.map((reason) => "<li>" + reason + "</li>").join("") + "</ul>" : ""}`
           : "") +
-        (!matches.length && !repeats && !otherExcluded
+        (!decisions.length && !matches.length && !repeats && !otherExcluded
           ? "<p>The bot returned no new matches. Read the passages below. " +
             (book.length
               ? "You can add any shared labels you think fit."
@@ -1099,6 +1207,23 @@ export async function interviewAction(act, el, d, api) {
                 : [];
             })
           : [];
+        for (const row of decisions) {
+          const selected = row.options.find(
+            (entry) => entry.label === row.choice,
+          );
+          if (
+            selected &&
+            !picked.some((m) => m.id === row.id && m.code === selected.label)
+          ) {
+            picked.push({
+              id: row.id,
+              code: selected.label,
+              definition: selected.definition,
+              quote: row.quote,
+              reason: "Category confirmed by the student.",
+            });
+          }
+        }
         if (picked.length) {
           applyCodingBatch(
             d,
@@ -1124,7 +1249,11 @@ export async function interviewAction(act, el, d, api) {
         let added = 0;
         for (const p of codeExamples() ? targets : []) {
           for (const { label } of book) {
-            if (manual.has(key(p.id, label)) && canAdd(p, label)) {
+            if (
+              manual.has(key(p.id, label)) &&
+              !p.codes.includes(label) &&
+              canAdd(p, label)
+            ) {
               p.codes = [...p.codes, label];
               p.reviewed = true;
               appliedIds.add(p.id);
@@ -1148,7 +1277,7 @@ export async function interviewAction(act, el, d, api) {
           ]);
         if (secondLook)
           api.recordWork("Checked for missed interview labels", [
-            `Checked ${targets.length} ${targets.length === 1 ? "passage" : "passages"} across ${sources.length} ${sources.length === 1 ? "interview" : "interviews"}. Accepted ${picked.length} of ${matches.length} proposed assignments.`,
+            `Checked ${targets.length} ${targets.length === 1 ? "passage" : "passages"} across ${sources.length} ${sources.length === 1 ? "interview" : "interviews"}. Accepted ${picked.length} of ${matches.length + decisions.length} proposed assignments.`,
             ...(added
               ? [
                   `The reviewer also applied ${added} manual ${added === 1 ? "label" : "labels"}.`,
@@ -1217,7 +1346,16 @@ export async function interviewAction(act, el, d, api) {
     }
     form.onchange = (e) => {
       const input = e.target;
-      if (input.name === "iv-match") {
+      if (input.matches("[data-category-choice]")) {
+        const row = decisions[Number(input.dataset.categoryChoice)];
+        if (
+          !row ||
+          (input.value && !row.options.some((e) => e.label === input.value))
+        )
+          return;
+        row.choice = input.value;
+        (draft.categoryChoices ||= {})[row.key] = row.choice;
+      } else if (input.name === "iv-match") {
         const m = matches[Number(input.value)],
           id = key(m.id, m.code);
         if (input.checked) {
@@ -1230,8 +1368,7 @@ export async function interviewAction(act, el, d, api) {
           accepted.delete(id);
         }
         draft.rejected = [...explicitRejections];
-        if (secondLook || categoryChecks.has(id))
-          draft.accepted = [...accepted];
+        if (secondLook) draft.accepted = [...accepted];
       } else if (input.name === "iv-missed") {
         const p =
           targets[Number(input.closest("details").dataset.reviewPassage)];

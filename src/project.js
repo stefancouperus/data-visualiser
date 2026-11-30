@@ -11,6 +11,11 @@ import { applyAnswerLabels } from "./survey-labels.js";
 import { refreshWrittenAnswers } from "./open-answers.js";
 import { interviews, sharedBook, pruneEmptyQuotations } from "./interviews.js";
 import { approvedBook, bookEntries, labelKey } from "./coding.js";
+import {
+  labelsForCategory,
+  questionKey,
+  reconcileQuestionLinks,
+} from "./interview-question-links.js";
 import { editCategory, setLabelAppearance } from "./label-appearance.js";
 
 import { readWorkLog } from "./work-log.js";
@@ -60,6 +65,58 @@ export function switchDataset(p, id, makeView) {
     p.comparisonStarted = false;
   }
 }
+// Reviews survive downloads halfway through a batch. Validate both the local
+// passage identifiers and the temporary p1–p6 identifiers used by the verifier.
+function validCategoryDraft(draft, passages) {
+  const known = new Set((passages || []).map((p) => p.id));
+  const record = (value) =>
+    !!value && typeof value === "object" && !Array.isArray(value);
+  const nonempty = (s) => typeof s === "string" && !!s.trim();
+  const validRows = (rows, acceptsId) =>
+    rows === undefined ||
+    (Array.isArray(rows) &&
+      rows.every(
+        (row) =>
+          row?.needsCategory === true &&
+          acceptsId(row.id) &&
+          nonempty(row.code) &&
+          nonempty(row.quote),
+      ));
+  if (
+    !validRows(draft.unresolved, (id) => known.has(id)) ||
+    !validRows(draft.verifying?.unresolved, (id) => /^p[1-6]$/.test(id))
+  )
+    return false;
+  if (
+    draft.categoryLinks !== undefined &&
+    (!record(draft.categoryLinks) ||
+      Object.entries(draft.categoryLinks).some(
+        ([id, link]) =>
+          !known.has(id) ||
+          !nonempty(link?.category) ||
+          typeof link.valid !== "boolean",
+      ))
+  )
+    return false;
+  if (draft.categoryChoices === undefined) return true;
+  if (!record(draft.categoryChoices)) return false;
+  return Object.entries(draft.categoryChoices).every(([key, value]) => {
+    try {
+      const tuple = JSON.parse(key);
+      return (
+        typeof value === "string" &&
+        Array.isArray(tuple) &&
+        tuple.length === 3 &&
+        known.has(tuple[0]) &&
+        nonempty(tuple[1]) &&
+        nonempty(tuple[2])
+      );
+    } catch {
+      return false;
+    }
+  });
+}
+
 export function verifyProject(p) {
   if (
     p?.format !== "data-visualiser" ||
@@ -75,6 +132,24 @@ export function verifyProject(p) {
     !["__proto__", "constructor", "prototype"].includes(id);
   for (const d of p.datasets) {
     if (!safeID(d?.id)) throw Error("Invalid dataset identifiers.");
+    const links = d.coding?.questionLinks;
+    if (
+      links !== undefined &&
+      (!Array.isArray(links) ||
+        links.some(
+          (link) =>
+            !questionKey(link?.question) ||
+            typeof link?.category !== "string" ||
+            !link.category.trim() ||
+            (link.inactive !== undefined && typeof link.inactive !== "boolean"),
+        ) ||
+        new Set(links.map((link) => questionKey(link.question))).size !==
+          links.length)
+    )
+      throw Error(
+        "This project's question-to-category links are incomplete or duplicated. Open another saved copy.",
+      );
+
     for (const entries of [d.fields, d.passages]) {
       if (entries == null) continue;
       if (
@@ -213,6 +288,7 @@ export function verifyProject(p) {
                 (!Array.isArray(draft.ids) ||
                   draft.ids.some((id) => !safeID(id)))) ||
               !Array.isArray(draft.matches) ||
+              !validCategoryDraft(draft, d.passages) ||
               (draft.reviewPass !== undefined &&
                 (draft.reviewPass !== "missed" ||
                   draft.sample ||
@@ -794,6 +870,77 @@ function categoryPath(value) {
     .join(" › ");
 }
 
+// A paused job reuses its passage-to-branch snapshot and its batch boundaries.
+// Only the definitions and identities used by that snapshot or an outstanding
+// category decision need to stay fixed until the student finishes the review.
+function protectPendingCategories(d, plan, addition) {
+  const draft = d.interviews?.draft;
+  if (!draft || draft.sample) return;
+  const before = approvedBook(d);
+  const branches = new Set(
+    Object.values(draft.categoryLinks || {})
+      .filter((link) => link.valid)
+      .map((link) => link.category),
+  );
+  const leaf = (entry) => labelKey(entry.sourceLabel || entry.label);
+  const leaves = new Set(
+    [...(draft.unresolved || []), ...(draft.verifying?.unresolved || [])].map(
+      (row) => labelKey(row.code),
+    ),
+  );
+  // Older projects kept a model's qualified guess in matches. Today a repeated
+  // leaf on one of those rows also requires an explicit category decision.
+  const manual = new Set(draft.manual || []);
+  const guesses = new Set(
+    (draft.matches || [])
+      .filter((row) => !manual.has(JSON.stringify([row.id, row.code])))
+      .map((row) => labelKey(row.code)),
+  );
+  const selected = new Set(
+    Object.values(draft.categoryChoices || []).map(labelKey),
+  );
+  const counts = new Map();
+  for (const entry of before)
+    counts.set(leaf(entry), (counts.get(leaf(entry)) || 0) + 1);
+  for (const entry of before) {
+    const name = labelKey(entry.label);
+    if (
+      selected.has(name) ||
+      (counts.get(leaf(entry)) > 1 &&
+        (guesses.has(name) || guesses.has(leaf(entry))))
+    )
+      leaves.add(leaf(entry));
+  }
+  if (!branches.size && !leaves.size) return;
+  const relevant = (entry) =>
+    entry &&
+    (leaves.has(leaf(entry)) ||
+      [...branches].some(
+        (branch) => labelsForCategory([entry], branch).length,
+      ));
+  const signature = (entry) =>
+    JSON.stringify([
+      entry.label,
+      entry.category || "",
+      leaf(entry),
+      entry.definition || "",
+    ]);
+  if (
+    relevant(addition) ||
+    before.some((old) => {
+      const next = plan.edits.get(labelKey(old.label));
+      return (
+        next !== undefined &&
+        (relevant(old) || relevant(next)) &&
+        (!next || signature(old) !== signature(next))
+      );
+    })
+  )
+    throw Error(
+      "This edit would change a category or label used by your current coding draft. Finish reviewing or discard the draft, then make the edit.",
+    );
+}
+
 export function editInterviewCategory(project, d, old, name, undoViews = []) {
   const cleaned = categoryPath(name);
   if (name.trim() && !cleaned) throw Error("Enter a category name.");
@@ -803,8 +950,12 @@ export function editInterviewCategory(project, d, old, name, undoViews = []) {
   // Validate the resulting codes before removing a category: two formerly
   // separate labels could end up in the same uncategorised branch.
   const plan = prepareLabelPlan(rows);
+  if (old) protectPendingCategories(d, plan);
   editCategory(d, old, cleaned);
-  if (old) applyLabelPlan(project, d, plan, undoViews);
+  if (old) {
+    applyLabelPlan(project, d, plan, undoViews);
+    reconcileQuestionLinks(d, old, cleaned);
+  }
 }
 
 // Store the leaf the student typed and use the same distinct project codes
@@ -873,6 +1024,7 @@ export function editInterviewLabel(
   const approved =
     state.established &&
     (!old || approvedBook(d).some((e) => same(e.label, old.label)));
+  protectPendingCategories(d, plan, !old && approved ? edited : null);
   applyLabelPlan(project, d, plan, undoViews, {
     edited,
     target: remove ? undefined : approved ? "book" : "meanings",
@@ -902,6 +1054,7 @@ export function editInterviewLabel(
     state.done = [];
     state.finished = false;
   }
+  reconcileQuestionLinks(d);
   return true;
 }
 export function dataCount(d) {

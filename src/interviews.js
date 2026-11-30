@@ -1,3 +1,4 @@
+import { reconcileQuestionLinks } from "./interview-question-links.js";
 import { codingSelection } from "./coding-passages.js";
 import { transcriptIndex } from "./transcript-index.js";
 import { uid } from "./import.js";
@@ -164,6 +165,7 @@ function activateBook(d, state, book) {
     book,
     bookName: d.coding?.bookName || "Shared interview codebook",
   };
+  reconcileQuestionLinks(d);
   useCanonicalLabels(d, book);
   state.established = true;
 }
@@ -297,6 +299,7 @@ export function interviewBatches(
   sampleIds,
   originalOnly = false,
   secondLook = false,
+  categoryLinks = {},
 ) {
   const sources = new Set(
     Array.isArray(sourceOrSources) ? sourceOrSources : [sourceOrSources],
@@ -314,8 +317,19 @@ export function interviewBatches(
   }
   const batches = [];
   let batch = [],
-    size = 0;
+    size = 0,
+    branch;
   for (const p of passages) {
+    const link = categoryLinks[p.id];
+    const currentBranch = link
+      ? JSON.stringify([link.category, link.valid])
+      : "";
+    if (batch.length && currentBranch !== branch) {
+      batches.push(batch);
+      batch = [];
+      size = 0;
+    }
+    branch = currentBranch;
     let start = 0;
     while (start < p.text.length) {
       let end = Math.min(start + 3200, p.text.length);
