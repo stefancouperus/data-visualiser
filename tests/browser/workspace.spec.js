@@ -50,6 +50,8 @@ async function expand(page, name, root = page) {
   if (!(await summary.evaluate((el) => el.parentElement.open)))
     await summary.click();
 }
+const fineTune = (page) =>
+  page.locator('[data-act="finish-survey-figure"]').click();
 test("survey review, comparison, project save and figure export", async ({
   page,
 }) => {
@@ -65,6 +67,7 @@ test("survey review, comparison, project save and figure export", async ({
   await page.getByRole("button", { name: "Confirm and explore" }).click();
   await selectSurveyQuestions(page);
   await expect(page.locator("#graphic0 svg")).toBeVisible();
+  await fineTune(page);
   await page
     .getByRole("button", { name: "Compare two views", exact: true })
     .click();
@@ -444,7 +447,6 @@ test("curated survey figures, regression, filters, comparison controls and figur
   const key = (k) => page.locator('[data-panel="0"] [data-key="' + k + '"]');
   const svg = page.locator("#graphic0 svg");
   const shown = async (chart) => {
-    await expand(page, "Chart type", page.locator('[data-panel="0"]'));
     await page.locator('[data-panel="0"] [data-chart="' + chart + '"]').click();
     await expect(svg).toBeVisible();
   };
@@ -470,13 +472,12 @@ test("curated survey figures, regression, filters, comparison controls and figur
   await expect(
     page.locator('[data-panel="0"] [data-chart="line"]'),
   ).toHaveCount(0);
-  await page.getByText("Chart settings", { exact: true }).click();
+  await expand(page, "Filters and chart options");
   await key("z").selectOption("c4");
-  await page.getByText("Filters and appearance", { exact: true }).click();
   await key("filter").selectOption("c4");
   // The active filter control remains usable after the panel redraws.
   if (!(await key("value").isVisible()))
-    await page.getByText("Filters and appearance", { exact: true }).click();
+    await expand(page, "Filters and chart options");
   await key("value").selectOption("First");
   await expect(svg).toContainText("10 paired");
   await key("task").selectOption("model");
@@ -486,6 +487,7 @@ test("curated survey figures, regression, filters, comparison controls and figur
   await expect(page.locator("[data-model-uncertainty]")).toBeVisible();
   await page.getByText("Coefficients and model details").click();
   await expect(page.locator("#modeldetails0")).toContainText("R squared");
+  await fineTune(page);
   await click("Compare two views");
   await expect(page.locator("#graphic1 svg")).toBeVisible();
   await page.locator("#linked").uncheck();
@@ -757,7 +759,7 @@ test("a student can request a grouped heatmap from a single-question view even w
       page.locator(
         `#graphic0 [data-code="${answer}"][data-source="${year}"] text`,
       ),
-    ).toHaveText(String(percent));
+    ).toHaveText(percent + "%");
   }
   expect(modelCalls).toBe(0);
 });
@@ -806,6 +808,7 @@ test("portable download reopens from the start screen with optional bot memory",
   await btn("Send").click();
   await expect(page.locator(".chatlog")).toContainText("Use year");
   await page.locator("[data-act=closebot]").click();
+  await fineTune(page);
   await btn("Compare two views").click();
   await btn("Save and export").click();
   await expect(btn("Download project with data")).toBeVisible();
@@ -877,8 +880,8 @@ test("figure styles preview the current data and survive comparison, export and 
   const chart = page.locator("#graphic0 svg");
   await expect(chart).toHaveAttribute("data-style", "workshop");
   const labels = await chart.locator("text").allTextContents();
-  await expand(page, "Chart settings");
-  await btn("Figure style · Workshop").click();
+  await fineTune(page);
+  await btn("Style and colours").click();
   const marks = new Map();
   for (const style of ["report", "presentation", "workshop", "policy"]) {
     await page
@@ -916,8 +919,7 @@ test("figure styles preview the current data and survive comparison, export and 
   ).toHaveAttribute("fill", "#00658a");
   await btn("Close").click();
   await expect(chart).toHaveAttribute("data-style", "workshop");
-  await expand(page, "Chart settings");
-  await btn("Figure style · Workshop").click();
+  await btn("Style and colours").click();
   await page.getByRole("radio", { name: /Policy brief/ }).check();
   await page.getByLabel("Highlight one category or group").selectOption("Yes");
   await page
@@ -1109,7 +1111,8 @@ test("the bot works on the selected panel, drafts a caption and compares both wi
   await btn("Continue").click();
   await btn("Confirm and explore").click();
   await selectSurveyQuestions(page);
-  await btn("Compare").click();
+  await fineTune(page);
+  await btn("Compare two views").click();
   await expect(page.getByRole("heading", { name: "Left view" })).toBeVisible();
   await page.getByText("Change right view", { exact: true }).click();
   await page
@@ -1148,16 +1151,10 @@ test("the bot works on the selected panel, drafts a caption and compares both wi
   await page.locator("[data-act=closebot]").click();
   await btn("Explore").click();
   const filter = page.locator('[data-panel="0"] [data-key=filter]');
-  if (!(await filter.isVisible())) {
-    const settings = page.getByText("Chart settings", { exact: true });
-    const appearance = page.getByText("Filters and appearance", {
-      exact: true,
-    });
-    if (!(await appearance.isVisible())) await settings.click();
-    await appearance.click();
-  }
+  await expand(page, "Filters and chart options");
   await filter.selectOption({ label: "Vote" });
   const selectedFilter = await filter.inputValue();
+  await fineTune(page);
   await btn("Compare two views").click();
   await expect(page.locator('[data-panel="1"] [data-key=filter]')).toHaveValue(
     selectedFilter,
@@ -1800,12 +1797,13 @@ test("review question roles, apply selections and reopen a saved visual", async 
   await chooseAllSurveyQuestions(page);
   const field = page.getByLabel("Choose a question or column");
   const original = await page.locator("#graphic0").textContent();
-  await expand(page, "Chart settings");
+  await expand(page, "Filters and chart options");
   await page.getByLabel("Update the visual as I select").uncheck();
   await field.selectOption({ label: "Contact · Explanatory" });
   await expect(page.locator("#graphic0")).toHaveText(original);
   await page.getByRole("button", { name: "Apply selection to visual" }).click();
   await expect(page.locator("#graphic0")).toContainText("Contact");
+  await fineTune(page);
   await page.getByRole("button", { name: "Save visual", exact: true }).click();
   await page.getByLabel("Visual name").fill("Contact distribution");
   await page.getByLabel("Also download this visual as an SVG image").check();
@@ -1813,10 +1811,10 @@ test("review question roles, apply selections and reopen a saved visual", async 
   await page.getByRole("button", { name: "Save to project" }).click();
   expect((await download).suggestedFilename()).toBe("Contact distribution.svg");
   await page
-    .getByRole("button", { name: "Adjust this view", exact: true })
+    .getByRole("button", { name: "Back to previews", exact: true })
     .click();
   await field.selectOption({ label: "Year · Grouping" });
-  await page.getByRole("button", { name: "Apply selection to visual" }).click();
+  await expect(page.locator("#graphic0")).toContainText("Year");
   await page
     .getByRole("button", { name: "Save and export", exact: true })
     .click();
@@ -1829,6 +1827,7 @@ test("review question roles, apply selections and reopen a saved visual", async 
     .click();
   await page.getByRole("button", { name: "Open visual" }).click();
   await expect(page.locator("#graphic0")).toContainText("Contact");
+  await page.getByRole("button", { name: "Back to previews" }).click();
   await expect(field.locator("option:checked")).toHaveText(
     "Contact · Explanatory",
   );
@@ -2191,7 +2190,7 @@ test("reclassifying the visible survey question as open keeps its answers out of
     .getByLabel("Open question")
     .check();
   await btn("Confirm question roles").click();
-  await btn("Visualise selected questions").click();
+  await btn("Preview charts").click();
   await expect(page.locator("#graphic0")).toContainText(
     "Synthetic statement north",
   );
@@ -2294,6 +2293,6 @@ test("choosing among similar survey questions draws exactly the confirmed pair",
   );
   await expect(
     page.locator('#graphic0 [data-source="2023"][data-code="Low"] text'),
-  ).toHaveText("100");
+  ).toHaveText("100%");
   expect(calls).toBe(0);
 });

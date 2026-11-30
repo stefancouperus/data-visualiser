@@ -26,6 +26,68 @@ async function openView(page, dataset, view) {
 
 const button = (page, name) => page.getByRole("button", { name, exact: true });
 
+test("survey wording survives navigation and Undo but never describes a different selected question or group", async ({
+  page,
+}) => {
+  const d = makeTable(
+    [
+      ["Preferred route", "Campus", "Teaching day"],
+      ["Walk", "North", "Monday"],
+      ["Cycle", "South", "Friday"],
+    ],
+    "Travel choices",
+  );
+  d.surveyWorkspace = {
+    stage: "visual",
+    fields: d.fields.map((f) => f.id),
+    draftFields: d.fields.map((f) => f.id),
+  };
+  await openView(page, d, {
+    task: "group",
+    chart: "grid",
+    x: "c0",
+    y: "c1",
+    measure: "count",
+  });
+  const studio = page.locator('[data-act="finish-survey-figure"]');
+  const chart = page.locator("#graphic0 svg");
+  await studio.click();
+  await button(page, "Edit visual").click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByLabel("Figure title").fill("Preferred routes by campus");
+  await dialog
+    .getByLabel("Caption or annotation")
+    .fill("In this sample the northern campus walked.");
+  await button(dialog, "Apply to visual").click();
+  await button(page, "Save visual").click();
+  await dialog.getByLabel("Visual name").fill("Campus comparison");
+  await button(dialog, "Save to project").click();
+  await button(page, "Back to previews").click();
+  await expect(chart).toContainText(
+    "In this sample the northern campus walked.",
+  );
+  await page.locator('[data-key="y"]').selectOption("c2");
+  await expect(chart).toContainText("Teaching day");
+  await expect(chart).not.toContainText("Preferred routes by campus");
+  await expect(chart).not.toContainText(
+    "In this sample the northern campus walked.",
+  );
+  await button(page, "Undo view change").click();
+  await expect(chart).toContainText("Preferred routes by campus");
+  await expect(chart).toContainText(
+    "In this sample the northern campus walked.",
+  );
+  await page.locator('[data-key="x"]').selectOption("c2");
+  await expect(chart).toContainText("Teaching day");
+  await expect(chart).not.toContainText("Preferred routes by campus");
+  await button(page, "Save and export").click();
+  await button(page, "Open visual").click();
+  await expect(chart).toContainText("Preferred routes by campus");
+  await expect(chart).toContainText(
+    "In this sample the northern campus walked.",
+  );
+});
+
 test("a figure can be renamed, reordered, saved and exported while the heatmap still opens the original records", async ({
   page,
 }) => {
@@ -47,6 +109,7 @@ test("a figure can be renamed, reordered, saved and exported while the heatmap s
     measure: "count",
   });
   const chart = page.locator("#graphic0 svg");
+  await page.locator('[data-act="finish-survey-figure"]').click();
   await button(page, "Edit visual").click();
   const dialog = page.getByRole("dialog");
   await dialog.getByLabel("Figure title").fill("Daily travel");
@@ -90,6 +153,30 @@ test("a figure can be renamed, reordered, saved and exported while the heatmap s
   expect(svg).toContain("On foot");
   expect(svg).toContain("West campus");
   expect(svg).toContain("Responses from our pilot.");
+  await button(page, "Style and colours").click();
+  await dialog.locator('[name="figure-style"][value="report"]').check();
+  await dialog.getByLabel("Colour palette").selectOption("coast");
+  await button(dialog, "Apply style").click();
+  await expect(chart).toHaveAttribute("data-style", "report");
+  await expect(button(page, "Style and colours")).toHaveAccessibleDescription(
+    "Research report · Ocean blues",
+  );
+  await page.getByLabel("Image format").selectOption("svg");
+  const exported = page.waitForEvent("download");
+  await button(page, "Download figure").click();
+  const exportedFile = await exported;
+  expect(exportedFile.suggestedFilename()).toMatch(/\.svg$/);
+  const parts = [];
+  for await (const c of await exportedFile.createReadStream()) parts.push(c);
+  const studioSvg = Buffer.concat(parts).toString();
+  expect(studioSvg).toContain('data-style="report"');
+  expect(studioSvg).toContain("West campus");
+  expect(studioSvg).toContain("On foot");
+  await button(page, "Back to previews").click();
+  await expect(button(page, "Style and colours")).toHaveCount(0);
+  await page.locator('[data-act="finish-survey-figure"]').click();
+  await expect(chart).toContainText("West campus");
+  await expect(chart).toHaveAttribute("data-style", "report");
   await button(page, "Edit visual").click();
   await button(page, "Restore original text and order").click();
   await button(page, "Apply to visual").click();
@@ -123,6 +210,7 @@ test("line series can change order and axes can be named without moving observat
     y: "c1",
     z: "c2",
   });
+  await page.locator('[data-act="finish-survey-figure"]').click();
   const chart = page.locator("#graphic0 svg");
   const before = await chart
     .locator("path[fill=none][stroke-width]")

@@ -14,7 +14,9 @@ import { wordCounts } from "./word-counts.js";
 import { bin } from "d3";
 import { gapGroups } from "./survey-gap.js";
 import { filteredRows } from "./import.js";
-import { boxPlotSummary } from "./box-plot.js";
+import { boxPlotSummary, supportsBoxPlot } from "./box-plot.js";
+import { cumulativeAnswers } from "./survey-cumulative.js";
+import { numericGrid } from "./survey-numeric-grid.js";
 export const kinds = {
   bars: "Bar chart",
   dots: "Dot plot",
@@ -24,7 +26,9 @@ export const kinds = {
   table: "Data table",
   hist: "Histogram",
   box: "Box plot",
+  cumulative: "Cumulative percentage",
   scatter: "Scatterplot",
+  density: "Response density heatmap",
   line: "Line chart",
   small: "Small multiples",
   presence: "Presence grid",
@@ -122,6 +126,7 @@ export function analyse(d, v) {
     base.note = base.excerpt.length + " written answers in this selection.";
     return base;
   }
+  if (v.chart === "density") return numericGrid(base, rows, x, y, v);
   if (v.chart === "scatter" || v.chart === "line") {
     for (const row of rows) {
       const a =
@@ -136,6 +141,11 @@ export function analyse(d, v) {
     return base;
   }
   if (v.chart === "box") return boxPlotSummary(base, rows, v, x, y);
+  if (v.chart === "cumulative") {
+    if (!supportsBoxPlot(x, y, v.task))
+      throw Error("Choose a numerical answer to see cumulative percentages.");
+    return cumulativeAnswers(base, rows, v, x, y);
+  }
   if (v.chart === "hist") {
     const ns = rows.map((r) => numericAnswer(r[x.id])).filter(Number.isFinite);
     if (ns.length)

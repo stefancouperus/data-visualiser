@@ -1,0 +1,57 @@
+import { esc } from "./chart.js";
+import { figureStyles, paletteFor, styleFor } from "./figure-styles.js";
+import { canSpotSurveyPatterns } from "./survey-insights.js";
+import { button, formselect, icon } from "./ui.js";
+
+// draw() fills the same chart and evidence targets used by Explore, so the
+// finished figure, its downloads and the underlying answers use the same view.
+export function surveyFigureStudio(view, i = 0, dataset) {
+  const panel = `data-i="${i}"`;
+  const style = styleFor(view.style);
+  const palette = paletteFor(style, view.palette);
+  const swatch = `<span class="studio-swatch" aria-hidden="true">${palette.series
+    .slice(0, 3)
+    .map((colour) => `<i style="background:${colour}"></i>`)
+    .join("")}</span>`;
+  const tool = (action, label, detail, symbol) => {
+    const id = `studio-${action}-${i}`;
+    return button(
+      action,
+      `${symbol}<span><strong id="${id}">${label}</strong><small id="${id}-detail">${esc(detail)}</small></span>`,
+      "studio-tool",
+      `${panel} aria-labelledby="${id}" aria-describedby="${id}-detail"`,
+    );
+  };
+  return `<div class="studio-navigation action-row">${button("survey-back-previews", '<span aria-hidden="true">← </span>Back to previews', "", panel)}${button("choose-survey-fields", "Change questions", "", panel)}</div>
+    <section class="survey-figure-studio plotcard" data-panel="${i}" aria-label="Figure editor">
+      <div class="studio-tools" role="group" aria-label="Figure appearance">
+        ${tool("editfigure", "Edit visual", "Title, caption, labels and order", icon("edit"))}
+        ${tool("figurestyle", "Style and colours", figureStyles[style].label + " · " + palette.label, swatch)}
+      </div>
+      <div class="figure-stage"><div class="graphic" id="graphic${i}"></div></div>
+      ${view.chart === "model" ? "<small data-model-uncertainty hidden>The vertical lines show the 95% confidence intervals around the estimates.</small>" : ""}
+      <div id="modeldetails${i}"></div>
+      <div class="studio-evidence">
+        <details data-chart-options="studio-evidence-${i}"><summary>Check the evidence</summary><div class="figure-evidence action-row">
+          ${button("answers", "Read underlying responses", "", panel)}
+          ${button("describechart", icon("bot") + " Ask about this visual", "", panel)}
+          ${canSpotSurveyPatterns(dataset, view) ? button("botpatterns", "Spot patterns", "", panel) : ""}
+        </div></details>
+        ${button("compare", icon("compare") + " Compare two views", "plain", panel)}
+      </div>
+      <div class="studio-output">
+        ${button("savevisual", icon("save") + " Save visual", "primary", panel + ' title="Save an editable copy in this project"')}
+        <div class="studio-download">${formselect(
+          "studio-format-" + i,
+          "Image format",
+          [
+            ["png", "PNG image"],
+            ["svg", "SVG vector image"],
+          ],
+          "png",
+        )}
+          ${button("studio-export", "Download figure", "", panel)}
+        </div>
+      </div>
+    </section>`;
+}

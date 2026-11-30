@@ -22,18 +22,21 @@ test("survey chart choices match the question and keep earlier figures readable"
   assert.deepEqual(chartChoices(survey, { task: "one", x: "time" }), [
     "hist",
     "box",
+    "cumulative",
     "table",
   ]);
   assert.deepEqual(
     chartChoices(survey, { task: "group", x: "time", y: "area" }),
-    ["box", "table"],
+    ["box", "cumulative", "table"],
   );
   const old = { task: "two", x: "time", y: "length", chart: "line" };
   assert.deepEqual(chartChoices(survey, { ...old, task: "group" }), [
     "box",
+    "cumulative",
     "scatter",
+    "density",
   ]);
-  assert.deepEqual(chartChoices(survey, old), ["scatter"]);
+  assert.deepEqual(chartChoices(survey, old), ["scatter", "density"]);
   assert.ok(available(survey, old).includes("line"));
   adaptChart(survey, old);
   assert.equal(old.chart, "line");

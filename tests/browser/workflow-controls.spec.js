@@ -39,6 +39,7 @@ test("each visual keeps its own evidence action, and its read-only dialogue has 
   await expect(dialog).toContainText("Interview");
   await expect(dialog.getByRole("button")).toHaveCount(1);
   await button(dialog, "Close").click();
+  await button(page, "Fine-tune figure").click();
   await button(page, "Compare two views").click();
   for (const figure of await page.locator(".live-figure").all()) {
     await expect(button(figure, "Read underlying responses")).toBeVisible();

@@ -37,6 +37,7 @@ async function openSurvey(page, name) {
   ).toBeVisible();
 }
 async function savedVisual(page, name) {
+  await page.locator('[data-act="finish-survey-figure"]').click();
   await button(page, "Save visual").click();
   await page.getByLabel("Visual name").fill(name);
   await button(page, "Save to project").click();
@@ -51,8 +52,9 @@ test("Home, browser Back and Forward and reopening the tab keep surveys and figu
   await button(page, "Compare two views").click();
   await page.goBack();
   await expect(
-    page.getByRole("heading", { name: "Explore your data" }),
+    page.getByRole("heading", { name: "Fine-tune your figure" }),
   ).toBeVisible();
+  await expect(page.locator("#graphic1")).toHaveCount(0);
   await page.goForward();
   await expect(page.locator("#graphic1 svg")).toBeVisible();
   await button(page, "Home").click();
@@ -195,6 +197,7 @@ test("Back keeps an unsubmitted form open so that edits can be applied", async (
 }) => {
   await page.goto("/");
   await openSurvey(page, "Town routes");
+  await page.locator('[data-act="finish-survey-figure"]').click();
   await button(page, "Save visual").click();
   await page.getByLabel("Visual name").fill("An unfinished name");
   await page.goBack();

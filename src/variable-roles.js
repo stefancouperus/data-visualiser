@@ -5,16 +5,16 @@ import { esc } from "./chart.js";
 import { busyIndicator, get, modal } from "./ui.js";
 
 const roles = [
-  ["outcome", "Outcome", "The answer you want to understand."],
+  ["outcome", "Outcome", "The answer you want to describe or understand."],
   [
     "grouping",
     "Grouping",
-    "An answer you use to split respondents into groups.",
+    "Compare people who gave different answers to this question.",
   ],
   [
     "explanatory",
     "Explanatory",
-    "A question that measures a possible explanation you want to investigate.",
+    "An answer you think might help explain differences in the outcome.",
   ],
   [
     "open",

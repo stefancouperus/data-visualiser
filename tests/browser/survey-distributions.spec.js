@@ -35,10 +35,10 @@ async function uploadSurvey(page) {
 }
 
 async function chooseChart(page, chart) {
-  const picker = page.locator(".chart-picker").first();
-  if (!(await picker.evaluate((el) => el.open)))
-    await picker.locator("summary").click();
-  await picker.getByRole("button", { name: chart, exact: true }).click();
+  await page
+    .getByRole("group", { name: "Chart previews" })
+    .getByRole("button", { name: chart, exact: true })
+    .click();
 }
 
 test("survey charts show and export actual within-group gaps and numerical spreads", async ({
@@ -125,9 +125,11 @@ test("confirmed roles prefill the outcome and group and a staged reading applies
   page,
 }) => {
   await uploadSurvey(page);
-  await page.getByText("Chart settings", { exact: true }).click();
   await page
-    .getByRole("button", { name: "Choose question roles", exact: true })
+    .getByRole("button", { name: "Change questions", exact: true })
+    .click();
+  await page
+    .getByRole("button", { name: "Set question roles", exact: true })
     .click();
   for (const [label, role] of [
     ["Recommends the route", "Outcome"],
@@ -141,6 +143,11 @@ test("confirmed roles prefill the outcome and group and a staged reading applies
   }
   await page.getByRole("button", { name: "Confirm question roles" }).click();
   await page
+    .getByRole("button", { name: "Preview charts", exact: true })
+    .click();
+  const task = page.locator('[data-panel="0"] [data-key="task"]');
+  if ((await task.inputValue()) !== "one") await task.selectOption("one");
+  await page
     .getByRole("button", { name: "Compare questions by group" })
     .click();
   await expect(
@@ -153,6 +160,7 @@ test("confirmed roles prefill the outcome and group and a staged reading applies
     '#graphic0 [data-survey-view="grid"] [data-survey-question]',
   );
   await expect(panels).toHaveCount(1);
+  await page.getByText("Filters and chart options", { exact: true }).click();
   await page.getByLabel("Update the visual as I select").uncheck();
   await page
     .getByRole("checkbox", { name: "Commute minutes", exact: true })

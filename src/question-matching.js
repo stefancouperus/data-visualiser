@@ -520,7 +520,7 @@ export function namedChartRequest(question) {
     ...question
       .trim()
       .matchAll(
-        /(?:^|[.!?]\s+)(?:(?:(?:can|could|would) you\s+)?(?:please\s+)?(?:draw|create|make|show|plot|build)(?:\s+me)?|I would like)\s+(?:a |an |the )?(100% stacked bar(?: chart)?s?|stacked bar(?: chart)?s?|bar (?:chart|plot)|dot plot|heat\s?map|scatter\s?plot|histogram|box\s?plot|gap (?:chart|plot)|presence (?:grid|matrix)|line (?:chart|graph)|small multiples|data table)\b/gi,
+        /(?:^|[.!?]\s+)(?:(?:(?:can|could|would) you\s+)?(?:please\s+)?(?:draw|create|make|show|plot|build)(?:\s+me)?|I would like)\s+(?:a |an |the )?(100% stacked bar(?: chart)?s?|stacked bar(?: chart)?s?|bar (?:chart|plot)|dot plot|(?:response )?density (?:heat\s?map|plot)|heat\s?map|scatter\s?plot|histogram|cumulative (?:percentage|distribution)(?: (?:chart|plot|curve))?|ecdf|box\s?plot|gap (?:chart|plot)|presence (?:grid|matrix)|line (?:chart|graph)|small multiples|data table)\b/gi,
       ),
   ];
   if (commands.length !== 1) return;
@@ -528,10 +528,12 @@ export function namedChartRequest(question) {
   if (name.includes("stacked")) return "stack";
   if (name.startsWith("bar")) return "bars";
   if (name.startsWith("dot")) return "dots";
+  if (name.includes("density")) return "density";
   if (name.startsWith("heat")) return "grid";
   if (name.startsWith("box")) return "box";
   if (name.startsWith("gap")) return "gap";
   if (name.startsWith("scatter")) return "scatter";
+  if (name.startsWith("cumulative") || name === "ecdf") return "cumulative";
   if (name === "histogram") return "hist";
   if (name.startsWith("presence")) return "presence";
   if (name.startsWith("line")) return "line";

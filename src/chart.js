@@ -9,6 +9,7 @@ import * as d3 from "d3";
 import { drawWordTable } from "./word-table.js";
 import { drawGap } from "./survey-gap.js";
 import { drawBoxPlot } from "./box-plot.js";
+import { drawCumulative } from "./survey-cumulative.js";
 import { drawSurveyDistribution } from "./survey-distribution.js";
 import {
   drawThemeComparison,
@@ -123,7 +124,7 @@ export function figure(a, v, { width = 700, interactive = false } = {}) {
     interactive &&
     (v.task === "patterns" ||
       v.task === "words" ||
-      ["grid", "presence"].includes(v.chart));
+      ["grid", "density", "presence"].includes(v.chart));
   const style = styleFor(v.style),
     theme = figureStyles[style],
     mono = v.palette === "grey";
@@ -234,7 +235,8 @@ export function figure(a, v, { width = 700, interactive = false } = {}) {
   pos += 12;
   const { records, named, field, order } = figurePresentation(a, v);
   const originalRows =
-    v.task === "patterns" && records !== a.records
+    v.task === "patterns" &&
+    (records !== a.records || ["stack", "grid"].includes(v.chart))
       ? new Map(a.records.map((r, i) => [r, i]))
       : null;
   const groups = [...new Set(records.map((r) => r.group))],
@@ -328,7 +330,7 @@ export function figure(a, v, { width = 700, interactive = false } = {}) {
     });
   } else if (
     a.surveyDistribution &&
-    ["grid", "table", "dots", "stack"].includes(v.chart)
+    ["grid", "table", "dots", "stack", "bars"].includes(v.chart)
   ) {
     pos = drawSurveyDistribution({
       root,
@@ -347,9 +349,10 @@ export function figure(a, v, { width = 700, interactive = false } = {}) {
       wrap,
       interactive: inspectable,
       pointMark,
+      horizontalMark,
       readableText,
     });
-  } else if (v.task === "patterns" && v.chart !== "grid") {
+  } else if (v.task === "patterns" && !["grid", "stack"].includes(v.chart)) {
     const ranked = a.distinctPatterns != null;
     const namedQuestions = v.patternMode === "together";
     if (namedQuestions)
@@ -518,10 +521,23 @@ export function figure(a, v, { width = 700, interactive = false } = {}) {
       if (style === "report")
         rule(pos - 14, w - margin, d3.interpolateRgb(paper, accent)(0.35), 0.7);
     }
-  } else if (["grid", "presence"].includes(v.chart)) {
+  } else if (["grid", "density", "presence"].includes(v.chart)) {
+    if (a.matrixAxes) {
+      for (const [axis, name] of a.matrixAxes.entries()) {
+        block(
+          (axis ? "Columns · " : "Rows · ") +
+            field(axis ? "axisX" : "axisY", name),
+          Math.floor((w - 52) / 8),
+          13,
+          true,
+        );
+      }
+    }
     const labelW = Math.min(175, w * 0.28),
       cw = Math.max(65, (w - labelW - 45) / Math.max(1, labels.length)),
-      max = Math.max(1, ...records.map((r) => r.value));
+      max = a.unit.startsWith("%")
+        ? 100
+        : Math.max(1, ...records.map((r) => r.value));
     const heat = d3.scaleLinear([0, 0.5, 1], scheme.ramp);
     root.attr("data-width", Math.max(w, labelW + 45 + cw * labels.length));
     labels.forEach((name, i) =>
@@ -550,6 +566,16 @@ export function figure(a, v, { width = 700, interactive = false } = {}) {
         .forEach((r) => {
           const i = labelIndex.get(r.label),
             value = r.value;
+          const quantity = r.undefinedShare
+            ? "No answers"
+            : num(value) + (a.unit.startsWith("%") ? "%" : "");
+          const evidence = [
+            named("groups", g),
+            named("labels", r.label),
+            quantity + (r.den != null ? " (" + r.n + " of " + r.den + ")" : ""),
+          ]
+            .filter(Boolean)
+            .join(" · ");
           const cell = root
             .append("g")
             .attr("data-code", r.label)
@@ -563,9 +589,12 @@ export function figure(a, v, { width = 700, interactive = false } = {}) {
                 " · " +
                 named("labels", r.label) +
                 " · " +
-                value,
+                quantity,
             )
+            .attr("aria-description", evidence)
             .attr("cursor", inspectable ? "pointer" : null);
+          if (v.task === "patterns")
+            cell.attr("data-pattern-row", originalRows.get(r));
           cell
             .append("rect")
             .attr("x", margin + labelW + i * cw)
@@ -573,7 +602,7 @@ export function figure(a, v, { width = 700, interactive = false } = {}) {
             .attr("width", cw - 3)
             .attr("height", 33)
             .attr("rx", theme.radius)
-            .attr("fill", heat(value / max))
+            .attr("fill", r.undefinedShare ? paper : heat(value / max))
             .attr("stroke", r.label === highlighted ? accent : "none")
             .attr("stroke-width", 2);
           cell
@@ -582,19 +611,37 @@ export function figure(a, v, { width = 700, interactive = false } = {}) {
             .attr("y", pos + 22)
             .attr("text-anchor", "middle")
             .attr("fill", readableText(heat(value / max)))
-            .text(num(value));
-          cell
-            .append("title")
             .text(
-              named("groups", g) +
-                " · " +
-                named("labels", r.label) +
-                " · " +
-                value,
+              r.undefinedShare
+                ? "—"
+                : num(value) + (a.unit.startsWith("%") ? "%" : ""),
             );
+          cell.append("title").text(evidence);
         });
       pos += 37;
     }
+  } else if (v.chart === "cumulative") {
+    pos = drawCumulative({
+      root,
+      records,
+      width: w,
+      margin,
+      pos,
+      theme,
+      colour: markInk,
+      axisName: (key) => field(key, key === "axisX" ? a.x : a.unit),
+      groupName: (g) => named("groups", g),
+      blockLine: (value, y, bold) => {
+        for (const t of wrap(
+          value,
+          Math.max(12, Math.floor((w - 2 * margin) / (8 * theme.scale))),
+        )) {
+          line(t, margin, y, 13, bold);
+          y += 18 * theme.scale;
+        }
+        return y;
+      },
+    });
   } else if (v.chart === "box") {
     pos = drawBoxPlot({
       root,
@@ -654,7 +701,9 @@ export function figure(a, v, { width = 700, interactive = false } = {}) {
     block(field("axisX", a.x), Math.floor((w - 52) / 8), 13);
   } else if (v.chart === "stack") {
     for (const g of groups) {
-      const series = records.filter((r) => r.group === g);
+      const series = records
+        .filter((r) => r.group === g)
+        .sort((a, b) => labelIndex.get(a.label) - labelIndex.get(b.label));
       const count = series[0]?.den;
       line(
         (named("groups", g) || a.x) +
@@ -665,10 +714,11 @@ export function figure(a, v, { width = 700, interactive = false } = {}) {
         true,
       );
       pos += 9;
+      if (count === 0) line("No answers", margin, pos + theme.bar, 12);
       let x = margin;
       for (const r of series) {
         const n = ((w - 2 * margin) * r.value) / 100;
-        root
+        const segment = root
           .append("rect")
           .attr("x", x)
           .attr("y", pos)
@@ -676,9 +726,21 @@ export function figure(a, v, { width = 700, interactive = false } = {}) {
           .attr("height", theme.bar + 6)
           .attr("stroke", paper)
           .attr("stroke-width", 0.7)
-          .attr("fill", markInk(labels.indexOf(r.label), r.label))
-          .append("title")
-          .text(named("labels", r.label) + " " + num(r.value) + "%");
+          .attr("fill", markInk(labels.indexOf(r.label), r.label));
+        const description = [
+          g && named("groups", g),
+          named("labels", r.label),
+          num(r.value) + "% (" + r.n + " of " + r.den + ")",
+        ]
+          .filter(Boolean)
+          .join(" · ");
+        segment.append("title").text(description);
+        if (v.task === "patterns")
+          segment
+            .attr("data-pattern-row", originalRows.get(r))
+            .attr("aria-label", description)
+            .attr("role", inspectable ? "button" : null)
+            .attr("tabindex", inspectable ? 0 : null);
         x += n;
       }
       pos += 44;

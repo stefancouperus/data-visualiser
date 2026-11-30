@@ -11,10 +11,11 @@ async function openRecent(page, id) {
   await page
     .locator(`.recent-project [data-act=recoverCoding][data-copy="${id}"]`)
     .click();
-  await expect(button(page, "Save visual")).toBeVisible();
+  await expect(button(page, "Fine-tune figure")).toBeEnabled();
 }
 
 async function saveVisual(page, name) {
+  await button(page, "Fine-tune figure").click();
   await button(page, "Save visual").click();
   await page.getByLabel("Visual name").fill(name);
   await button(page, "Save to project").click();
@@ -155,7 +156,7 @@ test("an unconfirmed survey selection in a stale tab remains recoverable", async
   await saveVisual(first, "Saved separately");
   await button(first, "Home").click();
   await expect(recent(first)).toHaveCount(1);
-  await second.getByText("Chart settings", { exact: true }).click();
+  await second.getByText("Filters and chart options", { exact: true }).click();
   await second.getByLabel("Update the visual as I select").uncheck();
   await second.getByLabel("Choose a question or column").selectOption("c1");
   await expect

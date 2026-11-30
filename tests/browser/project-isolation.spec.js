@@ -115,6 +115,7 @@ test("a different project in the same browser returns the first tab to Home with
   const a = survey("Harbours"),
     b = survey("Libraries");
   await open(page, a);
+  await button(page, "Fine-tune figure").click();
   await button(page, "Save visual").click();
   await page.getByLabel("Visual name").fill("Harbour responses");
   await button(page, "Save to project").click();

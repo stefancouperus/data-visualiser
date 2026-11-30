@@ -50,7 +50,7 @@ test("Home keeps a dated device copy after export while the workspace picker omi
   await page.getByText("Other save options", { exact: true }).click();
   await button(page, "Save on this device").click();
   await fullDownload(page);
-  await button(page, "Compare").click();
+  await button(page, "Fine-tune figure").click();
   await button(page, "Upload").click();
   await expect(recent(page, "Living costs")).toBeVisible();
   await expect(recent(page, "Student travel")).toHaveCount(0);
@@ -79,6 +79,7 @@ test("cancelling the browser download preserves the figure and recoverable proje
   const name = "Cancelled student backup";
   await page.goto("/");
   await openSurvey(page, name);
+  await button(page, "Fine-tune figure").click();
   await button(page, "Save visual").click();
   await page.getByLabel("Visual name").fill("Figure before cancellation");
   await button(page, "Save to project").click();
@@ -134,6 +135,7 @@ test("a new edit after downloading is recoverable and its previous backup remain
   await openSurvey(page, "Travel diary");
   await fullDownload(page);
   await button(page, "Explore").click();
+  await button(page, "Fine-tune figure").click();
   await button(page, "Save visual").click();
   await page.getByLabel("Visual name").fill("Added after the backup");
   await button(page, "Save to project").click();
@@ -191,6 +193,7 @@ test("older tabs keep the backup copy available while their next edit becomes se
   await expect(recent(other, name)).toContainText("Backup requested");
   await other.goBack();
   await button(other, "Explore").click();
+  await button(other, "Fine-tune figure").click();
   await button(other, "Save visual").click();
   await other.getByLabel("Visual name").fill("New finding from the second tab");
   await button(other, "Save to project").click();

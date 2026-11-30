@@ -77,8 +77,7 @@ test("a saved checkbox grouping asks for a single answer and keeps checkbox outc
   await page.locator('[data-panel="0"] [data-key="x"]').selectOption("travel");
   await grouping.selectOption("c3");
   await expect(figure).toContainText("7 valid of 9");
-  await page.getByText("Chart settings", { exact: true }).click();
-  await page.getByText("Filters and appearance", { exact: true }).click();
+  await page.getByText("Filters and chart options", { exact: true }).click();
   await page.getByLabel("Keep a subset").selectOption("travel");
   await page.getByLabel("Keep this value").selectOption("Train");
   await expect(figure).toContainText("3 valid of 3");

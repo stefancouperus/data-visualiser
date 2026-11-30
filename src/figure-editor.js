@@ -8,14 +8,24 @@ export function editFigure(analysis, view, apply) {
     view,
     true,
   );
-  const axes = ["scatter", "line", "model", "hist"].includes(view.chart);
+  const axes =
+    ["scatter", "line", "model", "hist", "cumulative"].includes(view.chart) ||
+    !!analysis.matrixAxes;
   const fields = [
     ["title", "Figure title", analysis.title, view.title || analysis.title],
     ["annotation", "Caption or annotation", "", view.annotation || ""],
     ...(axes
       ? [
-          ["axisX", "Horizontal axis label", analysis.x || ""],
-          ["axisY", "Vertical axis label", analysis.y || analysis.unit || ""],
+          [
+            "axisX",
+            "Horizontal axis label",
+            analysis.matrixAxes?.[1] || analysis.x || "",
+          ],
+          [
+            "axisY",
+            "Vertical axis label",
+            analysis.matrixAxes?.[0] || analysis.y || analysis.unit || "",
+          ],
         ]
       : []),
     ...(analysis.unit
@@ -64,7 +74,7 @@ export function editFigure(analysis, view, apply) {
       (dimensions.length
         ? `<details class="figure-labels"><summary>Edit labels and order</summary>${drafts.map(section).join("")}</details>`
         : "") +
-      (["line", "scatter", "hist", "model"].includes(view.chart)
+      (["line", "scatter", "hist", "model", "cumulative"].includes(view.chart)
         ? "<p><small>Numerical and date axes follow their scale. You can change their titles.</small></p>"
         : "") +
       '<p><small>Counts, quotations and the note about filters and sample size come from your data.</small></p><button type="button" id="fig-reset" class="plain">Restore original text and order</button>',

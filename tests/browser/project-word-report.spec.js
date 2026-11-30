@@ -43,6 +43,7 @@ test("the current Word log is available on its own and in the directly reopenabl
     mimeType: "application/json",
     buffer: Buffer.from(JSON.stringify(project)),
   });
+  await page.locator('[data-act="finish-survey-figure"]').click();
   await btn("Save visual").click();
   await page.getByLabel("Visual name").fill("Travel choices");
   await btn("Save to project").click();
@@ -150,6 +151,7 @@ test("edited names and small model estimates agree across the project log and bo
     mimeType: "application/json",
     buffer: Buffer.from(JSON.stringify(project)),
   });
+  await page.locator('[data-act="finish-survey-figure"]').click();
   await btn("Edit visual").first().click();
   const editor = page.getByRole("dialog");
   await editor.getByText("Edit labels and order").click();

@@ -18,6 +18,7 @@ import {
   groupChoices,
   patternChoices,
   patternModes,
+  extraSurveyPatternCharts,
   selectionLimit,
 } from "./patterns.js";
 export function landing(local, method = "") {
@@ -135,7 +136,7 @@ export function available(d, v) {
   if (v.task === "patterns")
     return d.kind === "text" && v.patternMode === "sources" && !v.groupBy
       ? ["grid", "bars", "table"]
-      : ["bars", "dots", "table"];
+      : ["bars", "dots", ...extraSurveyPatternCharts(d, v), "table"];
   if (v.task === "model") return ["model"];
   if (d.kind === "text") {
     if (v.task === "group") return ["presence", "grid", "table"];
@@ -147,14 +148,22 @@ export function available(d, v) {
   if (!x) return ["table"];
   if (x.type === "text" || x.roles?.includes("open")) return ["excerpts"];
   if (v.task === "one" && x.type === "number")
-    return ["hist", "box", "bars", "dots", "table"];
+    return ["hist", "box", "cumulative", "bars", "dots", "table"];
   const c = ["bars", "dots", "table"];
   if (x.type !== "multiple") c.push("stack");
   if (y && v.task !== "one") c.push("grid", "small");
-  if (supportsBoxPlot(x, y, v.task)) c.push("box");
+  if (supportsBoxPlot(x, y, v.task)) c.push("box", "cumulative");
   if (v.task === "group" && gapGroups(d, v).length === 2) c.push("gap");
   if (y?.type === "number" && ["number", "date"].includes(x.type))
     c.push("scatter", "line");
+  if (
+    x.type === "number" &&
+    y?.type === "number" &&
+    x.id !== y.id &&
+    !v.z &&
+    ["two", "group"].includes(v.task)
+  )
+    c.push("density");
   return c;
 }
 function answerMatrix(d, v) {
@@ -172,7 +181,7 @@ function themeMatrix(d, v) {
 // chart requests. Offer the clearest choices for the current question first.
 export function chartChoices(d, v, compatible = available(d, v)) {
   let choices;
-  if (answerMatrix(d, v)) choices = ["grid", "dots", "stack", "table"];
+  if (answerMatrix(d, v)) choices = ["grid", "dots", "stack", "bars", "table"];
   else if (themeMatrix(d, v)) {
     const contribution =
       (v.groupBy ? v.themeUnit : v.sourceMeasure) === "themeShare";
@@ -182,7 +191,8 @@ export function chartChoices(d, v, compatible = available(d, v)) {
       : single
         ? ["bars", "table"]
         : ["grid", "dots", "table"];
-  } else if (v.task === "patterns") choices = ["bars", "dots", "table"];
+  } else if (v.task === "patterns")
+    choices = ["bars", "dots", ...extraSurveyPatternCharts(d, v), "table"];
   else if (d.kind === "text")
     choices = v.task === "one" ? ["bars", "excerpts", "table"] : compatible;
   else {
@@ -194,19 +204,28 @@ export function chartChoices(d, v, compatible = available(d, v)) {
     else if (v.task === "one")
       choices =
         x.type === "number"
-          ? ["hist", "box", "table"]
-          : ["bars", "dots", "table"];
+          ? ["hist", "box", "cumulative", "table"]
+          : [
+              "bars",
+              "dots",
+              ...(x.levels.length <= 12 ? ["stack"] : []),
+              "table",
+            ];
     else if (v.task === "group" && x.type === "number" && y?.type === "number")
-      choices = ["box", "scatter"];
+      choices = ["box", "cumulative", "scatter", "density"];
     else if (y?.type === "number" && ["date", "number"].includes(x.type))
-      choices = x.type === "date" ? ["scatter", "line"] : ["scatter"];
-    else if (supportsBoxPlot(x, y, v.task)) choices = ["box", "table"];
+      choices =
+        x.type === "date" ? ["scatter", "line"] : ["scatter", "density"];
+    else if (supportsBoxPlot(x, y, v.task))
+      choices = ["box", "cumulative", "table"];
     else
       choices = [
         ...(v.task === "group" && x.levels.length <= 6 ? ["stack"] : []),
         "grid",
         "dots",
         "gap",
+        "bars",
+        "small",
         "table",
       ];
   }
@@ -294,7 +313,7 @@ function patternPicker(d, v, i, staged) {
   const units =
     !comparingThemes || staged ? themeUnitSelector(d, v, comparingThemes) : "";
   const itemPicker = `<fieldset class="pick-items"><legend>${text ? "Tick the themes you want to see together" : "Which questions do you want to compare?"}</legend>
-    <small>${items.length} of ${selectionLimit} selected. ${text && items.length === 1 ? "Tick another to see a pattern across them." : staged ? "Apply your selection when ready." : "The figure updates as you tick."}</small>
+    <small>${items.length} selected · choose up to ${selectionLimit}. ${text && items.length === 1 ? "Tick another to see a pattern across them." : staged ? "Apply your selection when ready." : "The figure updates as you tick."}</small>
     ${choices.length > 8 ? `<input type="search" aria-label="Find ${noun}" data-find-items="${i}" placeholder="Find ${noun}…">` : ""}
     <div class="item-list">${choices.map(([id, label]) => `<label class="tick"><input type="checkbox" data-item="${esc(id)}" ${items.includes(id) ? "checked" : items.length >= selectionLimit || (!text && id === v.groupBy) ? "disabled" : ""}>${esc(label)}</label>`).join("")}</div>
     </fieldset>`;
@@ -343,6 +362,7 @@ function patternPicker(d, v, i, staged) {
 }
 const chartLabels = {
   box: "Box plot",
+  cumulative: "Cumulative percentage",
   gap: "Gap chart",
   bars: "Bars",
   dots: "Dots",
@@ -350,6 +370,7 @@ const chartLabels = {
   stack: "Shares",
   grid: "Heatmap",
   hist: "Histogram",
+  density: "Response density",
   scatter: "Scatterplot",
   line: "Line chart",
   small: "Panels",
@@ -368,7 +389,7 @@ const surveyChartHints = {
   table: "Read the count and total behind each percentage.",
   dots: "Compare the percentages on the same scale.",
   stack: "See how all the answers add up within each group.",
-  bars: "Read each answer as a horizontal bar.",
+  bars: "Compare the horizontal bars for each answer on the same 0–100% scale.",
 };
 const interviewChartHints = {
   grid: "Read across each theme to compare interviews or groups.",
@@ -424,14 +445,24 @@ function comparisonChartTools(options, d, view, i, interview, staged) {
   );
   return `<div class="comparison-chart-tools" role="group" aria-label="Change visualisation">${unit}${buttons}</div>`;
 }
-function chartHint(key, d, v) {
+export function chartHint(key, d, v) {
   if (answerMatrix(d, v)) {
     if (key === "stack" && v.percentBase === "answer")
       return "Each bar shows which groups made up the people who gave one answer.";
     return surveyChartHints[key];
   }
   if (themeMatrix(d, v)) return interviewChartHints[key];
+  if (d.kind === "table" && v.task === "patterns" && !v.groupBy) {
+    if (key === "grid")
+      return v.patternMode === "separate"
+        ? "Read across questions that use the same answer scale. Each percentage uses the people who answered that question."
+        : "Each cell counts people who gave both answers. Click a cell to read their responses.";
+    if (key === "stack")
+      return "Read each question as one bar totalling 100% of the people who answered it.";
+  }
   const hints = {
+    density:
+      "See where pairs of numerical answers cluster. Darker cells contain more responses. Click a cell to read the records.",
     bars: "Compare amounts by reading bar lengths from the same starting point.",
     dots: "Compare values by their positions on the same scale.",
     stack:
@@ -439,6 +470,8 @@ function chartHint(key, d, v) {
     grid: "Scan the rows and columns for larger and smaller values.",
     hist: "See where numerical answers cluster and how widely they spread.",
     box: "Compare the middle answer, the middle half and the full range of numerical answers.",
+    cumulative:
+      "See the percentage of numerical answers at or below each value. Each group uses its own total.",
     scatter:
       "Each point pairs two values from one record. Look for clusters or a relationship.",
     line: "Follow the values in order along the horizontal axis.",
@@ -480,7 +513,7 @@ function groupingSelect(key, label, options, value) {
   const missing = !options.some(([id]) => id === value);
   return `<label>${esc(label)}<select data-key="${key}">${missing ? '<option value="" disabled selected>Choose a single-answer question</option>' : ""}${opts(options, value)}</select></label>`;
 }
-function selectionControls(d, v, i, staged) {
+export function selectionControls(d, v, i, staged, preview = false) {
   const text = d.kind === "text",
     fields = text
       ? []
@@ -635,10 +668,10 @@ function selectionControls(d, v, i, staged) {
           )
           .join(
             "",
-          )}</fieldset>${d.fields.find((f) => f.id === v.outcome)?.type !== "number" ? select("positive", "Which answer do you want to predict?", d.fields.find((f) => f.id === v.outcome)?.levels || [], v.positive) : ""}<details class="wide"><summary>Advanced regression settings</summary><label class="tick"><input type="checkbox" data-interaction ${v.interaction ? "checked" : ""}>Interaction between first two selected predictors</label><small>Use Compare to fit and inspect a second specification.</small></details>`
+          )}</fieldset>${d.fields.find((f) => f.id === v.outcome)?.type !== "number" ? select("positive", "Which answer do you want to predict?", d.fields.find((f) => f.id === v.outcome)?.levels || [], v.positive) : ""}<details class="wide"><summary>Advanced regression settings</summary><label class="tick"><input type="checkbox" data-interaction ${v.interaction ? "checked" : ""}>Interaction between first two selected predictors</label><small>Use Compare two views to fit and inspect a second specification.</small></details>`
       : ""
   }</div>
-  ${staged ? "<small>Apply your selection to update the visual.</small>" : ""}<div class="action-row step-actions apply-selection">${b("applyselection", staged ? "Apply selection to visual" : "Confirm selection and view visual", "primary", 'data-i="' + i + '"')} ${staged ? b("discardselection", "Discard changes", "plain", 'data-i="' + i + '"') : ""}</div>`;
+  ${preview ? "" : ` ${staged ? "<small>Apply your selection to update the visual.</small>" : ""}<div class="action-row step-actions apply-selection">${b("applyselection", staged ? "Apply selection to visual" : "Confirm selection and view visual", "primary", 'data-i="' + i + '"')} ${staged ? b("discardselection", "Discard changes", "plain", 'data-i="' + i + '"') : ""}</div>`}`;
 }
 export function panel(
   d,

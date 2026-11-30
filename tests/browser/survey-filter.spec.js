@@ -119,7 +119,7 @@ test("the bot filters an existing grouped chart using its displayed cohort, with
   await expect(page.locator('#graphic0 [data-source="Second"]')).toHaveCount(0);
   await expect(
     page.locator('#graphic0 [data-code="High"][data-source="First"] text'),
-  ).toHaveText("50");
+  ).toHaveText("50%");
   await expect(page.locator(".chatlog .msg-assistant").last()).toContainText(
     "First",
   );

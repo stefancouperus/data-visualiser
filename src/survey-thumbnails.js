@@ -1,0 +1,399 @@
+import {
+  create,
+  curveStepAfter,
+  extent,
+  format,
+  group,
+  line,
+  max,
+  min,
+  scaleLinear,
+} from "d3";
+import { figurePresentation } from "./figure-edits.js";
+import { paletteFor, seriesColour, styleFor } from "./figure-styles.js";
+
+// These previews draw the same calculated records as the large figure.
+// Labels, footnotes and long legends belong in the full-size preview. Where the
+// card shows the first few rows/series, the gallery displays that limit in text.
+const W = 144,
+  H = 54,
+  inset = 4;
+const left = inset,
+  right = W - inset,
+  bottom = H - 3;
+const distinct = (values) => [...new Set(values)];
+const short = (text, size) =>
+  text.length > size ? text.slice(0, size - 1) + "…" : text;
+const fmt = format(".3~g");
+const usable = (r) => r && !r.undefinedShare && Number.isFinite(r.value);
+
+export function surveyThumbnail(analysis, view) {
+  const root = create("svg")
+    .attr("xmlns", "http://www.w3.org/2000/svg")
+    .attr("viewBox", `0 0 ${W} ${H}`)
+    .attr("width", W)
+    .attr("height", H);
+  const { records, named, order } = figurePresentation(analysis, view);
+  const scheme = paletteFor(styleFor(view.style), view.palette);
+  const ink = (i) => seriesColour(scheme.series, i);
+  const bounds = new Set();
+  function first(items, n, noun) {
+    if (items.length > n) bounds.add(`First ${n} of ${items.length} ${noun}`);
+    return items.slice(0, n);
+  }
+  const rect = (x, y, width, height, fill) =>
+    root
+      .append("rect")
+      .attr("x", x)
+      .attr("y", y)
+      .attr("width", Math.max(0, width))
+      .attr("height", Math.max(0, height))
+      .attr("fill", fill);
+  const stroke = (x1, y1, x2, y2, colour, width = 1) =>
+    root
+      .append("line")
+      .attr("x1", x1)
+      .attr("y1", y1)
+      .attr("x2", x2)
+      .attr("y2", y2)
+      .attr("stroke", colour)
+      .attr("stroke-width", width);
+  const dot = (x, y, r, colour) =>
+    root
+      .append("circle")
+      .attr("cx", x)
+      .attr("cy", y)
+      .attr("r", r)
+      .attr("fill", colour);
+  const text = (x, y, value, anchor = "start") =>
+    root
+      .append("text")
+      .attr("x", x)
+      .attr("y", y)
+      .attr("text-anchor", anchor)
+      .attr("font-family", "system-ui, sans-serif")
+      .attr("font-size", 8)
+      .attr("fill", "#324459")
+      .text(value);
+  const yAt = (i, n) => 3 + ((i + 0.5) * (H - 6)) / n;
+  const percent = (analysis.unit || "").startsWith("%");
+  const magnitude = scaleLinear(
+    [0, percent ? 100 : max(records, (r) => (usable(r) ? r.value : 0)) || 1],
+    [left, right],
+  );
+  const key = (a, b) => JSON.stringify([a, b]);
+  const dist = analysis.surveyDistribution;
+  const groupKey = (r) => (dist ? r.groupValue : r.group);
+  const groups = distinct(records.map(groupKey));
+  const colours = dist
+    ? new Map(
+        analysis.groupSizes.map(({ group, colourIndex }, i) => [
+          group,
+          ink(colourIndex ?? i),
+        ]),
+      )
+    : new Map(groups.map((g, i) => [g, ink(i)]));
+  const includesGroups = groups.length > 1;
+  function empty() {
+    text(W / 2, H / 2 + 3, "No data in this view", "middle");
+  }
+
+  function matrix(asTable) {
+    const rowKey = (r) => (dist ? key(r.fieldId, r.label) : r.group);
+    const colKey = (r) => (dist ? r.groupValue : r.label);
+    const grid = group(records, rowKey, colKey);
+    const rows = first([...grid.keys()], asTable ? 4 : 8, "rows");
+    const cols = first(
+      distinct(records.map(colKey)),
+      asTable ? 4 : 10,
+      "columns",
+    );
+    const heat = scaleLinear([0, 0.5, 1], scheme.ramp);
+    const maximum = dist
+      ? 100
+      : max(records, (r) => (usable(r) ? r.value : 0)) || 1;
+    const h = (H - 4) / rows.length,
+      w = (W - 6) / cols.length;
+    rows.forEach((name, j) =>
+      cols.forEach((col, i) => {
+        const r = grid.get(name).get(col)?.[0];
+        const x = 3 + i * w,
+          y = 2 + j * h;
+        const colour = usable(r) ? heat(r.value / maximum) : "#fff";
+        rect(
+          x,
+          y,
+          w - 1,
+          h - 1,
+          asTable ? (j % 2 ? "#fff" : "#edf1f6") : colour,
+        );
+        if (asTable)
+          text(
+            x + w / 2,
+            y + h / 2 + 2.8,
+            usable(r) ? fmt(r.value) + (percent ? "%" : "") : "–",
+            "middle",
+          );
+        else if (!usable(r)) stroke(x, y + h - 2, x + w - 2, y + 1, "#adb8c7");
+      }),
+    );
+  }
+  function rowsChart() {
+    const shown = first(records, view.chart === "table" ? 4 : 7, "rows");
+    const h = Math.min(8, ((H - 6) / shown.length) * 0.7);
+    const coloursByLabel = new Map(
+      distinct(records.map((r) => r.label)).map((label, i) => [label, ink(i)]),
+    );
+    shown.forEach((r, i) => {
+      const y = yAt(i, shown.length);
+      if (view.chart === "table") {
+        if (i % 2 === 0) rect(left, y - 5, right - left, 11, "#eaf0f7");
+        const label = [named("groups", r.group), named("labels", r.label)]
+          .filter(Boolean)
+          .join(" / ");
+        text(left + 2, y + 3, short(label, 19));
+        text(
+          right - 2,
+          y + 3,
+          usable(r) ? fmt(r.value) + (percent ? "%" : "") : "–",
+          "end",
+        );
+      } else {
+        const x = usable(r) && magnitude(r.value);
+        const colour =
+          dist || includesGroups
+            ? colours.get(groupKey(r))
+            : ["number", "ordered"].includes(analysis.xType)
+              ? ink(0)
+              : coloursByLabel.get(r.label);
+        if (view.chart === "dots") stroke(left, y, right, y, "#dbe2ea", 0.8);
+        if (!usable(r)) text(left + 2, y + 2, "–");
+        else if (view.chart === "dots") dot(x, y, Math.min(h / 2, 2.9), colour);
+        else rect(left, y - h / 2, x - left, h, colour);
+      }
+    });
+  }
+  function stacks() {
+    const byAnswer = dist && analysis.percentBase === "answer";
+    const byStrip = group(records, (r) =>
+      dist ? key(r.fieldId, byAnswer ? r.label : r.groupValue) : r.group,
+    );
+    const strips = first([...byStrip.values()], 5, "bars");
+    const part = (r) => (byAnswer ? r.groupValue : r.label);
+    const shades = byAnswer
+      ? colours
+      : new Map(
+          distinct((dist ? analysis.records : records).map(part)).map(
+            (k, i) => [k, ink(i)],
+          ),
+        );
+    strips.forEach((strip, i) => {
+      const y = yAt(i, strips.length),
+        h = Math.min(14, ((H - 6) / strips.length) * 0.72);
+      const cells = first(strip, 14, "segments");
+      let x = left;
+      for (const r of cells) {
+        if (!usable(r)) continue;
+        const w = ((right - left) * r.value) / 100;
+        if (w > 0)
+          rect(x, y - h / 2, w, h, shades.get(part(r)))
+            .attr("stroke", "white")
+            .attr("stroke-width", 0.4);
+        x += w;
+      }
+      if (!strip.some(usable)) text(left, y + 2, "–");
+    });
+  }
+  function panels() {
+    const series = first(
+      [...group(records, (r) => r.group).values()],
+      3,
+      "panels",
+    );
+    const panel = (right - left) / series.length;
+    series.forEach((rows, i) => {
+      const shown = first(rows, 6, "rows");
+      const start = left + i * panel;
+      stroke(start, 3, start, bottom, "#b9c4cf");
+      shown.forEach((r, j) => {
+        const h = Math.min(8, ((H - 6) / shown.length) * 0.7);
+        if (usable(r))
+          rect(
+            start + 1,
+            yAt(j, shown.length) - h / 2,
+            ((magnitude(r.value) - left) * (panel - 7)) / (right - left),
+            h,
+            ink(i),
+          );
+      });
+    });
+  }
+  function pairs() {
+    const byAnswer = first(
+      [...group(records, (r) => r.label).values()],
+      6,
+      "answers",
+    );
+    byAnswer.forEach((rs, i) => {
+      if (rs.length !== 2 || !rs.every(usable)) return;
+      const y = yAt(i, byAnswer.length),
+        p = rs.map((r) => left + ((right - left) * r.value) / 100);
+      stroke(p[0], y, p[1], y, "#8493a4", 1.6);
+      dot(p[0], y, 2.8, "white")
+        .attr("stroke", ink(0))
+        .attr("stroke-width", 1.4);
+      dot(p[1], y, 2.3, ink(1));
+    });
+  }
+  function numerical() {
+    if (view.chart === "hist") {
+      const x = scaleLinear([records[0].lo, records.at(-1).hi], [left, right]);
+      const y = scaleLinear(
+        [0, max(records, (r) => r.value) || 1],
+        [bottom, 3],
+      );
+      for (const r of records) {
+        const one = records.length === 1;
+        rect(
+          one ? left : x(r.lo),
+          y(r.value),
+          one ? right - left : Math.max(1, x(r.hi) - x(r.lo) - 0.6),
+          bottom - y(r.value),
+          ink(0),
+        );
+      }
+    } else if (view.chart === "box") {
+      const valid = records.filter((r) => r.n);
+      const x = scaleLinear(
+        [min(valid, (r) => r.minimum), max(valid, (r) => r.maximum)],
+        [left, right],
+      );
+      const shown = first(records, 4, "groups");
+      shown.forEach((r, i) => {
+        const y = yAt(i, shown.length),
+          h = Math.min(12, ((H - 6) / shown.length) * 0.6);
+        if (!r.n) {
+          text(left, y + 2, "–");
+          return;
+        }
+        stroke(x(r.minimum), y, x(r.maximum), y, ink(i));
+        for (const end of [r.minimum, r.maximum])
+          stroke(x(end), y - h / 3, x(end), y + h / 3, ink(i));
+        rect(
+          x(r.lowerQuartile),
+          y - h / 2,
+          x(r.upperQuartile) - x(r.lowerQuartile),
+          h,
+          "#fff",
+        ).attr("stroke", ink(i));
+        stroke(x(r.median), y - h / 2, x(r.median), y + h / 2, ink(i), 2);
+      });
+    } else {
+      const x = scaleLinear(
+        extent(records, (r) => r.threshold),
+        [left + 2, right - 2],
+      );
+      const panels = first(
+        [...group(records, (r) => r.group).values()],
+        3,
+        "groups",
+      );
+      const height = (bottom - 2) / panels.length;
+      panels.forEach((steps, i) => {
+        const y = scaleLinear(
+          [0, 100],
+          [2 + (i + 1) * height - 2, 2 + i * height],
+        );
+        // All thresholds are used. Steps mapping to one display pixel share
+        // its final cumulative value; original percentages are never recomputed.
+        const pixels = new Map();
+        for (const r of steps)
+          pixels.set(Math.round(x(r.threshold)), y(r.value));
+        const points = [
+          [left, y(0)],
+          ...[...pixels].sort((a, b) => a[0] - b[0]),
+          [right, y(100)],
+        ];
+        root
+          .append("path")
+          .attr("d", line().curve(curveStepAfter)(points))
+          .attr("fill", "none")
+          .attr("stroke", ink(i))
+          .attr("stroke-width", 1.7);
+      });
+    }
+  }
+  function pointsChart() {
+    const model = view.chart === "model";
+    const byLabel = new Map(
+      (analysis.predictions || []).map((p) => [p.label, p]),
+    );
+    const keys =
+      model && !analysis.numericalPredictor
+        ? order("predictions", [...byLabel.keys()])
+        : [...byLabel.keys()];
+    const points = model
+      ? keys.map((label, i) => {
+          const p = byLabel.get(label);
+          return {
+            a: analysis.numericalPredictor ? Number(label) : i,
+            b: p.value,
+            low: p.low,
+            high: p.high,
+            g: "",
+          };
+        })
+      : analysis.points;
+    if (!points?.length) {
+      empty();
+      return;
+    }
+    const x = scaleLinear(
+      extent(points, (p) => p.a),
+      [left, right],
+    );
+    const y = scaleLinear(
+      [min(points, (p) => p.low ?? p.b), max(points, (p) => p.high ?? p.b)],
+      [bottom - 1, 3],
+    );
+    const shown = first(points, 180, model ? "estimates" : "points");
+    [...group(shown, (p) => p.g).values()].forEach((series, i) => {
+      if (view.chart === "line")
+        root
+          .append("path")
+          .attr("fill", "none")
+          .attr("stroke", ink(i))
+          .attr("stroke-width", 1.4)
+          .attr(
+            "d",
+            line()
+              .x((p) => x(p.a))
+              .y((p) => y(p.b))([...series].sort((a, b) => a.a - b.a)),
+          );
+      for (const p of series) {
+        if (model && Number.isFinite(p.low) && Number.isFinite(p.high))
+          stroke(x(p.a), y(p.low), x(p.a), y(p.high), ink(i));
+        dot(x(p.a), y(p.b), model ? 2.7 : 1.65, ink(i));
+      }
+    });
+  }
+
+  if (["model", "line", "scatter"].includes(view.chart)) pointsChart();
+  else if (view.chart === "excerpts" && analysis.excerpt?.length) {
+    const shown = first(analysis.excerpt, 2, "answers");
+    shown.forEach((r, i) =>
+      text(left, yAt(i, shown.length) + 2, short(r.text, 27)),
+    );
+  } else if (!records.length) empty();
+  else if (["hist", "cumulative", "box"].includes(view.chart)) numerical();
+  else if (
+    ["grid", "density"].includes(view.chart) ||
+    (view.chart === "table" && dist)
+  )
+    matrix(view.chart === "table");
+  else if (view.chart === "stack") stacks();
+  else if (view.chart === "gap") pairs();
+  else if (view.chart === "small") panels();
+  else rowsChart();
+  return { svg: root.node(), note: [...bounds].join(" · ") };
+}

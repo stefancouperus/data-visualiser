@@ -72,7 +72,13 @@ export function figureParts(a, v) {
       ["Word", "Occurrences", "Passages", a.sourcesLabel],
       false,
     );
-  } else if (v.chart !== "hist") {
+  } else if (v.chart === "cumulative") {
+    add(
+      "groups",
+      "Group panels",
+      rows.map((r) => r.group),
+    );
+  } else if (!["hist", "density"].includes(v.chart)) {
     if (a.groupLabel) {
       if (a.surveyDistribution)
         add("questions", "Question headings", a.selectedLabels || [], false);

@@ -18,6 +18,7 @@ test("students revisit calculated findings and add their own interpretation to t
   await button("Continue").click();
   await button("Confirm and explore").click();
   await selectSurveyQuestions(page);
+  await page.locator('[data-act="finish-survey-figure"]').click();
   await button("Save visual").click();
   await page.getByLabel("Visual name").fill("Routes to campus");
   await button("Save to project").click();

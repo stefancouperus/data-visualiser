@@ -10,7 +10,11 @@ import {
 import { includedInterview } from "./coding-passages.js";
 import { activeProjectSlot } from "./active-project.js";
 import { editFigure } from "./figure-editor.js";
-import { filterDisplayValue, modelDisplayTerm } from "./figure-edits.js";
+import {
+  figureScope,
+  filterDisplayValue,
+  modelDisplayTerm,
+} from "./figure-edits.js";
 import {
   chooseHelpMode,
   helpSettings,
@@ -101,6 +105,7 @@ import {
 import {
   surveySelection,
   filterSurveyQuestions,
+  refreshSurveySelection,
   reviewSurveySuggestions,
   suggestedQuestionRows,
   questionRoleEditor,
@@ -108,6 +113,11 @@ import {
 import { confirmedRoles, editRoles } from "./variable-roles.js";
 import { termHelp, bindTermHelp, termMeaning } from "./term-help.js";
 import "./style.css";
+import "./survey-figure-studio.css";
+import "./survey-previews.css";
+import { matchesNumericCell } from "./survey-numeric-grid.js";
+import { surveyFigureStudio } from "./survey-figure-studio.js";
+import { surveyPreviews, drawChartThumbnails } from "./survey-previews.js";
 import {
   indicatorColumns,
   bindIndicatorColumns,
@@ -285,7 +295,19 @@ function focusBot(target) {
   }
   botFocus = target;
 }
-const focusIndex = () => (step === 3 && botFocus === "right" ? 1 : 0);
+function surveyFigureWorkspace() {
+  const d = sourceData();
+  return d?.kind === "table" ? d.surveyWorkspace : undefined;
+}
+function comparing(screen = step) {
+  const workspace = surveyFigureWorkspace();
+  return screen === 3 && (!workspace || workspace.figureScreen === "pair");
+}
+const screenName = () =>
+  surveyFigureWorkspace() && step === 3 && !comparing()
+    ? "Fine-tune figure"
+    : steps[step];
+const focusIndex = () => (comparing() && botFocus === "right" ? 1 : 0);
 function viewName(d, v) {
   if (v.task === "words")
     return v.x ? "Words in " + v.x : "Words across all passages";
@@ -306,7 +328,7 @@ function viewName(d, v) {
 }
 function botWorkspaceControls() {
   if (![2, 3].includes(step)) return "";
-  const compare = step === 3,
+  const compare = comparing(),
     both = compare && botFocus === "both";
   const view = project.views[focusIndex()],
     d = getData();
@@ -429,7 +451,7 @@ function showPatternComparison(i, settings, logTitle) {
   const draft = pendingSelections.get(i);
   const view = draft ? draft.view : project.views[i];
   if (!draft) snapshotViews();
-  if (step === 3) focusBot(i ? "right" : "left");
+  if (comparing()) focusBot(i ? "right" : "left");
   proposal = captionDraft = queuedShortcut = null;
   selectionConfirmed = false;
   Object.assign(view, {
@@ -578,7 +600,7 @@ function botChat() {
     dataset,
     view: project.views[focusIndex()],
     panel: focusIndex(),
-    both: step === 3 && botFocus === "both",
+    both: comparing() && botFocus === "both",
   };
   const draft = step === 1 && dataset?.interviews?.draft;
   const spotPatterns =
@@ -698,6 +720,10 @@ function workspacePosition(p) {
   );
   const position = {
     step,
+    ...(step === 3 &&
+      surveyFigureWorkspace() && {
+        figureScreen: surveyFigureWorkspace().figureScreen,
+      }),
     ...(selections.length ? { selections } : {}),
     ...(selectionConfirmed ? { selectionConfirmed: true } : {}),
   };
@@ -709,7 +735,11 @@ function historyEntry() {
     visualiser: true,
     id: project.datasets.length ? recoveryId(project) : "",
     step,
-    ...(step === 2 &&
+    ...(step === 3 &&
+      surveyFigureWorkspace() && {
+        figureScreen: surveyFigureWorkspace().figureScreen,
+      }),
+    ...([2, 3].includes(step) &&
       sourceData()?.surveyWorkspace && {
         survey: project.active,
         surveyStage: sourceData().surveyWorkspace.stage,
@@ -725,6 +755,7 @@ function markLocation(replace = false) {
     old?.visualiser &&
     old.id === next.id &&
     old.step === next.step &&
+    old.figureScreen === next.figureScreen &&
     old.survey === next.survey &&
     old.surveyStage === next.surveyStage
   )
@@ -1002,7 +1033,7 @@ async function restoreLocation(route) {
     else {
       if (saved) setProject(saved.project, saved, route.step);
       if (
-        route.step === 2 &&
+        [2, 3].includes(route.step) &&
         route.survey &&
         ["goal", "questions", "visual"].includes(route.surveyStage)
       ) {
@@ -1018,7 +1049,8 @@ async function restoreLocation(route) {
               : route.surveyStage;
         }
       }
-      if (!saved || route.surveyStage) goto(route.step);
+      if (!saved || route.surveyStage)
+        goto(route.step, undefined, route.figureScreen);
     }
   } catch (err) {
     if (current()) notice(err.message);
@@ -1128,7 +1160,9 @@ function render(figureLog) {
           "Compare",
           "Save and export",
         ]
-      : steps,
+      : surveyFigureWorkspace()
+        ? ["Upload", "Check", "Explore", "Fine-tune figure", "Save and export"]
+        : steps,
     headers = [
       "",
       interview
@@ -1137,7 +1171,9 @@ function render(figureLog) {
           : "Code your interviews"
         : "Check your upload",
       interview ? "Explore interview themes" : "Explore your data",
-      "Compare two views",
+      surveyFigureWorkspace() && !comparing()
+        ? "Fine-tune your figure"
+        : "Compare two views",
       "Save and export",
     ];
   const openFields = d?.fields?.filter(isOpenQuestion) || [];
@@ -1154,6 +1190,9 @@ function render(figureLog) {
     ? `<p class="review"><strong>${esc(coverage.question)}</strong><br>${coverage.answered} of ${coverage.eligible} included respondents wrote an answer. ${coverage.eligible - coverage.answered} had no recorded answer. Theme comparisons use respondents who wrote an answer.</p>`
     : "";
   const method = currentMethod(project);
+  const undoAction = undoViews.length
+    ? b("undo", "Undo view change", "plain")
+    : "";
   let content = step === 0 ? landing(!method && hasDeviceCopy(), method) : "";
   if (!step && !method && unsavedDepartures.size) {
     content +=
@@ -1189,6 +1228,23 @@ function render(figureLog) {
       content += isSurveyGoalStage(project, d)
         ? goalIntroScreen()
         : surveySelection(d, project.researchFocus, !!botURL);
+    else if (step === 2 && surveyFigureWorkspace())
+      content +=
+        surveyPreviews(
+          d,
+          project.views[0],
+          openRoute,
+          pendingSelections.get(0)?.view,
+          get("preview-controls")?.open ??
+            (matchMedia("(min-width: 1000px)").matches && !(bot && isDocked())),
+        ) +
+        undoAction +
+        '<div id="hint"></div>';
+    else if (step === 3 && !comparing())
+      content +=
+        surveyFigureStudio(project.views[0], 0, d) +
+        undoAction +
+        '<div id="hint"></div>';
     else if (step === 2 || step === 3)
       content += `${d.kind === "table" ? `<div class="survey-scope-summary"><span><strong>${d.fields.length}</strong> ${d.fields.length === 1 ? "question" : "questions"} in your selection</span>${step === 2 && d.fields.some((f) => !viewQuestions(project.views[0]).includes(f.id)) ? `<small>This figure uses part of your selection. Adjust the view to use other questions${d.fields.length > selectionLimit ? " or compare up to " + selectionLimit + " outcomes together" : ""}.</small>` : ""}${b("choose-survey-fields", "Change questions", "plain")}</div>` : ""}${step === 2 ? openRoute : ""}<div class="bar view-actions">${step === 2 ? b("compare", "Compare two views") : b("savecompare", "Save comparison", "primary")}${step === 3 ? b("askboth", icon("bot") + " Compare findings") : ""}${step === 3 ? `<label class="tick"><input id="linked" type="checkbox" ${project.linked ? "checked" : ""}>Link filters</label>` : ""}</div>${step === 3 ? '<p class="caption" id="comparisonNote"></p>' : ""}<div class="${step === 3 ? "pair" : ""}">${project.views
         .slice(0, step === 3 ? 2 : 1)
@@ -1202,9 +1258,7 @@ function render(figureLog) {
             selectionConfirmed && step === 2 ? viewName(d, v) : "",
           ),
         )
-        .join(
-          "",
-        )}</div> ${undoViews.length ? b("undo", "Undo view change", "plain") : ""}<div id="hint"></div>`;
+        .join("")}</div> ${undoAction}<div id="hint"></div>`;
     else if (d.surveyWorkspace && !d.surveyWorkspace.fields.length)
       content +=
         '<section class="card"><h2>Save your project</h2><p>Your backup includes the survey and your progress choosing questions.</p>' +
@@ -1228,11 +1282,11 @@ function render(figureLog) {
     "Upload",
     interview ? "Code" : "Check",
     interview ? "Themes" : "Explore",
-    "Compare",
+    surveyFigureWorkspace() ? "Fine-tune" : "Compare",
     "Save",
   ];
   get("app").innerHTML =
-    `<div class="shell ${compact ? "compact" : ""}"><aside class="rail">${b("home", mark + "<span>Data<br>visualiser</span>", "brand", 'aria-label="Data visualiser home" title="Home"')}<nav class="nav" aria-label="Workflow">${labels.map((s, i) => `<button title="${s}" aria-label="${s}" data-short="${shortSteps[i]}" data-act="nav" data-i="${i}" ${step === i ? 'aria-current="step"' : ""} ${(i > 0 && !d) || (i === 3 && d?.surveyWorkspace && d.surveyWorkspace.stage !== "visual") || (i > 1 && !confirmed && !(interview && i === 4)) ? "disabled" : ""}>${icon(icons[i])}<span>${s}</span></button>${i === 0 && method ? '<div class="workflow-method">' + methodLabels[method] + "<span> project</span></div>" : ""}`).join("")}${b("bot", icon("bot") + "<span>Data bot</span>", "botnav", 'aria-label="Data bot" title="Data bot" data-short="Data bot" aria-expanded="' + bot + '"')}</nav><div class="rail-bottom">${b("compact", icon("menu") + "<span>Collapse sidebar</span>", "plain", 'aria-label="Toggle sidebar"')}<small class="app-version">0.2 beta</small></div></aside><main class="main" id="workspace"><header class="top"><div class="project-path">${d ? b("home", "Home", "plain") + " / " : ""}<span>${esc(project.name)} &nbsp; / &nbsp; ${labels[step]}</span></div>${d ? '<small id="autosave-status" role="status">' + esc(codingSaveStatus.get(project)?.short || "Saving…") + "</small>" : ""}</header><div class="content"><div class="${asideBot ? "withbot" : ""}"><div>${content}</div>${bot ? botBox() : ""}</div></div></main></div>`;
+    `<div class="shell ${compact ? "compact" : ""}"><aside class="rail">${b("home", mark + "<span>Data<br>visualiser</span>", "brand", 'aria-label="Data visualiser home" title="Home"')}<nav class="nav" aria-label="Workflow">${labels.map((s, i) => `<button title="${s}" aria-label="${s}" data-short="${shortSteps[i]}" data-act="nav" data-i="${i}" ${step === i ? 'aria-current="step"' : ""} ${(i > 0 && !d) || (i === 3 && d?.surveyWorkspace && d.surveyWorkspace.stage !== "visual") || (i > 1 && !confirmed && !(interview && i === 4)) ? "disabled" : ""}>${icon(i === 3 && surveyFigureWorkspace() ? "edit" : icons[i])}<span>${s}</span></button>${i === 0 && method ? '<div class="workflow-method">' + methodLabels[method] + "<span> project</span></div>" : ""}`).join("")}${b("bot", icon("bot") + "<span>Data bot</span>", "botnav", 'aria-label="Data bot" title="Data bot" data-short="Data bot" aria-expanded="' + bot + '"')}</nav><div class="rail-bottom">${b("compact", icon("menu") + "<span>Collapse sidebar</span>", "plain", 'aria-label="Toggle sidebar"')}<small class="app-version">0.2 beta</small></div></aside><main class="main" id="workspace"><header class="top"><div class="project-path">${d ? b("home", "Home", "plain") + " / " : ""}<span>${esc(project.name)} &nbsp; / &nbsp; ${labels[step]}</span></div>${d ? '<small id="autosave-status" role="status">' + esc(codingSaveStatus.get(project)?.short || "Saving…") + "</small>" : ""}</header><div class="content"><div class="${asideBot ? "withbot" : ""}"><div>${content}</div>${bot ? botBox() : ""}</div></div></main></div>`;
   if (
     previousSource &&
     previousSource === document.querySelector(".iv-paper h2")?.textContent
@@ -1256,14 +1310,23 @@ function render(figureLog) {
     if (options) options.open = true;
   }
   if (d && !surveySetup() && (step === 2 || step === 3)) {
-    for (let i = 0; i < (step === 3 ? 2 : 1); i++) {
+    for (let i = 0; i < (comparing() ? 2 : 1); i++) {
       try {
         draw(i, figureLog?.panel === i ? figureLog.title : "");
       } catch (e) {
         get("graphic" + i).textContent = e.message;
+        const finish = document.querySelector(
+          '[data-act="finish-survey-figure"]',
+        );
+        if (finish) {
+          finish.disabled = true;
+          finish.title = e.message;
+        }
       }
     }
-    if (step === 3) {
+    if (step === 2 && surveyFigureWorkspace())
+      drawChartThumbnails(project.views[0], (v) => summary(0, v, d, []));
+    if (comparing()) {
       const [l, r] = project.views;
       get("comparisonNote").textContent =
         l.filter === r.filter && l.value === r.value
@@ -1291,7 +1354,9 @@ function summary(
   i,
   v = project.views[i],
   d = getData(),
-  comparedViews = step === 3 || step === 4 ? project.views : [],
+  comparedViews = comparing() || (step === 4 && project.figurePanels === "both")
+    ? project.views
+    : [],
 ) {
   if (
     d.kind === "table" &&
@@ -1592,15 +1657,43 @@ function tidy(v, key) {
     if (key === "task" || !choices.includes(v.chart)) v.chart = choices[0];
   }
 }
-function goto(i, restorePosition) {
+function openSurveyStudio() {
+  const draft = pendingSelections.get(0);
+  if (
+    draft &&
+    selectionKeys.some(
+      (key) =>
+        JSON.stringify(draft.view[key]) !== JSON.stringify(draft.base[key]),
+    )
+  )
+    throw Error(
+      "Apply or discard your question changes before fine-tuning the preview.",
+    );
+  summary(0);
+  goto(3, undefined, "studio");
+}
+function goto(i, restorePosition, figureScreen) {
   const d = sourceData();
+  const previousPair = comparing();
   if (i === 3 && d?.surveyWorkspace && d.surveyWorkspace.stage !== "visual")
     i = 2;
   if (i > 0 && !d) return;
   if (i > 1 && !analysisReady(d) && !(isInterview(d) && i === 4)) i = 1;
   preserveDownloadAcrossNavigation(project, () => {
-    if (i === 2 || i === 3) project.figurePanels = i === 3 ? "both" : "left";
-    if (i === 3 && !project.comparisonStarted) {
+    const workspace = surveyFigureWorkspace();
+    if (workspace && i === 3)
+      workspace.figureScreen =
+        figureScreen ||
+        restorePosition?.figureScreen ||
+        workspace.figureScreen ||
+        (project.figurePanels === "both" ? "pair" : "studio");
+    if (workspace && i === 3 && workspace.figureScreen !== "pair")
+      workspace.figureScreen = "studio";
+    if (workspace && i === 2 && workspace.stage === "visual")
+      workspace.figureScreen = "preview";
+    const pair = comparing(i);
+    if (i === 2 || i === 3) project.figurePanels = pair ? "both" : "left";
+    if (pair && !project.comparisonStarted) {
       const right = structuredClone(project.views[0]);
       right.chart =
         {
@@ -1614,7 +1707,7 @@ function goto(i, restorePosition) {
       project.views[1] = right;
       project.comparisonStarted = true;
     }
-    if (i === 3 && project.linked) {
+    if (pair && project.linked) {
       const { filter, value } = project.views[0];
       Object.assign(project.views[1], { filter, value });
     }
@@ -1626,11 +1719,11 @@ function goto(i, restorePosition) {
         showRecentProjects(get("coding-copies"));
     });
   }
-  const changedScreen = step !== i;
+  const changedScreen = step !== i || previousPair !== comparing(i);
   if (changedScreen) {
     pendingSelections.clear();
     selectionConfirmed = false;
-    focusBot(i === 3 ? "both" : "left");
+    focusBot(comparing(i) ? "both" : "left");
     proposal = null;
     captionDraft = null;
     queuedShortcut = null;
@@ -1736,7 +1829,8 @@ function setProject(p, saved, target, selectedMethod) {
       saved?.workspace?.step ??
       (getData()
         ? project.confirmed.includes(project.active)
-          ? project.figurePanels === "both"
+          ? project.figurePanels === "both" ||
+            surveyFigureWorkspace()?.figureScreen === "studio"
             ? 3
             : 2
           : 1
@@ -1936,7 +2030,7 @@ function botContext(question = "") {
       tutorHistoryForRequest(d, tutorRecord(project), question),
       question,
     ),
-    stage: step === 1 && isInterview(d) ? "Code interviews" : steps[step],
+    stage: step === 1 && isInterview(d) ? "Code interviews" : screenName(),
     dataset: d.name,
     datasetKind: d.openAnswers
       ? "coded written survey answers"
@@ -1970,9 +2064,9 @@ function botContext(question = "") {
         : {}),
     };
   const indices =
-    step === 2
+    step === 2 || (step === 3 && !comparing())
       ? [0]
-      : step === 3 && botFocus !== "both"
+      : comparing() && botFocus !== "both"
         ? [focusIndex()]
         : [0, 1];
   const views = indices.map((i) => {
@@ -2023,20 +2117,31 @@ function botContext(question = "") {
   });
   return {
     ...basic,
-    focus: step === 3 ? botFocus : step === 2 ? "left" : "both",
+    focus: comparing() ? botFocus : [2, 3].includes(step) ? "left" : "both",
     pendingChart: proposal ? tutorViewSettings(proposal.view) : undefined,
     views,
     fields: d.fields ? chartFields(d.fields, question) : undefined,
     surveyChartOptions:
       d.kind === "table"
         ? {
-            categoricalComparison: ["grid", "dots", "stack", "table"],
-            numericPair: ["scatter"],
+            categoricalComparison: [
+              "grid",
+              "dots",
+              "stack",
+              "bars",
+              "small",
+              "table",
+            ],
+            answerPairs:
+              "A grid can show joint counts for two short single-choice scales in together mode.",
+            sharedScales:
+              "With compatible response scales, grid and stack compare separate questions on the same scale.",
+            numericPair: ["scatter", "density"],
             overTime:
               "Use scatter for dated observations; use line when each series follows the same quantity over ordered dates.",
-            singleNumber: ["hist", "box"],
+            singleNumber: ["hist", "box", "cumulative", "table"],
             numericByCategory:
-              "box with x=numeric answer and y=single-answer grouping field",
+              "box or cumulative with x=numeric answer and y=single-answer grouping field",
             twoGroupPercentages:
               "gap with task=group for two groups with valid answers",
             note: "availableCharts in each view lists only that view’s current options. You may change the task and questions to draw another supported chart.",
@@ -2083,7 +2188,7 @@ function proposedChart(pick, question = "") {
       ? allCodes(d)
       : d.fields.filter((f) => f.type !== "metadata").map((f) => f.id);
   const panel =
-      step === 3 &&
+      comparing() &&
       (botFocus === "both" ? pick.panel !== "left" : botFocus === "right")
         ? 1
         : 0,
@@ -2346,7 +2451,7 @@ function applyProposal() {
     chart,
   );
   let linkedMessage = "";
-  if (step === 3 && project.linked && candidate.view.task === "words") {
+  if (comparing() && project.linked && candidate.view.task === "words") {
     const other = project.views[1 - candidate.panel];
     if (
       (other.filter || "") !== (candidate.view.filter || "") ||
@@ -2504,7 +2609,7 @@ async function extractCodebook(document, dataset) {
 }
 async function checkGroupSuggestion() {
   proposal = captionDraft = null;
-  if (step === 3 && botFocus === "both") {
+  if (comparing() && botFocus === "both") {
     history.push({
       role: "assistant",
       content:
@@ -2797,7 +2902,7 @@ async function ask(question, skill, intent = "") {
     }
     throw Error("Enter the workshop course code first.");
   }
-  if (skill === "recommend" && step === 3 && !intent) {
+  if (skill === "recommend" && comparing() && !intent) {
     const left =
       /\bleft(?:-hand)? (?:view|chart|figure|panel)\b|\bon the left\b/i.test(
         question,
@@ -2815,14 +2920,14 @@ async function ask(question, skill, intent = "") {
   }
   const dataset = getData();
   const current =
-    project.views[step === 3 && botFocus === "both" ? 1 : focusIndex()];
+    project.views[comparing() && botFocus === "both" ? 1 : focusIndex()];
   if (
     !intent &&
     skill === "recommend" &&
     [2, 3].includes(step) &&
     dataset?.kind === "table"
   ) {
-    const both = step === 3 && botFocus === "both";
+    const both = comparing() && botFocus === "both";
     const totals = (both ? project.views : [current]).map((view) =>
       combinedAnswerRequest(dataset, view, question),
     );
@@ -2855,7 +2960,7 @@ async function ask(question, skill, intent = "") {
   if (
     skill === "recommend" &&
     [2, 3].includes(step) &&
-    !(step === 3 && botFocus === "both") &&
+    !(comparing() && botFocus === "both") &&
     canSpotPatterns(dataset, current) &&
     (intent === "spotPatterns" ||
       (!intent &&
@@ -2888,7 +2993,7 @@ async function ask(question, skill, intent = "") {
       let message = requested.message;
       if (!message) {
         const panels =
-          step === 3 && (project.linked || botFocus === "both")
+          comparing() && (project.linked || botFocus === "both")
             ? [0, 1]
             : [focusIndex()];
         const changes = panels.map((i) => ({
@@ -3217,7 +3322,7 @@ async function ask(question, skill, intent = "") {
   if (pattern) context.requestedPattern = pattern;
   if (
     skill === "recommend" &&
-    step === 3 &&
+    comparing() &&
     botFocus === "both" &&
     intent === "compare"
   ) {
@@ -3364,7 +3469,7 @@ async function ask(question, skill, intent = "") {
         [2, 3].includes(step)
       ) {
         const result =
-          step === 3 && botFocus === "both"
+          comparing() && botFocus === "both"
             ? undefined
             : combinedAnswerRequest(dataset, current, question, true);
         history.push({
@@ -3451,7 +3556,7 @@ async function ask(question, skill, intent = "") {
         pick.action === "spotPatterns" &&
         !intent &&
         [2, 3].includes(step) &&
-        !(step === 3 && botFocus === "both") &&
+        !(comparing() && botFocus === "both") &&
         canSpotPatterns(dataset, current)
       ) {
         suggestCurrentPatterns();
@@ -3504,7 +3609,7 @@ async function ask(question, skill, intent = "") {
         }
         if (!candidate && pick.action === "restyleChart") {
           const index =
-            step === 3 && botFocus === "both"
+            comparing() && botFocus === "both"
               ? pick.panel === "left"
                 ? 0
                 : 1
@@ -3583,7 +3688,7 @@ async function ask(question, skill, intent = "") {
               (context.views
                 ?.map((v) => v.title)
                 .filter(Boolean)
-                .join(" and ") || steps[step]) +
+                .join(" and ") || screenName()) +
               " with the Data bot.",
           );
         history.push({
@@ -3595,7 +3700,7 @@ async function ask(question, skill, intent = "") {
       }
     } else {
       tutorRecord(project).activity.push(
-        "Asked the Data bot about " + steps[step].toLowerCase() + ".",
+        "Asked the Data bot about " + screenName().toLowerCase() + ".",
       );
       history.push({ role: "assistant", content: answer });
     }
@@ -4076,10 +4181,19 @@ function evidence(i, match, codingPrompt = "") {
   }
   if (!isText) {
     const x = d.fields.find((f) => f.id === v.x);
+    const bin =
+      match && v.chart === "density"
+        ? summary(i).records.find(
+            (r) => r.group === match.source && r.label === match.code,
+          )
+        : undefined;
     const rows = filteredRows(d, v).filter(
       (r) =>
         !match ||
-        (matchesValue(r, x, match.code) && (!v.y || r[v.y] === match.source)),
+        (v.chart === "density"
+          ? bin && matchesNumericCell(r, v, bin)
+          : matchesValue(r, x, match.code) &&
+            (!v.y || r[v.y] === match.source)),
     );
 
     const fields = d.fields.filter((f) => f.type !== "metadata");
@@ -4434,7 +4548,7 @@ function evidence(i, match, codingPrompt = "") {
       chosen = selected;
       scope = [];
       get("dialog").close();
-      if (step === 3) focusBot(i ? "right" : "left");
+      if (comparing()) focusBot(i ? "right" : "left");
       try {
         if (id === "discusspass")
           await action("discusspass", { dataset: { i } });
@@ -4637,7 +4751,7 @@ async function action(act, el) {
             ...get("dialog").querySelectorAll('[name="survey-role"]:checked'),
           ].map((input) => input.value);
           applySurveyRoles(field, selected);
-          render();
+          refreshSurveySelection(render, field.id);
         },
         "Save roles",
       );
@@ -4762,7 +4876,7 @@ async function action(act, el) {
       pendingSelections.clear();
       undoViews = [];
       proposal = captionDraft = queuedShortcut = null;
-      selectionConfirmed = true;
+      selectionConfirmed = false;
       goto(2);
       return;
     }
@@ -4954,7 +5068,8 @@ async function action(act, el) {
       selectionConfirmed = false;
       project.views[0] = structuredClone(saved.view);
       proposal = captionDraft = queuedShortcut = null;
-      goto(2);
+      if (surveyFigureWorkspace()) goto(3, undefined, "studio");
+      else goto(2);
       return;
     }
     case "editpuzzle":
@@ -4998,7 +5113,13 @@ async function action(act, el) {
       return;
     }
     case "nav":
-      goto(i);
+      if (i === 3 && surveyFigureWorkspace() && step === 2) openSurveyStudio();
+      else
+        goto(
+          i,
+          undefined,
+          i === 3 && surveyFigureWorkspace() ? "studio" : undefined,
+        );
       return;
     case "undo":
       if (!undoViews.length) throw Error("There are no view changes to undo.");
@@ -5045,7 +5166,7 @@ async function action(act, el) {
           if (isInterview(d)) changeThemeGrouping(view, name);
           else view.groupBy = name;
           tidy(view, "groupBy");
-          if (step === 3) focusBot(i ? "right" : "left");
+          if (comparing()) focusBot(i ? "right" : "left");
           render();
         },
         "Show groups",
@@ -5058,7 +5179,7 @@ async function action(act, el) {
       );
       return;
     case "describechart":
-      if (step === 3) focusBot(i ? "right" : "left");
+      if (comparing()) focusBot(i ? "right" : "left");
       openBot();
       get("question")?.focus();
       return;
@@ -5090,13 +5211,13 @@ async function action(act, el) {
       )
         return;
       snapshotViews();
-      if (step === 3) focusBot(i ? "right" : "left");
+      if (comparing()) focusBot(i ? "right" : "left");
       proposal = captionDraft = queuedShortcut = null;
       view.chart = el.dataset.chart;
       render({ panel: i, title: "Changed the chart type" });
       document
         .querySelector(
-          `[data-panel="${i}"] .chart-picker summary, [data-panel="${i}"] .comparison-chart-tools [aria-pressed="true"]`,
+          `[data-panel="${i}"] .preview-choice[aria-pressed="true"], [data-panel="${i}"] .chart-picker summary, [data-panel="${i}"] .comparison-chart-tools [aria-pressed="true"]`,
         )
         ?.focus({ preventScroll: true });
       return;
@@ -5113,7 +5234,7 @@ async function action(act, el) {
         return;
       const pickerOpen = el.closest(".chart-picker")?.open;
       snapshotViews();
-      if (step === 3) focusBot(i ? "right" : "left");
+      if (comparing()) focusBot(i ? "right" : "left");
       proposal = captionDraft = queuedShortcut = null;
       view[unit.key] = value;
       tidy(view, unit.key);
@@ -5277,8 +5398,22 @@ async function action(act, el) {
       }
       goto(2);
       return;
+    case "survey-back-previews":
+      goto(2);
+      return;
+    case "finish-survey-figure":
+      if (!surveyFigureWorkspace() || surveySetup()) return;
+      openSurveyStudio();
+      return;
+    case "studio-export": {
+      const format = val("studio-format-" + i);
+      if (!["png", "svg"].includes(format))
+        throw Error("Choose an image format.");
+      await exportSVG(figure(summary(i), project.views[i]), format);
+      return;
+    }
     case "compare":
-      goto(3);
+      goto(3, undefined, "pair");
       return;
     case "passages":
     case "answers":
@@ -5392,7 +5527,7 @@ async function action(act, el) {
     case "askboth": {
       if (requesting)
         return notice("The Data bot is working on your previous request.");
-      if (step === 3 && ["askview", "askboth", "botpatterns"].includes(act))
+      if (comparing() && ["askview", "askboth", "botpatterns"].includes(act))
         focusBot(act === "askboth" ? "both" : i ? "right" : "left");
       const [intent, prompt] = {
         botpatterns: [
@@ -5720,7 +5855,7 @@ async function action(act, el) {
       ) {
         lastQuestion = "";
         const view =
-          step === 2 || (step === 3 && botFocus !== "both")
+          [2, 3].includes(step) && (!comparing() || botFocus !== "both")
             ? project.views[focusIndex()]
             : undefined;
         history.push(
@@ -5901,7 +6036,7 @@ async function action(act, el) {
       project.views = structuredClone(s.views);
       project.linked = s.linked;
       project.comparisonStarted = true;
-      goto(3);
+      goto(3, undefined, "pair");
       return;
     }
     case "dupcomp": {
@@ -6008,7 +6143,9 @@ async function action(act, el) {
           if (!current()) return;
           const p = saved.project;
           const target = p.confirmed.includes(p.active)
-            ? p.figurePanels === "both"
+            ? p.figurePanels === "both" ||
+              p.datasets.find((d) => d.id === p.active)?.surveyWorkspace
+                ?.figureScreen === "studio"
               ? 3
               : 2
             : 1;
@@ -6315,8 +6452,6 @@ document.addEventListener("change", (e) => {
     if (t.checked) selected.add(t.dataset.surveyField);
     else selected.delete(t.dataset.surveyField);
     state.draftFields = [...selected];
-    t.closest("[data-survey-row]").querySelector(".survey-role-button").hidden =
-      !t.checked;
     get("survey-selection-count").textContent = selected.size + " selected";
     document.querySelector('[data-act="start-survey-visuals"]').disabled =
       !selected.size;
@@ -6369,7 +6504,18 @@ document.addEventListener("change", (e) => {
   const draft = t.closest(".selection-editor") && pendingSelections.get(i);
   if (!draft) snapshotViews();
   const v = draft ? draft.view : project.views[i];
-  if (step === 3) focusBot(i ? "right" : "left");
+  // A custom heading and caption describe the questions the student edited.
+  // Keep them when changing presentation or navigating back to the preview.
+  const previousScope =
+    getData().kind === "table" && (v.title || v.annotation)
+      ? figureScope(v)
+      : "";
+  const redrawSelection = (log) => {
+    if (previousScope && previousScope !== figureScope(v))
+      v.title = v.annotation = "";
+    render(log);
+  };
+  if (comparing()) focusBot(i ? "right" : "left");
   queuedShortcut = null;
   proposal = null;
   captionDraft = null;
@@ -6381,7 +6527,7 @@ document.addEventListener("change", (e) => {
     v.items = t.checked
       ? [...new Set([...v.items, id])].slice(0, selectionLimit)
       : v.items.filter((x) => x !== id);
-    render(
+    redrawSelection(
       draft
         ? undefined
         : { panel: i, title: "Explored a selection of questions or themes" },
@@ -6430,7 +6576,7 @@ document.addEventListener("change", (e) => {
     else v[t.dataset.key] = t.value;
     tidy(v, t.dataset.key);
     if (
-      step === 3 &&
+      comparing() &&
       project.linked &&
       ["filter", "value"].includes(t.dataset.key)
     )
@@ -6443,7 +6589,7 @@ document.addEventListener("change", (e) => {
     "annotation",
     "title",
   ].includes(t.dataset.key);
-  render(
+  redrawSelection(
     draft || presentationOnly
       ? undefined
       : { panel: i, title: "Explored a visual" },

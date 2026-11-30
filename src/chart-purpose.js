@@ -10,12 +10,22 @@ const purpose = (id, question) => ({ id, label: labels[id], question });
 
 export function chartPurpose(d, v, chart = v.chart) {
   if (chart === "excerpts") return null;
+  if (chart === "cumulative")
+    return purpose(
+      "distributions",
+      "What percentage of numerical answers are at or below each value?",
+    );
   if (chart === "hist" || chart === "box")
     return purpose(
       "distributions",
       v.y && v.task !== "one"
         ? "How does the spread of numerical answers differ between groups?"
         : "Where do numerical answers cluster, and how widely do they vary?",
+    );
+  if (chart === "density")
+    return purpose(
+      "relationships",
+      "Which ranges of the two numerical answers occur together most often?",
     );
   if (chart === "scatter" || chart === "line" || chart === "model")
     return purpose(

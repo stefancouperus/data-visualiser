@@ -51,6 +51,48 @@ export function patternAnswers(row, f) {
   return choicesIn(row[f.id], f).sort();
 }
 
+function recordedScale(field) {
+  return [
+    ...new Set(
+      [
+        ...(field.answerLabels || []).map(([, name]) => name),
+        ...optionLevels(field),
+      ].map(String),
+    ),
+  ];
+}
+
+// Joint answers form a small two-way table. Separate questions form one
+// comparable matrix only when their response options are on the same scale.
+export function extraSurveyPatternCharts(d, v) {
+  if (d.kind !== "table" || v.groupBy || v.task !== "patterns") return [];
+  const fields = (v.items || []).map((id) => d.fields.find((f) => f.id === id));
+  if (
+    fields.length < 2 ||
+    fields.some(
+      (f) =>
+        !f ||
+        f.roles?.includes("open") ||
+        !["category", "ordered", "multiple", "number"].includes(f.type),
+    )
+  )
+    return [];
+  const scales = fields.map(recordedScale);
+  if (scales.some((scale) => !scale.length || scale.length > 12)) return [];
+  const single = fields.every((f) => f.type !== "multiple");
+  if ((v.patternMode || "together") === "together")
+    return single && fields.length === 2 ? ["grid"] : [];
+  const first = new Set(scales[0]);
+  if (
+    !scales.every(
+      (s) => s.length === first.size && s.every((value) => first.has(value)),
+    )
+  )
+    return [];
+  if (new Set(fields.map((f) => f.label)).size !== fields.length) return [];
+  return single ? ["grid", "stack"] : ["grid"];
+}
+
 export function groupChoices(d, items = []) {
   if (d.kind === "text")
     return [
@@ -271,9 +313,36 @@ function summarise(d, v, rankLimit = 12, choices = new Map(patternChoices(d))) {
       " answered every chosen question. " +
       (rows.length - den) +
       " omitted for a missing answer. Each complete record counts once.";
-    ranked(den, (parts) =>
-      parts.map((p) => (p.length ? p.join(" + ") : "No options selected")),
-    );
+    if (v.chart === "grid" && extraSurveyPatternCharts(d, v).includes("grid")) {
+      const [first, second] = fields;
+      a.matrixAxes = [first.label, second.label];
+      // Retain actual values in older saves whose stored list of options is incomplete.
+      const values = fields.map((f) => new Set(recordedScale(f)));
+      for (const { parts } of counts.values())
+        parts.forEach(([answer], i) => values[i].add(answer));
+      if (values[0].size * values[1].size > 20000)
+        throw Error(
+          "This comparison contains too many answer pairs for one heatmap. Choose a bar chart of the most common combinations.",
+        );
+      for (const row of values[0])
+        for (const col of values[1]) {
+          const parts = [[row], [col]];
+          const n = counts.get(JSON.stringify(parts))?.n || 0;
+          a.records.push({
+            group: row,
+            label: col,
+            parts: [row, col],
+            keyParts: parts,
+            n,
+            den,
+            value: n,
+          });
+        }
+    } else {
+      ranked(den, (parts) =>
+        parts.map((p) => (p.length ? p.join(" + ") : "No options selected")),
+      );
+    }
   }
   return a;
 }

@@ -27,6 +27,7 @@ export function drawSurveyDistribution({
   wrap,
   interactive,
   pointMark,
+  horizontalMark,
   readableText,
 }) {
   root
@@ -224,8 +225,14 @@ export function drawSurveyDistribution({
         );
         pos += lines.length * 16 * scale;
       }
-    } else if (chart === "dots") {
-      const x = scaleLinear([0, 100], [margin + left + 8, width - margin - 17]);
+    } else if (chart === "dots" || chart === "bars") {
+      const x = scaleLinear(
+        [0, 100],
+        [
+          margin + left + 8,
+          width - margin - (chart === "bars" ? 42 * scale : 17),
+        ],
+      );
       const ticks = [0, 25, 50, 75, 100];
       const guides = panel.append("g").attr("aria-hidden", "true");
       const axis = panel.append("g").attr("data-percent-axis", "");
@@ -280,8 +287,20 @@ export function drawSurveyDistribution({
           if (r.undefinedShare) {
             ink(g, "No answers", x(0) + 5, cy + 4 * scale, 11);
           } else {
-            const nearEnd = r.value > 87;
-            pointMark(g, style, x(r.value), cy, 4.5 * scale, colour, paper);
+            const nearEnd = chart === "dots" && r.value > 87;
+            if (chart === "bars")
+              horizontalMark(
+                g,
+                style,
+                x(0),
+                cy,
+                x(r.value) - x(0),
+                9 * scale,
+                colour,
+                paper,
+              );
+            else
+              pointMark(g, style, x(r.value), cy, 4.5 * scale, colour, paper);
             ink(
               g,
               pct(r.value),

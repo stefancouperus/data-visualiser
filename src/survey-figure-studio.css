@@ -1,0 +1,79 @@
+.studio-navigation {
+  margin-bottom: 1rem;
+}
+.survey-figure-studio .studio-tools,
+.survey-figure-studio .studio-evidence,
+.survey-figure-studio .studio-output,
+.survey-figure-studio .studio-download {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.6rem;
+}
+.survey-figure-studio .studio-tools {
+  margin-bottom: 1rem;
+}
+.survey-figure-studio .studio-tool {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.65rem;
+  text-align: left;
+}
+.studio-tool strong,
+.studio-tool small {
+  display: block;
+}
+.studio-tool small {
+  font-weight: 400;
+}
+.studio-swatch {
+  display: flex;
+  width: 1.35rem;
+  height: 1.35rem;
+  flex: none;
+  border-radius: 0.25rem;
+  overflow: hidden;
+}
+.studio-swatch i {
+  flex: 1;
+}
+.survey-figure-studio .figure-stage .graphic {
+  max-height: 68vh;
+}
+.studio-evidence,
+.studio-output {
+  justify-content: space-between;
+  border-top: 1px solid var(--line);
+  margin-top: 0.8rem;
+  padding-top: 0.75rem;
+}
+.studio-evidence details {
+  margin: 0;
+}
+.studio-evidence details[open] {
+  flex-basis: 100%;
+}
+.studio-evidence .figure-evidence {
+  border: 0;
+  padding: 0;
+}
+.survey-figure-studio .studio-download {
+  align-items: end;
+}
+.studio-download label {
+  margin: 0;
+}
+.studio-download select {
+  width: auto;
+}
+@container (max-width: 500px) {
+  .studio-tool {
+    flex: 1 1 100%;
+  }
+  .studio-output {
+    align-items: flex-start;
+  }
+  .studio-download {
+    width: 100%;
+  }
+}

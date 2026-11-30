@@ -39,12 +39,12 @@ test("review goal-based survey suggestions, edit roles and restrict charts, evid
   await button(page, "Continue").click();
   await button(page, "Confirm and explore").click();
   await expect(page.locator("#graphic0")).toHaveCount(0);
-  await expect(button(page, "Compare")).toBeDisabled();
+  await expect(button(page, "Fine-tune figure")).toBeDisabled();
   await page
     .locator("#workflow-goal")
     .fill("Does support differ by study year?");
   await page.locator('[data-act="continue-goal"]').click();
-  await expect(button(page, "Visualise selected questions")).toBeDisabled();
+  await expect(button(page, "Preview charts")).toBeDisabled();
   await button(page, "Suggest questions for my goal").click();
   await expect(page.getByRole("dialog")).toContainText(
     "Measures the attitude.",
@@ -63,7 +63,11 @@ test("review goal-based survey suggestions, edit roles and restrict charts, evid
   await expect(
     page.locator("[data-survey-row]").filter({ hasText: "Support" }),
   ).toContainText("Explanatory");
-  await button(page, "Visualise selected questions").click();
+  await button(page, "Preview charts").click();
+  await expect(
+    page.getByRole("group", { name: "Chart previews" }).locator("img").first(),
+  ).toBeVisible();
+  await expect(button(page, "Edit visual")).toHaveCount(0);
   await expect(page.locator("#graphic0 svg")).toBeVisible();
   await expect(page.locator("#graphic0 svg")).toContainText("First");
   await expect(page.locator("#graphic0 svg")).toContainText("Second");
@@ -91,7 +95,9 @@ test("review goal-based survey suggestions, edit roles and restrict charts, evid
   await button(page.getByRole("dialog"), "Close").click();
   await button(page, "Change questions").click();
   await page.locator('[data-survey-field="c0"]').uncheck();
-  await button(page, "Visualise selected questions").click();
+  await button(page, "Preview charts").click();
+  await page.locator('[data-act="finish-survey-figure"]').click();
+  await expect(button(page, "Edit visual")).toBeVisible();
   await button(page, "Compare two views").click();
   await expect(page.locator(".survey-scope-summary")).toContainText(
     "1 question",
@@ -120,7 +126,7 @@ test("changing a role on the previous shortlist redraws the figure by group", as
   await page.locator('[data-act="continue-goal"]').click();
   for (const box of await page.locator("[data-survey-field]").all())
     await box.check();
-  await button(page, "Visualise selected questions").click();
+  await button(page, "Preview charts").click();
   await expect(page.locator("#graphic0 [data-survey-question]")).toHaveCount(0);
   await button(page, "Change questions").click();
   await button(page, "Set role for Campus").click();
@@ -156,7 +162,7 @@ test("a named grouping question can move out of the plotted outcomes", async ({
   await page.locator('[data-act="continue-goal"]').click();
   for (const box of await page.locator("[data-survey-field]").all())
     await box.check();
-  await button(page, "Visualise selected questions").click();
+  await button(page, "Preview charts").click();
   await expect(page.locator(".selection-editor")).toContainText("Study year");
   await button(page, "Data bot").click();
   await page

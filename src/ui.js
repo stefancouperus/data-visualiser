@@ -5,6 +5,8 @@ const paths = {
   gap: "M8 7h9m-12 9h9M4 7a2 2 0 1 0 4 0 2 2 0 1 0-4 0m13 0a2 2 0 1 0 4 0 2 2 0 1 0-4 0M1 16a2 2 0 1 0 4 0 2 2 0 1 0-4 0m13 0a2 2 0 1 0 4 0 2 2 0 1 0-4 0",
   bars: "M3 4v16h18M6 7h12M6 12h8M6 17h15",
   dots: "M3 20h18M6 14h.1m5-6h.1m5 4h.1",
+  cumulative: "M3 3v18h18M4 18h4v-4h4v-4h4V6h5",
+  density: "M3 20h18M4 20V4m3 10h3v3H7zm4-4h3v3h-3zm4-4h3v3h-3z",
   stack: "M3 5h18v5H3zM8 5v5m5-5v5M3 14h18v5H3zM12 14v5m5-5v5",
   grid: "M3 3h18v18H3zM9 3v18m6-18v18M3 9h18M3 15h18",
   hist: "M3 20h18M4 20v-7h5v7m0-1V5h5v15m0-1v-9h5v10",
