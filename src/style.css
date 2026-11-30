@@ -1049,7 +1049,30 @@ label.tick, label.iv-match { cursor: pointer; }
 .export-main { align-items: end; margin-bottom: 1rem; }
 .chart-picker { position: relative; margin: 0; }
 .chart-picker summary { cursor: pointer; border: 1px solid var(--line); border-radius: .4rem; padding: .4rem .65rem; }
-.chart-picker .chart-tools { position: absolute; z-index: 3; right: 0; top: 100%; display: grid; grid-template-columns: repeat(2,minmax(4rem,1fr)); gap: .25rem; padding: .4rem; background: white; border: 1px solid var(--line); border-radius: .45rem; box-shadow: 0 .3rem .8rem #162d4f1f; }
+.chart-picker .chart-tools {
+  position: absolute; z-index: 3; right: 0; top: 100%;
+  display: grid; gap: .65rem; width: max-content; max-width: min(23rem, 80vw);
+  padding: .7rem; background: white; border: 1px solid var(--line);
+  border-radius: .45rem; box-shadow: 0 .3rem .8rem #162d4f1f;
+}
+.chart-purpose-current {
+  margin: .6rem 0;
+  color: var(--muted);
+  font-size: .9rem;
+  overflow-wrap: anywhere;
+}
+.chart-purpose-current strong { color: var(--ink); margin-right: .35rem; }
+.chart-purpose-set { min-width: 0; }
+.chart-purpose-label { display: block; margin-bottom: .3rem; font-size: .85rem; font-weight: 650; }
+.chart-picker .chart-units { border-bottom: 1px solid var(--line); padding-bottom: .5rem; }
+.purpose-chart-buttons, .chart-units { display: flex; flex-wrap: wrap; align-items: center; gap: .35rem; }
+.chart-units button { padding: .3rem .55rem; }
+.chart-units label { max-width: 100%; }
+.chart-units select { max-width: 100%; }
+@container (max-width: 600px) {
+  .chart-picker[open] { flex-basis: 100%; }
+  .chart-picker .chart-tools { position: static; width: 100%; max-width: 100%; margin: .2rem 0; box-shadow: none; }
+}
 .role-list > details { border-bottom: 1px solid var(--line); margin: 0; padding: .55rem .15rem; }
 .role-summary { display: block; margin-left: 1rem; color: var(--muted); font-size: .85em; }
 .role-list fieldset { border: 0; margin: 0; }

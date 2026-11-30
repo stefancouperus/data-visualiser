@@ -48,7 +48,16 @@ After a refresh, choose **Resume coding project** in **Projects on this device**
 
 ## Reading and exporting figures
 
-The chart menu follows the selected data. Bars compare amounts, a heatmap reveals patterns across questions or interviewees, and a table gives exact counts. Separate theme frequencies can overlap. A contribution bar is available when the segments describe parts of a whole. Histograms and box plots show the spread of numerical answers. Scatterplots show pairs of measurements. These choices draw on Claus Wilke’s [Fundamentals of Data Visualization](https://clauswilke.com/dataviz/index.html).
+The chart chooser uses four purposes from [Wilke’s Directory of visualisations](https://clauswilke.com/dataviz/directory-of-visualizations.html). Each view shows the purposes that fit its data and counting unit.
+
+| Purpose | Survey example | Coded interview example |
+| --- | --- | --- |
+| Amounts · How many? | Compare the number choosing each answer. | Count passages carrying a theme, or passages carrying two themes together. |
+| Proportions · What share? | Compare the percentage agreeing within each group. | Compare the share of each interview’s included passages carrying a theme. A passage can carry several themes. |
+| Distributions · How spread out? | See the spread of numerical answers using a histogram or compare groups with box plots. | |
+| X–y relationships · How do two measurements vary together? | Plot two numerical answers from each respondent as a scatterplot. | |
+
+For exact values select a table. For a qualitative interpretation, open the passages behind a theme count or overlap.
 
 Use **Edit visual** beside each figure to edit chart wording or reorder categories and series. These edits travel with a saved visual and exported figures.
 In **Explore**, choose **Compare groups** and two single-answer survey questions to see a **Gap chart** when two groups have usable answers. Each row joins the percentages for one answer in each group. For a numerical answer, choose **Box plot** to see its median, middle half and full range, either overall or by group.

@@ -1,3 +1,4 @@
+import { chartPurpose, chartUnitOptions } from "./chart-purpose.js";
 import { qualtricsPreviews } from "./qualtrics-previews.js";
 import { canImport, workingDatasets, methodLabels } from "./project-method.js";
 import { includedInterview } from "./coding-passages.js";
@@ -216,6 +217,42 @@ export function adaptChart(d, view, options = available(d, view)) {
   view.chart = chartChoices(d, view, options)[0];
   return "";
 }
+function themeUnitSelector(d, v, comparingThemes) {
+  const unit = comparingThemes && chartUnitOptions(d, v);
+  if (unit)
+    return select(
+      unit.key,
+      "Show for each interview",
+      unit.choices,
+      unit.selected,
+    );
+  return v.groupBy && v.patternMode === "sources"
+    ? select(
+        "themeUnit",
+        comparingThemes ? "Show for each group" : "Count a theme once per",
+        [
+          [
+            "interviews",
+            comparingThemes
+              ? "Percentage of interviews mentioning the theme"
+              : d.openAnswers
+                ? "Respondent"
+                : "Interview",
+          ],
+          [
+            "passages",
+            comparingThemes
+              ? "Percentage of passages carrying the theme"
+              : "Passage",
+          ],
+          ...(comparingThemes
+            ? [["themeShare", "Share of each theme’s passages"]]
+            : []),
+        ],
+        v.themeUnit || "interviews",
+      )
+    : "";
+}
 function patternPicker(d, v, i, staged) {
   const text = d.kind === "text",
     items = v.items || [],
@@ -245,43 +282,7 @@ function patternPicker(d, v, i, staged) {
     v.groupBy || "",
   );
   const units =
-    text && v.groupBy && v.patternMode === "sources"
-      ? select(
-          "themeUnit",
-          comparingThemes ? "Show for each group" : "Count a theme once per",
-          [
-            [
-              "interviews",
-              comparingThemes
-                ? "Percentage of interviews mentioning the theme"
-                : d.openAnswers
-                  ? "Respondent"
-                  : "Interview",
-            ],
-            [
-              "passages",
-              comparingThemes
-                ? "Percentage of passages carrying the theme"
-                : "Passage",
-            ],
-            ...(comparingThemes
-              ? [["themeShare", "Share of each theme’s passages"]]
-              : []),
-          ],
-          v.themeUnit || "interviews",
-        )
-      : comparingThemes
-        ? select(
-            "sourceMeasure",
-            "Show for each interview",
-            [
-              ["count", "Number of matching passages"],
-              ["percent", "Percentage of its passages"],
-              ["themeShare", "Share of each theme’s passages"],
-            ],
-            v.sourceMeasure || "count",
-          )
-        : "";
+    !comparingThemes || staged ? themeUnitSelector(d, v, comparingThemes) : "";
   const itemPicker = `<fieldset class="pick-items"><legend>${text ? "Tick the themes you want to see together" : "Which questions do you want to compare?"}</legend>
     <small>${items.length} of ${selectionLimit} selected. ${text && items.length === 1 ? "Tick another to see a pattern across them." : staged ? "Apply your selection when ready." : "The figure updates as you tick."}</small>
     ${choices.length > 8 ? `<input type="search" aria-label="Find ${noun}" data-find-items="${i}" placeholder="Find ${noun}…">` : ""}
@@ -367,9 +368,32 @@ const interviewChartHints = {
   stack:
     "Each horizontal bar shows which interviews or groups contributed passages carrying one theme.",
 };
-function comparisonChartTools(options, view, i, interview) {
-  return `<div class="comparison-chart-tools" role="group" aria-label="Change visualisation">${options
-    .map((key) => {
+function purposeGroups(options, d, v, button, showHeading = true) {
+  const groups = new Map();
+  for (const key of options) {
+    const purpose = chartPurpose(d, v, key);
+    const id = purpose?.id || "evidence";
+    if (!groups.has(id))
+      groups.set(id, { title: purpose?.label || "Read passages", keys: [] });
+    groups.get(id).keys.push(key);
+  }
+  return [...groups]
+    .map(
+      ([id, { title, keys }]) =>
+        `<div class="chart-purpose-set" data-chart-purpose="${id}" role="group" aria-label="${esc(title)}">${showHeading ? `<strong class="chart-purpose-label">${esc(title)}</strong>` : ""}<div class="purpose-chart-buttons">${keys.map(button).join("")}</div></div>`,
+    )
+    .join("");
+}
+function comparisonChartTools(options, d, view, i, interview, staged) {
+  const unit =
+    interview && !staged
+      ? `<div class="chart-units">${themeUnitSelector(d, view, true)}</div>`
+      : "";
+  const buttons = purposeGroups(
+    options,
+    d,
+    view,
+    (key) => {
       const groupMix =
         !interview && key === "stack" && view.percentBase === "answer";
       const label = interview
@@ -379,17 +403,16 @@ function comparisonChartTools(options, view, i, interview) {
         : groupMix
           ? "Group mix"
           : surveyChartLabels[key];
-      const hint = groupMix
-        ? "See which groups make up the people who chose each answer."
-        : (interview ? interviewChartHints : surveyChartHints)[key];
       return b(
         "charttype",
         icon(key) + " " + label,
         "",
-        `data-i="${i}" data-chart="${key}" title="${esc(hint)}" aria-pressed="${view.chart === key}"`,
+        `data-i="${i}" data-chart="${key}" title="${esc(chartHint(key, d, view))}" aria-pressed="${view.chart === key}"`,
       );
-    })
-    .join("")}</div>`;
+    },
+    false,
+  );
+  return `<div class="comparison-chart-tools" role="group" aria-label="Change visualisation">${unit}${buttons}</div>`;
 }
 function chartHint(key, d, v) {
   if (answerMatrix(d, v)) {
@@ -418,7 +441,28 @@ function chartHint(key, d, v) {
   return hints[key] || "";
 }
 function chartTools(options, current, i, d, v) {
-  return `<div class="chart-tools" role="group" aria-label="Change visualisation">${options.map((key) => b("charttype", icon(key) + "<span>" + esc(chartLabels[key]) + "</span>", "", `data-i="${i}" data-chart="${key}" aria-label="${esc(kinds[key])}" title="${esc(chartHint(key, d, v))}" aria-pressed="${current === key}"`)).join("")}</div>`;
+  const unit = chartUnitOptions(d, v);
+  const controls = unit
+    ? `<div class="chart-units" role="group" aria-label="Show counts or percentages">${unit.choices
+        .map(([value, name]) =>
+          b(
+            "chartmeasure",
+            esc(name),
+            "",
+            `data-i="${i}" data-unit="${value}" aria-pressed="${unit.selected === value}"`,
+          ),
+        )
+        .join("")}</div>`
+    : "";
+  const buttons = purposeGroups(options, d, v, (key) =>
+    b(
+      "charttype",
+      icon(key) + "<span>" + esc(chartLabels[key]) + "</span>",
+      "",
+      `data-i="${i}" data-chart="${key}" aria-label="${esc(kinds[key])}" title="${esc(chartHint(key, d, v))}" aria-pressed="${current === key}"`,
+    ),
+  );
+  return `<div class="chart-tools" role="group" aria-label="Change visualisation">${controls}${buttons}</div>`;
 }
 function groupingSelect(key, label, options, value) {
   // A restored view can still refer to an old multiple-answer grouping.
@@ -647,6 +691,14 @@ export function panel(
         patternChoices(d).length
       ? `<div class="compare-entry">${b("themecompare", icon("grid") + " Compare themes", "", 'data-i="' + i + '"')}<small>${d.sources.length === 1 ? "Choose themes to see which recur or appear together in a passage." : "Choose themes to compare across individual interviews or groups."}</small></div>`
       : "";
+  const purpose = chartPurpose(d, v);
+  const uncertainty =
+    v.chart === "model"
+      ? "<span data-model-uncertainty hidden> The vertical lines show uncertainty around each fitted estimate (95% confidence intervals).</span>"
+      : "";
+  const currentPurpose = purpose
+    ? `<div class="chart-purpose-current" data-current-purpose="${purpose.id}"><strong>${esc(purpose.label)}</strong><span>${esc(purpose.question)}</span>${uncertainty}</div>`
+    : "";
   const chartPicker =
     !matrix && options.length > 1
       ? `<details class="chart-picker"><summary aria-label="Chart type · ${esc(kinds[v.chart])}">${icon(v.chart)} Chart type · ${esc(chartLabels[v.chart])}</summary>${chartTools(options, v.chart, i, d, v)}</details>`
@@ -655,9 +707,10 @@ export function panel(
   <div class="selection-editor">${confirmedName && !text ? "" : compareEntry}${confirmedName ? `<div class="topline"><p><strong>${text ? "Confirmed selection" : "In this figure"}</strong><br>${esc(confirmedName)}</p>${b("editselection", d.kind === "table" ? "Adjust this view" : "Change selection", "", "data-i=" + i)}</div>` : selectionControls(d, draft || v, i, !!draft)}</div>
   ${comparing ? "</details>" : ""}
   <div class="live-figure"><div class="figure-toolbar"><strong tabindex="-1" id="figure-heading${i}">Current visual</strong><div class="figure-actions">${chartPicker}${b("editfigure", icon("edit") + " Edit visual", "", 'data-i="' + i + '"')}${b("savevisual", icon("save") + " Save visual", "", 'data-i="' + i + '"')}</div>
-  </div>${matrix ? comparisonChartTools(options, v, i, interviewMatrix) : ""}<div class="figure-stage"><div class="graphic" id="graphic${i}"></div></div>${readingHint ? "<small>" + readingHint + "</small>" : ""}<div id="modeldetails${i}"></div><div class="figure-evidence action-row">${matrix && v.items?.length ? b("botpatterns", icon("bot") + " Spot patterns", "", 'data-i="' + i + '"') : ""}${b("describechart", icon("bot") + " Ask about this visual", "", 'data-i="' + i + '"')}${text ? b("passages", d.openAnswers ? "Read and code written answers" : "Read and code passages", "", 'data-i="' + i + '"') : b("answers", "Read underlying responses", "", 'data-i="' + i + '"')}</div></div>
+  </div>${currentPurpose}${matrix ? comparisonChartTools(options, d, v, i, interviewMatrix, !!draft && !confirmedName) : ""}<div class="figure-stage"><div class="graphic" id="graphic${i}"></div></div>${readingHint ? "<small>" + readingHint + "</small>" : ""}<div id="modeldetails${i}"></div><div class="figure-evidence action-row">${matrix && v.items?.length ? b("botpatterns", icon("bot") + " Spot patterns", "", 'data-i="' + i + '"') : ""}${b("describechart", icon("bot") + " Ask about this visual", "", 'data-i="' + i + '"')}${text ? b("passages", d.openAnswers ? "Read and code written answers" : "Read and code passages", "", 'data-i="' + i + '"') : b("answers", "Read underlying responses", "", 'data-i="' + i + '"')}</div></div>
   <details data-chart-options="${i}"><summary>Chart settings</summary><div class="selection-mode"><label class="tick"><input type="checkbox" data-stage-selection="${i}" ${draft ? "" : "checked"}>Update the visual as I select</label></div>${b("figurestyle", "Figure style · " + figureStyles[styleFor(v.style)].label, "", 'data-i="' + i + '"')}${!text ? b("variables", d.fields.some((f) => f.roles?.length) ? "Review question roles" : "Choose question roles") : ""}${termHelp("percent", d, v)}<div class="formgrid">
  ${
+   !chartUnitOptions(d, v) &&
    v.task !== "patterns" &&
    !text &&
    !["model", "scatter", "line", "stack", "excerpts", "box", "gap"].includes(
@@ -677,31 +730,22 @@ export function panel(
          ],
          v.measure,
        )
-     : d.openAnswers && v.task === "themes"
+     : text &&
+         v.task !== "themes" &&
+         v.task !== "patterns" &&
+         v.task !== "group" &&
+         v.chart !== "excerpts" &&
+         v.task !== "words"
        ? select(
            "measure",
-           "Show",
+           "Count",
            [
-             ["sources", "Number of respondents"],
-             ["percent", "Percent of respondents who wrote an answer"],
+             ["passages", "Coded passages"],
+             ["sources", "Sources containing the code"],
            ],
            v.measure,
          )
-       : text &&
-           v.task !== "patterns" &&
-           v.task !== "group" &&
-           v.chart !== "excerpts" &&
-           v.task !== "words"
-         ? select(
-             "measure",
-             "Count",
-             [
-               ["passages", "Coded passages"],
-               ["sources", "Sources containing the code"],
-             ],
-             v.measure,
-           )
-         : ""
+       : ""
  }
  ${
    text && v.task === "words"

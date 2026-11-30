@@ -217,6 +217,7 @@ import {
 } from "./research-focus.js";
 import { asksForGroupSuggestion } from "./group-suggestions.js";
 import { courseAccessControls, goalIntro, goalSummary } from "./goal-intro.js";
+import { chartPurpose, chartUnitOptions } from "./chart-purpose.js";
 import { fitModel } from "./model.js";
 import {
   figureStyles,
@@ -1341,6 +1342,13 @@ function draw(i, logTitle) {
   const a = summary(i),
     v = project.views[i];
   get("graphic" + i).replaceChildren(figure(a, v, { interactive: true }));
+  const intervalHint = get("graphic" + i)
+    .closest("[data-panel]")
+    ?.querySelector("[data-model-uncertainty]");
+  if (intervalHint)
+    intervalHint.hidden = !a.predictions?.some(
+      (p) => Number.isFinite(p.low) && Number.isFinite(p.high),
+    );
   if (a.withinInterview?.pairs.some((pair) => pair.n))
     get("graphic" + i)
       .closest("[data-panel]")
@@ -1944,6 +1952,7 @@ function botContext(question = "") {
             }
           : null,
         availableCharts: chartChoices(d, project.views[i]),
+        chartPurpose: chartPurpose(d, project.views[i]) || undefined,
         surveyInsights: surveyInsights(a),
         interviewInsights: interviewInsights(a),
         chartListScope:
@@ -4972,6 +4981,34 @@ async function action(act, el) {
         .querySelector(
           `[data-panel="${i}"] .chart-picker summary, [data-panel="${i}"] .comparison-chart-tools [aria-pressed="true"]`,
         )
+        ?.focus({ preventScroll: true });
+      return;
+    }
+    case "chartmeasure": {
+      const view = project.views[i];
+      const unit = chartUnitOptions(d, view);
+      const value = el.dataset.unit;
+      if (
+        !unit ||
+        unit.selected === value ||
+        !unit.choices.some(([id]) => id === value)
+      )
+        return;
+      const pickerOpen = el.closest(".chart-picker")?.open;
+      snapshotViews();
+      if (step === 3) focusBot(i ? "right" : "left");
+      proposal = captionDraft = queuedShortcut = null;
+      view[unit.key] = value;
+      tidy(view, unit.key);
+      adaptChart(d, view);
+      render({ panel: i, title: "Changed what the figure measures" });
+      const panel = document.querySelector(`[data-panel="${i}"]`);
+      if (pickerOpen) {
+        const picker = panel?.querySelector(".chart-picker");
+        if (picker) picker.open = true;
+      }
+      panel
+        ?.querySelector('[data-act="chartmeasure"][aria-pressed="true"]')
         ?.focus({ preventScroll: true });
       return;
     }

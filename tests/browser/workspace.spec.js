@@ -476,6 +476,7 @@ test("curated survey figures, regression, filters, comparison controls and figur
   await key("outcome").selectOption("c3");
   await page.locator('[data-predictor="c2"]').check();
   await expect(svg).toContainText("Linear regression");
+  await expect(page.locator("[data-model-uncertainty]")).toBeVisible();
   await page.getByText("Coefficients and model details").click();
   await expect(page.locator("#modeldetails0")).toContainText("R squared");
   await click("Compare two views");
