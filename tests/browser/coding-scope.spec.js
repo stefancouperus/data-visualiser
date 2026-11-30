@@ -513,6 +513,86 @@ test("students can customise label colours and organise labels into named catego
   });
 });
 
+test("repeated sublabels without a shared question require an explicit category choice which survives reopening", async ({
+  page,
+}) => {
+  const saved = project({
+    Case: ["A new decision.", "Another new decision.", "An earlier decision."],
+  });
+  const d = saved.datasets[0];
+  const { bookEntries } = await import("../../src/coding.js");
+  d.coding.book = bookEntries([
+    {
+      label: "Monthly",
+      category: "Organisation › Clubs",
+      definition: "Monthly contact",
+    },
+    {
+      label: "Monthly",
+      category: "Organisation › Councils",
+      definition: "Monthly contact",
+    },
+    { label: "Access", category: "Transport", definition: "Access to travel" },
+  ]);
+  d.passages[2].codes = ["Councils › Monthly"];
+  await page.addInitScript(() => sessionStorage.setItem("dv-session", "test"));
+  await page.route("https://tutor.example.test/ask", (route) => {
+    const { context } = route.request().postDataJSON();
+    const suggestions = context.passages.flatMap((p) =>
+      p.text === "A new decision."
+        ? [
+            { id: p.id, code: "Clubs › Monthly", quote: p.text },
+            { id: p.id, code: "Access", quote: p.text },
+          ]
+        : [{ id: p.id, code: "Councils › Monthly", quote: p.text }],
+    );
+    return route.fulfill({ json: { answer: JSON.stringify({ suggestions }) } });
+  });
+  await open(page, saved);
+  await button(page, "Code with the bot").click();
+  await submit(page);
+  await button(page, "Review suggested coding").click();
+  const tick = (tab, name) =>
+    tab
+      .locator(".iv-match")
+      .filter({ has: tab.locator(".iv-chip", { hasText: name }) })
+      .getByRole("checkbox");
+  const club = "Organisation › Clubs › Monthly",
+    council = "Organisation › Councils › Monthly";
+  await expect(page.getByRole("dialog")).toContainText(
+    "suggestion starts unticked",
+  );
+  await expect(tick(page, club)).not.toBeChecked();
+  await expect(tick(page, council)).not.toBeChecked();
+  await expect(tick(page, "Access")).toBeChecked();
+  await tick(page, club).check();
+  await page
+    .getByRole("dialog")
+    .getByRole("button", { name: "Close", exact: true })
+    .click();
+  await button(page, "Review suggested coding").click();
+  await expect(tick(page, club)).toBeChecked();
+  await page
+    .getByRole("dialog")
+    .getByRole("button", { name: "Close", exact: true })
+    .click();
+  const reopened = await page.context().newPage();
+  await open(reopened, await save(page));
+  await button(reopened, "Review suggested coding").click();
+  await expect(tick(reopened, club)).toBeChecked();
+  await expect(tick(reopened, council)).not.toBeChecked();
+  await apply(reopened);
+  const [result] = (await save(reopened)).datasets;
+  expect(result.passages[0].codes.sort()).toEqual([
+    "Access",
+    "Clubs › Monthly",
+  ]);
+  expect(result.passages[1].codes).toEqual([]);
+  expect(result.passages[1].declinedCoding || []).toEqual([]);
+  expect(result.passages[2].codes).toEqual(["Councils › Monthly"]);
+  await reopened.close();
+});
+
 test("a confirmed interviewer tag supplies questions as optional read-only context for identical Dutch answers", async ({
   page,
 }) => {

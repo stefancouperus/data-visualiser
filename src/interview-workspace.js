@@ -887,13 +887,48 @@ export async function interviewAction(act, el, d, api) {
       byPassage.get(m.id).push({ m, index });
     });
     const key = (id, code) => JSON.stringify([id, code]);
-    const rejected = new Set(draft.rejected || []);
-    if (secondLook) {
-      const accepted = new Set(draft.accepted || []);
-      for (const m of matches) {
-        const id = key(m.id, m.code);
-        if (!accepted.has(id)) rejected.add(id);
-      }
+    const questions = draft.includeQuestions
+      ? interviewPassageScope(
+          [...sourcePassages.values()].flat().filter((p) => !p.parent),
+        ).questions
+      : new Map();
+    // A familiar leaf can mean different things under different questions.
+    // Keep an unconfirmed branch out of the student's assignments by default.
+    const byLeaf = new Map();
+    for (const entry of guide.vocabulary) {
+      const leaf = labelKey(entry.sourceLabel || entry.label);
+      if (!byLeaf.has(leaf)) byLeaf.set(leaf, []);
+      byLeaf.get(leaf).push(entry);
+    }
+    const branchPaths = new Map();
+    for (const entries of byLeaf.values()) {
+      if (
+        new Set(entries.map((entry) => labelKey(entry.category || ""))).size < 2
+      )
+        continue;
+      for (const e of entries)
+        branchPaths.set(
+          e.label,
+          [
+            e.category || "Labels without a category",
+            e.sourceLabel || e.label,
+          ].join(" › "),
+        );
+    }
+    const categoryChecks = new Set(
+      !secondLook && !draft.sample
+        ? matches
+            .filter((m) => !questions.has(m.id) && branchPaths.has(m.code))
+            .map((m) => key(m.id, m.code))
+        : [],
+    );
+    const explicitRejections = new Set(draft.rejected || []);
+    const rejected = new Set(explicitRejections),
+      accepted = new Set(draft.accepted || []);
+    for (const m of matches) {
+      const id = key(m.id, m.code);
+      if ((secondLook || categoryChecks.has(id)) && !accepted.has(id))
+        rejected.add(id);
     }
     const manual = new Set(draft.manual || []);
     const book =
@@ -936,11 +971,22 @@ export async function interviewAction(act, el, d, api) {
     const alreadyCoded = targets.filter(
       (p) => effective(p).codes.length,
     ).length;
-    const questions = draft.includeQuestions
-      ? interviewPassageScope(
-          [...sourcePassages.values()].flat().filter((p) => !p.parent),
-        ).questions
-      : new Map();
+    const proposalLabel = (m) => {
+      if (draft.sample)
+        return (
+          "<span data-preview-code>" +
+          chip(m.code, styles) +
+          "</span><small data-preview-meaning>" +
+          esc(m.definition) +
+          "</small>"
+        );
+      if (categoryChecks.has(key(m.id, m.code)))
+        return (
+          chip(branchPaths.get(m.code), styles, m.code) +
+          "<small>Check this category</small>"
+        );
+      return chip(m.code, styles);
+    };
     const groupHtml = new Map(sources.map((source) => [source, []]));
     targets.forEach((p, target) => {
       const items = byPassage.get(p.id) || [];
@@ -951,7 +997,7 @@ export async function interviewAction(act, el, d, api) {
           items
             .map(
               ({ m, index }) =>
-                `<label class="iv-match"><input type="checkbox" name="iv-match" value="${index}" ${rejected.has(key(m.id, m.code)) ? "" : "checked"}><span><small>Passage ${positions.get(m.id)}</small>${draft.sample ? "<span data-preview-code>" + chip(m.code, styles) + "</span><small data-preview-meaning>" + esc(m.definition) + "</small>" : chip(m.code, styles)}<q>${esc(m.quote)}</q><small>${esc(m.reason)}</small></span></label>`,
+                `<label class="iv-match"><input type="checkbox" name="iv-match" value="${index}" ${rejected.has(key(m.id, m.code)) ? "" : "checked"}><span><small>Passage ${positions.get(m.id)}</small>${proposalLabel(m)}<q>${esc(m.quote)}</q><small>${esc(m.reason)}</small></span></label>`,
             )
             .join("") +
           (items.length ? "" : "<p>No suggested label.</p>") +
@@ -990,6 +1036,9 @@ export async function interviewAction(act, el, d, api) {
           : secondLook
             ? "<p>Tick only additions whose meaning is supported by the quotation. You can finish with none selected. Finishing applies the ticked labels and records the other suggestions as declined for these passages. Closing this window leaves the draft open.</p>"
             : "<p>Read the full passage to check the meaning. Untick unsuitable suggestions and check for missed labels.</p>") +
+        (categoryChecks.size
+          ? "<p>Some labels appear in more than one category. Where the bot had no interviewer question, the suggestion starts unticked. Check the category before ticking it, or run the coding again with the question included.</p>"
+          : "") +
         (repeats
           ? `<p>${repeats} repeated label suggestions were left out because the coding already exists or the same assignment was suggested twice.</p>`
           : "") +
@@ -1061,7 +1110,9 @@ export async function interviewAction(act, el, d, api) {
           const entries = new Map(book.map((entry) => [entry.label, entry]));
           for (const match of matches) {
             if (
-              rejected.has(key(match.id, match.code)) &&
+              (secondLook ? rejected : explicitRejections).has(
+                key(match.id, match.code),
+              ) &&
               entries.has(match.code)
             )
               rememberDeclinedLabels(parentById.get(match.id), [
@@ -1169,13 +1220,18 @@ export async function interviewAction(act, el, d, api) {
       if (input.name === "iv-match") {
         const m = matches[Number(input.value)],
           id = key(m.id, m.code);
-        if (input.checked) rejected.delete(id);
-        else rejected.add(id);
-        draft.rejected = [...rejected];
-        if (secondLook)
-          draft.accepted = matches
-            .map((item) => key(item.id, item.code))
-            .filter((id) => !rejected.has(id));
+        if (input.checked) {
+          rejected.delete(id);
+          explicitRejections.delete(id);
+          accepted.add(id);
+        } else {
+          rejected.add(id);
+          explicitRejections.add(id);
+          accepted.delete(id);
+        }
+        draft.rejected = [...explicitRejections];
+        if (secondLook || categoryChecks.has(id))
+          draft.accepted = [...accepted];
       } else if (input.name === "iv-missed") {
         const p =
           targets[Number(input.closest("details").dataset.reviewPassage)];

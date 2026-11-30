@@ -241,6 +241,14 @@ test("manual categories keep a shared sublabel distinct in student coding, bot r
     })),
   );
   await expect(dialog.locator(".iv-match")).toHaveCount(2);
+  for (const branch of [meeting, newsletter]) {
+    const choice = dialog
+      .locator(".iv-match")
+      .filter({ hasText: branch })
+      .getByRole("checkbox");
+    await expect(choice).not.toBeChecked();
+    await choice.check();
+  }
   await button(dialog, "Apply reviewed coding").click();
   const archive = await savedProject(page, true);
   await page.reload();
@@ -373,6 +381,12 @@ test("category-based codebooks keep two same-named labels distinct from draft th
   await button(page, "Code with the bot").click();
   await button(page, "Send to bot for coding").click();
   await button(page, "Review suggested coding").click();
+  const choice = page
+    .locator(".iv-match")
+    .filter({ hasText: "Newsletters › Monthly" })
+    .getByRole("checkbox");
+  await expect(choice).not.toBeChecked();
+  await choice.check();
   await button(page, "Apply reviewed coding").click();
   const final = (await savedProject(page)).datasets[0];
   expect(calls).toHaveLength(1);

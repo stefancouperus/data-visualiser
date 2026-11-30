@@ -216,8 +216,163 @@ test("standalone timing metadata and numbered interview guide markers stay outsi
     passage("t2", "[00:01:58]"),
     passage("a", "Respondent: Wij spreken af om 12:00."),
     { ...passage("t3", "00:02:00"), codingIncluded: true },
+    passage("a2", "09:30"),
   ];
   const scope = interviewPassageScope(turns);
-  assert.deepEqual([...scope.included], ["a", "t3"]);
+  assert.deepEqual([...scope.included], ["a", "t3", "a2"]);
   assert.equal(scope.questions.get("a"), turns[2].text);
+});
+
+test("a single quote correction keeps verified work, stays within approved pairs and may abstain", async () => {
+  const d = {
+    coding: {
+      mode: "deductive",
+      book: bookEntries([
+        label("Price", "Tickets"),
+        label("Monthly", "Travel"),
+        label("Monthly", "Meetings"),
+      ]),
+    },
+    passages: [
+      passage("A", "The pass is dear. Each month I take the bus."),
+      passage("B", "Unrelated private words."),
+    ],
+  };
+  const guide = codingGuide(d),
+    first = [
+      suggestion("A", "Price", "pass is dear"),
+      suggestion("A", "Travel › Monthly", "translated support"),
+      suggestion("A", "Outside the book", "invented"),
+      suggestion("other", "Price", "invented"),
+    ];
+  for (const fixes of [
+    [],
+    [
+      suggestion("A", "Travel › Monthly", "Each month I take the bus"),
+      suggestion("B", "Meetings › Monthly", "Unrelated private words"),
+      suggestion("A", "Travel › Monthly", "translated support"),
+    ],
+  ]) {
+    let calls = 0;
+    const found = await requestInterviewCoding(
+      { guide, passages: d.passages },
+      async ({ context }) => {
+        if (++calls === 1) return JSON.stringify({ suggestions: first });
+        assert.deepEqual(context.proposedPairs, [
+          { id: "A", code: "Travel › Monthly" },
+        ]);
+        assert.deepEqual(
+          context.guide.vocabulary.map((e) => e.label),
+          ["Travel › Monthly", "Meetings › Monthly"],
+        );
+        assert.equal(context.passages.length, 1);
+        assert.ok(!JSON.stringify(context).includes("Unrelated private words"));
+        return JSON.stringify({ suggestions: fixes });
+      },
+    );
+    const valid = checkedSuggestions(found, d.passages, guide);
+    assert.equal(calls, 2);
+    assert.deepEqual(
+      valid.map((r) => r.code),
+      fixes.length ? ["Price", "Travel › Monthly"] : ["Price"],
+    );
+  }
+});
+
+test("numbered evidence comes from the proposed pair's own answer and never its question", async () => {
+  const d = {
+    coding: {
+      mode: "deductive",
+      book: [
+        { label: "Access", definition: "Reaching a service" },
+        { label: "Cost", definition: "Price" },
+      ],
+    },
+    passages: [
+      {
+        ...passage("A", "We spreken elkaar. De deur is dicht."),
+        precedingQuestion: "Was toegang gratis?",
+      },
+      passage("B", "Zij ging. ".repeat(35) + "Vervoer kost geld."),
+    ],
+  };
+  const guide = codingGuide(d);
+  const first = [
+    suggestion("A", "Cost", "misquote"),
+    suggestion("A", "Cost", "De deur"),
+    suggestion("A", "Access", "translated"),
+    suggestion("B", "Cost", "misquote"),
+    suggestion("A", "Access", "Was toegang gratis?"),
+  ];
+  let calls = 0;
+  const raw = await requestInterviewCoding(
+    { guide, passages: d.passages },
+    async ({ context }) => {
+      if (++calls === 1) return JSON.stringify({ suggestions: first });
+      assert.deepEqual(context.proposedPairs, [
+        { id: "A", code: "Access" },
+        { id: "B", code: "Cost" },
+      ]);
+      const [a, b] = context.passages;
+      assert.ok(a.extracts.every((r) => a.text.includes(r.text)));
+      assert.ok(
+        b.extracts.every(
+          (r) => b.text.includes(r.text) && r.text.length <= 220,
+        ),
+      );
+      assert.ok(b.extracts.length <= 24);
+      assert.ok(a.extracts.every((r) => r.text !== a.precedingQuestion));
+      const valid = a.extracts.find((e) => e.text === "De deur is dicht.");
+      assert.ok(valid);
+      return JSON.stringify({
+        suggestions: [
+          {
+            id: "A",
+            code: "Access",
+            extractId: b.extracts[0].id,
+            quote: "De deur",
+          },
+          { id: "B", code: "Cost", extractId: valid.id, quote: "Vervoer" },
+          { id: "B", code: "Access", extractId: b.extracts[0].id },
+          { id: "A", code: "Access", extractId: valid.id },
+        ],
+      });
+    },
+  );
+  const accepted = checkedSuggestions(raw, d.passages, guide);
+  assert.equal(calls, 2);
+  assert.deepEqual(
+    accepted.map((e) => [e.id, e.code, e.quote]),
+    [
+      ["A", "Cost", "De deur"],
+      ["A", "Access", "De deur is dicht."],
+    ],
+  );
+});
+
+test("questions quoted as participant evidence do not trigger quote recovery", async () => {
+  const p = {
+    ...passage("A", "Dat klopt."),
+    precedingQuestion: "Was u betrokken bij de planning?",
+  };
+  const d = {
+    coding: {
+      mode: "deductive",
+      book: [{ label: "Planning", definition: "Planning activities" }],
+    },
+    passages: [p],
+  };
+  const guide = codingGuide(d);
+  let calls = 0;
+  const raw = await requestInterviewCoding(
+    { guide, passages: [p] },
+    async () => {
+      calls++;
+      return JSON.stringify({
+        suggestions: [suggestion("A", "Planning", "betrokken bij de planning")],
+      });
+    },
+  );
+  assert.deepEqual(checkedSuggestions(raw, [p], guide), []);
+  assert.equal(calls, 1);
 });

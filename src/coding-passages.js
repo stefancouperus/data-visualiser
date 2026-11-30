@@ -66,7 +66,8 @@ export function interviewPassageScope(originals) {
       consent ||
       explicitAnswer.test(content) ||
       (prior?.consent && shortReply.test(content));
-    const timing = timeMarker.test(text);
+    // A bare clock time such as "09:30" can itself be the participant's answer.
+    const timing = timeMarker.test(text) && !/^\d{1,2}:\d{2}$/u.test(text);
     const excluded =
       !text ||
       timing ||

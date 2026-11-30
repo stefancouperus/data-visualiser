@@ -155,7 +155,7 @@ export function codingGuide(
 
 // Return the original words, including their original punctuation and spacing.
 // Only typographical apostrophes and runs of whitespace are interchangeable.
-function supportingQuote(source, quote) {
+export function supportingQuote(source, quote) {
   if (typeof quote !== "string" || !quote.trim()) return;
   const words = quote.trim();
   if (source.includes(words)) return words;

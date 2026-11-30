@@ -1,5 +1,6 @@
 import { structuredAnswer } from "./bot-response.js";
 import { approvedLabelLookup, labelKey } from "./coding.js";
+import { recoverQuotations } from "./interview-quote-review.js";
 import { verifyMissedSuggestions } from "./verify-missed-labels.js";
 
 export async function requestInterviewCoding(
@@ -23,7 +24,7 @@ export async function requestInterviewCoding(
     'Check every supplied passage against each approved code, including when the speaker expresses its meaning in different words. For each supported assignment give the exact passage ID, an exact verbatim quotation and a reason. Check for a separate second meaning within the per-passage limit. Leave unsupported passages uncoded. Reply with the requested JSON object. When there is no supported assignment, return {"suggestions":[]}.';
   if (guide.mode === "deductive")
     question +=
-      " Copy each code exactly from guide.vocabulary, in the codebook language. An existing passage label or a word in the research focus is eligible only if it appears in that list.";
+      " Copy each code exactly from guide.vocabulary, in the codebook language. An existing passage label or a word in the research focus is eligible only if it appears in that list. Identify the subject of each code from the answer or its supplied question, even for a unique label. If the subject is missing, abstain. Read qualifications and the speaker’s final explanation before choosing between similar labels. If the speaker says something depends on circumstances, look for a code for that condition. Keep approximate figures qualified and never infer a rate from a list of examples.";
   if (
     guide.mode === "deductive" &&
     guide.vocabulary?.some((entry) => entry.sourceLabel)
@@ -84,6 +85,13 @@ export async function requestInterviewCoding(
         " The proposed names are outside the approved codebook. Recheck the evidence and copy the exact label from guide.vocabulary wherever it fits. Omit unsupported assignments.";
       continue;
     }
+    if (guide.mode === "deductive" && suggestions.length)
+      suggestions = await recoverQuotations(
+        context,
+        suggestions,
+        allowed,
+        requestTutor,
+      );
     if (secondLook)
       return verifyMissedSuggestions(
         context,
