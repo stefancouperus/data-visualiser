@@ -13,7 +13,11 @@ test("review goal-based survey suggestions, edit roles and restrict charts, evid
         answer: JSON.stringify({
           suggestions: [
             { id: "c0", roles: ["outcome"], reason: "Measures the attitude." },
-            { id: "c1", roles: ["grouping"], reason: "Compares study years." },
+            {
+              id: "c1",
+              roles: ["grouping", "open"],
+              reason: "Compares study years.",
+            },
             { id: "fake", roles: ["grouping"], reason: "Unavailable" },
           ],
         }),
@@ -58,6 +62,8 @@ test("review goal-based survey suggestions, edit roles and restrict charts, evid
   ).toContainText("Explanatory");
   await button(page, "Visualise selected questions").click();
   await expect(page.locator("#graphic0 svg")).toBeVisible();
+  await expect(page.locator("#graphic0 svg")).toContainText("First");
+  await expect(page.locator("#graphic0 svg")).toContainText("Second");
   await page.goBack();
   await expect(page.locator('[data-survey-field="c0"]')).toBeChecked();
   await page.goForward();

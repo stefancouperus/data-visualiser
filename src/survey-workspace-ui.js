@@ -2,7 +2,7 @@ import { esc } from "./chart.js";
 import { button as b, opts } from "./ui.js";
 import { surveyFields } from "./survey-workspace.js";
 
-import { surveyRoles } from "./variable-roles.js";
+import { suggestedSurveyRoles, surveyRoles } from "./variable-roles.js";
 
 const roleNames = Object.fromEntries(
   surveyRoles.map(([id, name]) => [id, name]),
@@ -82,9 +82,7 @@ export function reviewSurveySuggestions(d, suggestions) {
   return (Array.isArray(suggestions) ? suggestions : [])
     .flatMap((item) => {
       if (!item || !valid.has(item.id) || accepted.has(item.id)) return [];
-      const roles = Object.keys(roleNames).filter(
-        (r) => Array.isArray(item.roles) && item.roles.includes(r),
-      );
+      const roles = suggestedSurveyRoles(valid.get(item.id), item.roles);
       if (!roles.length) return [];
       accepted.add(item.id);
       return [

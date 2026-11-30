@@ -1,4 +1,5 @@
 import { setQuestionRoles } from "./open-answers.js";
+import { isSingleAnswerField } from "./survey-answers.js";
 import { esc } from "./chart.js";
 import { busyIndicator, get, modal } from "./ui.js";
 
@@ -21,6 +22,19 @@ const roles = [
   ],
 ];
 export { roles as surveyRoles };
+export function suggestedSurveyRoles(field, proposed) {
+  if (!Array.isArray(proposed)) return [];
+  // Treat a bot's grouping suggestion as a request to use the recorded values.
+  // Marking the same field open would convert it to text and remove those groups.
+  const useRecordedGroups =
+    isSingleAnswerField(field) &&
+    (proposed.includes("grouping") || field.roles?.includes("grouping"));
+  return roles
+    .map(([id]) => id)
+    .filter(
+      (id) => proposed.includes(id) && !(useRecordedGroups && id === "open"),
+    );
+}
 const fieldsFor = (d) => d.fields.filter((f) => f.type !== "metadata");
 export function confirmedRoles(d) {
   return d.fields
@@ -145,8 +159,12 @@ export function editRoles(d, project, suggest, done, ensureAccess) {
           (s) => s?.id === box.dataset.roleField && Array.isArray(s.roles),
         );
         if (!pick) continue;
+        const suggested = suggestedSurveyRoles(
+          fields.find((field) => field.id === pick.id),
+          pick.roles,
+        );
         const inputs = [...box.querySelectorAll("input")].filter(
-          (el) => !el.checked && pick.roles.includes(el.value),
+          (el) => !el.checked && suggested.includes(el.value),
         );
         if (!inputs.length) continue;
         inputs.forEach((el) => {
