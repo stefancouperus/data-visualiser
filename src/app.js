@@ -1626,7 +1626,8 @@ function goto(i, restorePosition) {
         showRecentProjects(get("coding-copies"));
     });
   }
-  if (step !== i) {
+  const changedScreen = step !== i;
+  if (changedScreen) {
     pendingSelections.clear();
     selectionConfirmed = false;
     focusBot(i === 3 ? "both" : "left");
@@ -1642,6 +1643,12 @@ function goto(i, restorePosition) {
   }
   markLocation();
   render();
+  if (changedScreen && step && d) {
+    // Some browsers terminate a tab without delivering departure events. The
+    // screen that has just appeared must already be recoverable at that point.
+    protectDeparture(project, workspacePosition(project));
+    checkpointProject(project);
+  }
   window.scrollTo(0, 0);
 }
 async function methodForOpening(p) {

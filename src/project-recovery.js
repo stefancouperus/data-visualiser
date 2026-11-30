@@ -135,15 +135,28 @@ async function commit(record) {
       seq: record.seq,
       saved: record.saved,
     };
-    summaries.put(summary, id);
-    tx.objectStore("projects").put(
-      { body: record.body, workspace: record.workspace },
-      id,
-    );
+    const projects = tx.objectStore("projects");
+    if (record.positionOnly) {
+      // A bookmark refers to an already durable project. Keep the body from
+      // the same transaction, and never resurrect a removed project.
+      const current = projects.get(id);
+      current.onsuccess = () => {
+        if (!current.result || !previous) return;
+        summaries.put(summary, id);
+        projects.put({ ...current.result, workspace: record.workspace }, id);
+      };
+    } else {
+      summaries.put(summary, id);
+      projects.put({ body: record.body, workspace: record.workspace }, id);
+    }
   };
   const found = summaries.get(record.id);
   found.onsuccess = () => {
     const previous = found.result;
+    if (record.positionOnly && (!previous || previous.saved > record.saved)) {
+      summary = previous;
+      return;
+    }
     if (
       (previous?.contentRevision ?? previous?.revision ?? 0) <=
         record.revision ||
@@ -238,8 +251,17 @@ export function protectDeparture(p, workspace) {
   if (!p.datasets.length) return true;
   try {
     const record = snapshot(p, workspace);
-    if (record)
-      localStorage.setItem(prefix + record.writer, JSON.stringify(record));
+    if (record) {
+      // Ordinary navigation should not copy an entire saved dataset into the
+      // much smaller localStorage allowance. Pending data edits still need it.
+      const journal =
+        record.navigationOnly &&
+        !record.pin &&
+        record.body === tracker(p).committed
+          ? { ...record, body: undefined, positionOnly: true }
+          : record;
+      localStorage.setItem(prefix + record.writer, JSON.stringify(journal));
+    }
     return true;
   } catch {
     return false;
@@ -313,7 +335,10 @@ async function restoreJournals() {
       !record?.id ||
       !record.writer ||
       !record.info ||
-      typeof record.body !== "string"
+      !(
+        typeof record.body === "string" ||
+        (record.positionOnly === true && record.navigationOnly && !record.pin)
+      )
     )
       continue;
     await commit(record);

@@ -89,6 +89,46 @@ test("Home, browser Back and Forward and reopening the tab keep surveys and figu
     reopened.getByText("Most common travel modes", { exact: true }),
   ).toBeVisible();
 });
+test("a completed navigation survives a tab closing before its database write or departure events", async ({
+  page,
+  context,
+}) => {
+  await page.goto("/");
+  await openSurvey(page, "Tab-close survey");
+  await expect(page.locator("#autosave-status")).toHaveText(
+    "Saved on this device",
+  );
+  await page.evaluate(() => {
+    const transaction = IDBDatabase.prototype.transaction;
+    IDBDatabase.prototype.transaction = function (...args) {
+      if (args[1] === "readwrite")
+        throw new Error("Tab closing before database write");
+      return transaction.apply(this, args);
+    };
+    for (const event of ["pagehide", "beforeunload", "visibilitychange"])
+      window.addEventListener(event, (e) => e.stopImmediatePropagation(), true);
+  });
+  await button(page, "Save and export").click();
+  const bookmark = await page.evaluate(() =>
+    Object.keys(localStorage)
+      .filter((key) => key.startsWith("dv-autosave-pending-"))
+      .map((key) => JSON.parse(localStorage.getItem(key)))
+      .find((record) => record.workspace.step === 4),
+  );
+  expect(bookmark?.positionOnly).toBe(true);
+  expect(bookmark).not.toHaveProperty("body");
+  await page.close();
+  const reopened = await context.newPage();
+  await reopened.goto("/");
+  await button(reopened, "Resume project").click();
+  await expect(
+    reopened
+      .getByRole("heading", { name: "Save and export", exact: true })
+      .first(),
+  ).toBeVisible();
+  await button(reopened, "Explore").click();
+  await expect(reopened.locator("#graphic0 svg")).toBeVisible();
+});
 test("refresh immediately after a survey edit restores the edit from Recent projects", async ({
   page,
 }) => {
