@@ -6,8 +6,9 @@ import { restoreSurveyWorkspace } from "./survey-workspace.js";
 import { readFocus } from "./research-focus.js";
 import { readTutorHistory } from "./tutor-history.js";
 export { linkage } from "./participant-links.js";
-import { passageUnits } from "./transcript-index.js";
+import { originalPassages } from "./transcript-index.js";
 import { applyAnswerLabels } from "./survey-labels.js";
+import { refreshWrittenAnswers } from "./open-answers.js";
 import { interviews, sharedBook, pruneEmptyQuotations } from "./interviews.js";
 import { approvedBook, bookEntries, labelKey } from "./coding.js";
 import { editCategory, setLabelAppearance } from "./label-appearance.js";
@@ -73,12 +74,19 @@ export function verifyProject(p) {
     /^[a-z0-9_-]+$/i.test(id) &&
     !["__proto__", "constructor", "prototype"].includes(id);
   for (const d of p.datasets) {
-    if (
-      !safeID(d.id) ||
-      d.fields?.some((f) => !safeID(f.id)) ||
-      d.passages?.some((p) => !safeID(p.id))
-    )
-      throw Error("Invalid dataset identifiers.");
+    if (!safeID(d?.id)) throw Error("Invalid dataset identifiers.");
+    for (const entries of [d.fields, d.passages]) {
+      if (entries == null) continue;
+      if (
+        !Array.isArray(entries) ||
+        entries.some((entry) => !safeID(entry?.id))
+      )
+        throw Error("Invalid dataset identifiers.");
+      if (new Set(entries.map((entry) => entry.id)).size !== entries.length)
+        throw Error(
+          "Two questions or passages have the same identifier. Open another saved copy.",
+        );
+    }
   }
   const ids = p.datasets.map((d) => d.id);
   const validViews = (views) =>
@@ -349,11 +357,8 @@ export function settingsProject(p) {
   return structuredClone(copy);
 }
 export function reattach(settings, actual) {
-  if (settings.datasets.length !== actual.length)
-    throw Error(
-      "Import all original datasets first, then reopen this settings file.",
-    );
   const restoredIds = new Map();
+  const regenerate = [];
   const datasets = settings.datasets.map((saved) => {
     const choices = actual.filter(
       (d) =>
@@ -361,6 +366,21 @@ export function reattach(settings, actual) {
         d.name === saved.name &&
         !restoredIds.has(d.id),
     );
+    if (
+      !choices.length &&
+      saved.openAnswers?.field &&
+      !saved.openAnswers.snapshot
+    ) {
+      // This collection came from a survey question, not a separate upload.
+      const data = {
+        ...structuredClone(saved),
+        sources: [],
+        passages: [],
+        metadata: {},
+      };
+      regenerate.push(data);
+      return data;
+    }
     if (choices.length !== 1)
       throw Error(
         "Import matching files first. Could not uniquely match " + saved.name,
@@ -375,7 +395,7 @@ export function reattach(settings, actual) {
     if (saved.openAnswers) d.openAnswers = structuredClone(saved.openAnswers);
     if (d.kind === "table") {
       if (saved.previewDecision) d.previewDecision = saved.previewDecision;
-      // Settings can include checkbox fields derived after the original import.
+      // Derived columns may already exist, or may need recreating from the raw file.
       for (const field of saved.fields.slice(d.fields.length)) {
         if (
           !field.checkboxIndicators?.length ||
@@ -384,9 +404,7 @@ export function reattach(settings, actual) {
           )
         )
           break;
-        const derived = structuredClone(field);
-        fillCheckboxField(d, derived, true);
-        d.fields.push(derived);
+        d.fields.push(structuredClone(field));
       }
       if (
         saved.fields.length !== d.fields.length ||
@@ -395,21 +413,37 @@ export function reattach(settings, actual) {
         throw Error("Columns differ in " + d.name);
       for (const [index, field] of d.fields.entries()) {
         const savedField = saved.fields[index];
-        if (
-          field.checkboxIndicators &&
-          savedField.checkboxIndicators &&
-          field.id !== savedField.id
-        ) {
-          // A student can rebuild the same checkbox group before opening settings.
-          for (const row of d.rows) {
-            row[savedField.id] = row[field.id];
-            delete row[field.id];
-          }
-          field.id = savedField.id;
+        if (savedField.checkboxIndicators) {
+          if (field.id !== savedField.id)
+            for (const row of d.rows) delete row[field.id];
+          continue;
         }
         const entries = savedField.answerLabels;
-        if (entries && !field.answerLabels)
-          applyAnswerLabels(d, field, entries);
+        if (!entries && !field.answerLabels) continue;
+        if (field.answerLabels && entries) {
+          const existing = new Map(field.answerLabels);
+          if (
+            existing.size === entries.length &&
+            entries.every(([code, label]) => existing.get(code) === label)
+          )
+            continue;
+        } else if (entries) {
+          // Restore an already confirmed response dictionary before applying
+          // any later role change (including treating the answers as text).
+          field.roles = [];
+          if (
+            !d.rows.some(
+              (row) => row[field.id] != null && row[field.id] !== "",
+            ) ||
+            applyAnswerLabels(d, field, entries)
+          )
+            continue;
+        }
+        throw Error(
+          "The answers for “" +
+            savedField.label +
+            "” do not match its saved response labels. Import the original survey export and try again.",
+        );
       }
       d.fields = d.fields.map((f, i) => ({
         ...f,
@@ -418,6 +452,11 @@ export function reattach(settings, actual) {
           ? saved.fields[i].levels
           : f.levels,
       }));
+      // Use the saved definition for every combined question. Locally rebuilt
+      // columns with the same name may have used different ticked values.
+      for (const field of d.fields) {
+        if (field.checkboxIndicators) fillCheckboxField(d, field, true);
+      }
       d.rules = saved.rules;
       d.explanation = saved.explanation;
       if (saved.surveyWorkspace)
@@ -426,6 +465,26 @@ export function reattach(settings, actual) {
     }
     return d;
   });
+  if (restoredIds.size !== actual.length)
+    throw Error(
+      "Import only the matching original datasets, then reopen this settings file.",
+    );
+  const project = {
+    ...structuredClone(settings),
+    settingsOnly: false,
+    datasets,
+  };
+  for (const d of regenerate) {
+    const survey = datasets.find(
+      (s) => s.kind === "table" && s.id === d.openAnswers.survey,
+    );
+    if (!survey?.fields.some((f) => f.id === d.openAnswers.field))
+      throw Error(
+        "The original survey question for “" + d.name + "” is missing.",
+      );
+  }
+  for (const survey of datasets.filter((s) => s.kind === "table"))
+    refreshWrittenAnswers(project, survey);
   for (const d of datasets) {
     const state = d.participantLinks;
     if (!state) continue;
@@ -436,7 +495,7 @@ export function reattach(settings, actual) {
         (id) => restoredIds.get(id) || id,
       );
   }
-  return { ...settings, settingsOnly: false, datasets };
+  return project;
 }
 export function renameTheme(project, d, old, name, undoViews = []) {
   if (!old || !name) throw Error("Choose an existing code and enter a label.");
@@ -847,6 +906,6 @@ export function editInterviewLabel(
 }
 export function dataCount(d) {
   return d.kind === "text"
-    ? passageUnits(d.passages).length + " passages"
+    ? originalPassages(d.passages).length + " passages"
     : d.rows.length + " records";
 }

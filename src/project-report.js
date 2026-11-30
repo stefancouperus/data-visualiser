@@ -1,10 +1,14 @@
 import { esc } from "./chart.js";
 import { filteredRows } from "./import.js";
-import { transcriptIndex } from "./transcript-index.js";
-import { sharedBook } from "./interviews.js";
+import { originalPassages } from "./transcript-index.js";
+import {
+  isInterview,
+  interviewReviewComplete,
+  sharedBook,
+} from "./interviews.js";
 import { labelAppearance } from "./label-appearance.js";
 import { labelKey } from "./coding.js";
-import { logTimestamp } from "./project-word-report.js";
+import { interviewReviewNote, logTimestamp } from "./project-word-report.js";
 
 function listing(headings, rows) {
   if (!rows.length) return "";
@@ -76,9 +80,8 @@ export function projectReport(project, drawFigure) {
             ".</p>",
         );
     } else {
-      const index = transcriptIndex(d.passages);
       const counts = new Map();
-      for (const p of index.originals)
+      for (const p of originalPassages(d.passages))
         counts.set(p.source, (counts.get(p.source) || 0) + 1);
       body.push(
         listing(
@@ -114,7 +117,17 @@ export function projectReport(project, drawFigure) {
     const drawings = [];
     const working =
       d.id === project.active ? project : project.workingViews?.[d.id];
-    if (project.confirmed.includes(d.id) && working?.views?.length)
+    // Confirming the import starts survey setup. There is no current figure
+    // until the student has chosen the questions it should draw on.
+    const pendingReview = isInterview(d) && !interviewReviewComplete(d);
+    const canShowCurrent =
+      !pendingReview &&
+      (!d.surveyWorkspace || d.surveyWorkspace.fields.length > 0);
+    if (
+      canShowCurrent &&
+      project.confirmed.includes(d.id) &&
+      working?.views?.length
+    )
       drawings.push({
         name: "Current view" + (working.comparisonStarted ? "s" : ""),
         views: working.comparisonStarted
@@ -129,6 +142,10 @@ export function projectReport(project, drawFigure) {
     for (const item of drawings) {
       body.push("<h3>" + esc(item.name) + "</h3>");
       if (item.note) body.push("<p>" + esc(item.note) + "</p>");
+      if (pendingReview) {
+        body.push("<p>" + esc(interviewReviewNote) + "</p>");
+        continue;
+      }
       for (const [i, v] of item.views.entries()) {
         try {
           body.push("<figure>" + drawFigure(d, v, i, item.views) + "</figure>");

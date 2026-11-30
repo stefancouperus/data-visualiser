@@ -35,9 +35,9 @@ export function surveyGroupReader(field) {
   const bands = numberBands(field);
   return (row) => {
     const raw = String(row[field.id] ?? "").trim();
-    return bands && raw && Number.isFinite(Number(raw))
-      ? bands.forValue(raw)
-      : raw;
+    if (field.type !== "number" || !raw) return raw;
+    if (!Number.isFinite(Number(raw))) return "";
+    return bands ? bands.forValue(raw) : raw;
   };
 }
 

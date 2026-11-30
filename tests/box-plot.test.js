@@ -97,8 +97,10 @@ test("box plots require a numeric field and a single-choice split", () => {
   const d = survey();
   for (const type of ["date", "ordered", "category", "multiple", "text"])
     assert.equal(supportsBoxPlot({ type }, null, "one"), false);
-  for (const type of ["number", "multiple", "text", "date", "metadata"])
+  for (const type of ["multiple", "text", "date", "metadata"])
     assert.equal(supportsBoxPlot(d.fields[0], { type }, "group"), false);
+  assert.equal(supportsBoxPlot(d.fields[0], { type: "number" }, "group"), true);
+  assert.equal(supportsBoxPlot(d.fields[0], { type: "number" }, "two"), false);
   assert.equal(supportsBoxPlot(d.fields[0], { type: "ordered" }, "two"), true);
   assert.equal(
     supportsBoxPlot(d.fields[0], { ...d.fields[1], roles: ["open"] }, "group"),

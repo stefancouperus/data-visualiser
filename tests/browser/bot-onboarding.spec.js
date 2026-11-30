@@ -245,3 +245,45 @@ test("interview coding requests in chat open the requested scope for confirmatio
   }
   expect(requests).toHaveLength(0);
 });
+
+test("a student with blocked tab storage can unlock, recover from an expired session and retry", async ({
+  page,
+}) => {
+  await page.addInitScript(() =>
+    Object.defineProperty(window, "sessionStorage", {
+      get() {
+        throw new DOMException("Blocked", "SecurityError");
+      },
+    }),
+  );
+  let access = 0;
+  await page.route(gateway + "/session", (route) => {
+    access++;
+    return access === 1
+      ? route.fulfill({
+          status: 503,
+          contentType: "text/html",
+          body: "<h1>Service unavailable</h1>",
+        })
+      : route.fulfill({ json: { token: "workshop-session" } });
+  });
+  await page.route(gateway + "/ask", (route) =>
+    route.fulfill({
+      status: 401,
+      contentType: "text/html",
+      body: "<h1>Expired</h1>",
+    }),
+  );
+  const panel = await openSurveyChat(page);
+  await panel.locator("#course").fill("class-test");
+  await panel.getByRole("button", { name: /unlock/i }).click();
+  await expect(panel.getByRole("alert")).toContainText("Please try again");
+  await panel.getByRole("button", { name: /unlock/i }).click();
+  await expect(panel.locator("#question")).toBeVisible();
+  await panel.locator("#question").fill("Please explain my view");
+  await panel.locator('[data-act="send"]').click();
+  await expect(panel.locator("#course")).toBeVisible();
+  await panel.locator("#course").fill("class-test");
+  await panel.getByRole("button", { name: /unlock/i }).click();
+  await expect(panel.locator("#question")).toBeVisible();
+});

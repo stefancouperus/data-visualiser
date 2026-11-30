@@ -1,6 +1,7 @@
 import { annotatedPassages } from "./annotated-passages.js";
 import {
   readFile,
+  restoreParagraphMetadata,
   makeTable,
   qualtricsHeaders,
   corpus,
@@ -325,8 +326,8 @@ async function matchTranscriptMarkings(docs, current) {
 }
 function documentPassages(doc) {
   const originals = texts(doc.name, doc.paragraphs, doc.codedWordExport);
-  for (const [i, included] of (doc.paragraphScope || []).entries())
-    if (included !== undefined) originals[i].codingIncluded = included;
+  const turns = new Map();
+  originals.forEach((p, i) => restoreParagraphMetadata(doc, i, p, turns));
   return originals;
 }
 export async function importFiles(files, route, current = () => true) {

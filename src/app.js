@@ -41,7 +41,7 @@ import {
   surveyPatternSuggestion,
 } from "./survey-insights.js";
 import { extractCodebookEntries } from "./codebook-extraction.js";
-import { botSession, confirmTaskAccess } from "./bot-access.js";
+import { botSession, saveBotSession, confirmTaskAccess } from "./bot-access.js";
 import {
   interviewScopeRequest,
   requestsMissedLabels,
@@ -49,6 +49,7 @@ import {
 import { requestInterviewCoding } from "./interview-coding-request.js";
 import {
   isInterview,
+  interviewReviewComplete,
   interviews,
   appendInterviews,
   sharedBook,
@@ -74,7 +75,11 @@ import {
 } from "./interview-workspace.js";
 import { transcriptEndpoint } from "./interview-manual.js";
 import { showSharedPassages, showThemePassages } from "./theme-passages.js";
-import { passageUnits } from "./transcript-index.js";
+import {
+  matchesExcerpt,
+  originalPassages,
+  passageUnits,
+} from "./transcript-index.js";
 import {
   writtenAnswerSet,
   isOpenQuestion,
@@ -120,7 +125,12 @@ import {
   applyCodingBatch,
 } from "./coding.js";
 import { codingControls, bindCodingControls } from "./codebook-ui.js";
-import { tutorRecord, projectPackage, previousWork } from "./tutor-history.js";
+import {
+  tutorRecord,
+  tutorHistoryForRequest,
+  projectPackage,
+  previousWork,
+} from "./tutor-history.js";
 import {
   analyticalEvidence,
   pairedStatistics,
@@ -135,6 +145,7 @@ import {
 } from "./chart-reading.js";
 import {
   chartFields,
+  surveyQuestionMetadata,
   selectedBinaryEvent,
   directComparison,
   namedSurveyComparison,
@@ -337,6 +348,7 @@ function botWorkspaceControls() {
 // Work belongs to the open project and dataset. Separate active tasks can
 // finish in any order, including after the student has closed the bot panel.
 const botTasks = new Set();
+const pendingShortlists = new WeakMap();
 function refreshBotActivity() {
   const dataset = getData();
   let message = interviewActivity(dataset);
@@ -352,14 +364,29 @@ function refreshBotActivity() {
     else nav.removeAttribute("aria-description");
     nav.querySelector("svg").outerHTML = message ? activityIcon : icon("bot");
   }
+  const shortlist = document.querySelector(
+    '[data-act="suggest-survey-fields"]',
+  );
+  if (shortlist) {
+    shortlist.disabled = [...botTasks].some(
+      (task) =>
+        task.owner === project &&
+        task.dataset === dataset &&
+        task.action === "shortlist",
+    );
+    shortlist.textContent =
+      pendingShortlists.get(dataset)?.focus === project.researchFocus
+        ? "Review suggested questions"
+        : "Suggest questions for my goal";
+  }
   const status = get("bot-task-status");
   if (status && (status.dataset.activity || "") !== message) {
     status.dataset.activity = message;
     status.innerHTML = message ? busyIndicator(message, false) : "";
   }
 }
-async function withBotActivity(message, run) {
-  const task = { owner: project, dataset: getData(), message };
+async function withBotActivity(message, run, action) {
+  const task = { owner: project, dataset: getData(), message, action };
   botTasks.add(task);
   try {
     refreshBotActivity();
@@ -537,7 +564,7 @@ function editProjectFocus(draft) {
 }
 function botBox() {
   const unlocked = !!botURL && !!botSession();
-  const header = `<header class="bothead" data-window-handle="move"><h2 title="Drag the title bar to move the floating window">Data bot</h2><div class="bottools">${unlocked ? helpSettings() : ""}${unlocked && innerWidth >= 900 ? b("dockbot", isDocked() ? "Float window" : "Dock right") : ""}${b("closebot", "Close", "plain")}</div></header>`;
+  const header = `<header class="bothead" data-window-handle="move"><h2 title="Drag the title bar to move the floating window">Data bot</h2><div class="bottools">${unlocked ? helpSettings() : ""}${unlocked ? b("dockbot", isDocked() ? "Float window" : "Dock right") : ""}${b("closebot", "Close", "plain")}</div></header>`;
   const gate = botURL
     ? courseAccessControls(unlocking)
     : "<p>The workshop bot is currently unavailable.</p>";
@@ -608,10 +635,7 @@ function analysisReady(d) {
   return (
     !!d &&
     project.confirmed.includes(d.id) &&
-    (!isInterview(d) ||
-      (!interviews(d).draft &&
-        interviews(d).finished &&
-        d.sources.every((source) => interviews(d).done.includes(source))))
+    (!isInterview(d) || interviewReviewComplete(d))
   );
 }
 function hasDeviceCopy() {
@@ -1208,7 +1232,7 @@ function render(figureLog) {
     "Save",
   ];
   get("app").innerHTML =
-    `<div class="shell ${compact ? "compact" : ""}"><aside class="rail">${b("home", mark + "<span>Data<br>visualiser</span>", "brand", 'aria-label="Data visualiser home" title="Home"')}<nav class="nav" aria-label="Workflow">${labels.map((s, i) => `<button title="${s}" aria-label="${s}" data-short="${shortSteps[i]}" data-act="nav" data-i="${i}" ${step === i ? 'aria-current="step"' : ""} ${(i > 0 && !d) || (i === 3 && d?.surveyWorkspace && d.surveyWorkspace.stage !== "visual") || (i > 1 && !confirmed && !(interview && i === 4)) ? "disabled" : ""}>${icon(icons[i])}<span>${s}</span></button>${i === 0 && method ? '<div class="workflow-method">' + methodLabels[method] + "<span> project</span></div>" : ""}`).join("")}${b("bot", icon("bot") + "<span>Data bot</span>", "botnav", 'aria-label="Data bot" title="Data bot" data-short="Data bot" aria-expanded="' + bot + '"')}</nav><div class="rail-bottom">${b("compact", icon("menu") + "<span>Collapse sidebar</span>", "plain", 'aria-label="Toggle sidebar"')}<small class="app-version">0.2 beta</small></div></aside><main class="main" id="workspace"><header class="top"><div class="project-path">${d ? b("home", "Home", "plain") + " / " : ""}<span>${esc(project.name)} &nbsp; / &nbsp; ${labels[step]}</span></div>${d ? '<small id="autosave-status" role="status">' + esc(codingSaveStatus.get(project)?.short || "Saving…") + "</small>" : ""}</header><div class="content"><div class="${asideBot ? "withbot" : ""}"><div>${content}</div>${asideBot ? botBox() : ""}</div>${bot && !asideBot ? botBox() : ""}</div></main></div>`;
+    `<div class="shell ${compact ? "compact" : ""}"><aside class="rail">${b("home", mark + "<span>Data<br>visualiser</span>", "brand", 'aria-label="Data visualiser home" title="Home"')}<nav class="nav" aria-label="Workflow">${labels.map((s, i) => `<button title="${s}" aria-label="${s}" data-short="${shortSteps[i]}" data-act="nav" data-i="${i}" ${step === i ? 'aria-current="step"' : ""} ${(i > 0 && !d) || (i === 3 && d?.surveyWorkspace && d.surveyWorkspace.stage !== "visual") || (i > 1 && !confirmed && !(interview && i === 4)) ? "disabled" : ""}>${icon(icons[i])}<span>${s}</span></button>${i === 0 && method ? '<div class="workflow-method">' + methodLabels[method] + "<span> project</span></div>" : ""}`).join("")}${b("bot", icon("bot") + "<span>Data bot</span>", "botnav", 'aria-label="Data bot" title="Data bot" data-short="Data bot" aria-expanded="' + bot + '"')}</nav><div class="rail-bottom">${b("compact", icon("menu") + "<span>Collapse sidebar</span>", "plain", 'aria-label="Toggle sidebar"')}<small class="app-version">0.2 beta</small></div></aside><main class="main" id="workspace"><header class="top"><div class="project-path">${d ? b("home", "Home", "plain") + " / " : ""}<span>${esc(project.name)} &nbsp; / &nbsp; ${labels[step]}</span></div>${d ? '<small id="autosave-status" role="status">' + esc(codingSaveStatus.get(project)?.short || "Saving…") + "</small>" : ""}</header><div class="content"><div class="${asideBot ? "withbot" : ""}"><div>${content}</div>${bot ? botBox() : ""}</div></div></main></div>`;
   if (
     previousSource &&
     previousSource === document.querySelector(".iv-paper h2")?.textContent
@@ -1901,7 +1925,10 @@ function botContext(question = "") {
     projectFocus: project.researchFocus || undefined,
     confirmedQuestionRoles: confirmedRoles(d),
     proposedExplanation: d.explanation || undefined,
-    pastProjectWork: previousWork(tutorRecord(project), question),
+    pastProjectWork: previousWork(
+      tutorHistoryForRequest(d, tutorRecord(project), question),
+      question,
+    ),
     stage: step === 1 && isInterview(d) ? "Code interviews" : steps[step],
     dataset: d.name,
     datasetKind: d.openAnswers
@@ -1918,7 +1945,12 @@ function botContext(question = "") {
   )
     return {
       ...basic,
-      fields: d.fields?.map((f) => ({ name: f.label, type: f.type })),
+      fields:
+        d.fields &&
+        surveyQuestionMetadata(d.fields).map(({ label: name, type }) => ({
+          name,
+          type,
+        })),
       sourceCount: d.sources?.length,
       ...(isInterview(d)
         ? {
@@ -2372,23 +2404,50 @@ function applyProposal() {
   render();
   get("graphic" + candidate.panel)?.scrollIntoView({ block: "nearest" });
 }
+async function postToBot(path, payload, signal, token) {
+  let response;
+  try {
+    response = await fetch(botURL + path, {
+      method: "POST",
+      signal,
+      headers: {
+        "Content-Type": "application/json",
+        ...(token && { Authorization: "Bearer " + token }),
+      },
+      body: JSON.stringify(payload),
+    });
+  } catch {
+    signal.throwIfAborted();
+    throw Error(
+      "Could not reach the data bot. Check your connection and try again.",
+    );
+  }
+  const data = await response.json().catch(() => null);
+  signal.throwIfAborted();
+  if (!response.ok) {
+    if (response.status === 401 && token && token === botSession())
+      saveBotSession(null);
+    throw Error(
+      (typeof data?.error === "string" && data.error) ||
+        (response.status === 429
+          ? "The data bot is busy. Try again in a minute."
+          : response.status === 401
+            ? "Your session has expired. Enter your course code again."
+            : "The data bot could not complete the request. Please try again."),
+    );
+  }
+  return data;
+}
 async function unlockBot(code, stillCurrent = () => true) {
   if (!botURL)
     throw Error("The workshop tutor service has not been connected.");
-  const res = await fetch(botURL + "/session", {
-    method: "POST",
-    signal: projectSession.signal,
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ code }),
-  });
-  const json = await res.json();
-  if (!res.ok) throw Error(json.error || "Could not unlock the tutor.");
-  if (typeof json.token !== "string" || !json.token.trim())
+  const json = await postToBot("/session", { code }, projectSession.signal);
+  if (typeof json?.token !== "string" || !json.token.trim())
     throw Error(
       "The workshop service did not return a session. Try unlocking again.",
     );
   if (!stillCurrent()) return false;
-  sessionStorage.setItem("dv-session", json.token);
+  saveBotSession(json.token);
   return true;
 }
 
@@ -2417,22 +2476,9 @@ async function requestTutor(payload, signal = projectSession.signal) {
     throw Error(
       "Your session has expired. Choose the bot action again to confirm your course code.",
     );
-  const res = await fetch(botURL + "/ask", {
-    method: "POST",
-    signal,
-    headers: {
-      "Content-Type": "application/json",
-      Authorization: "Bearer " + session,
-    },
-    body: JSON.stringify(payload),
-  });
-  const data = await res.json();
-  signal.throwIfAborted();
-  if (!res.ok) {
-    if (res.status === 401 && botSession() === session)
-      sessionStorage.removeItem("dv-session");
-    throw Error(data.error || "Tutor unavailable.");
-  }
+  const data = await postToBot("/ask", payload, signal, session);
+  if (typeof data?.answer !== "string" || !data.answer.trim())
+    throw Error("The data bot returned an incomplete reply. Please try again.");
   return data.answer;
 }
 async function extractCodebook(document, dataset) {
@@ -2496,7 +2542,7 @@ async function checkGroupSuggestion() {
                     },
                   }
                 : {}),
-              passages: passageUnits(included.passages).map(
+              passages: originalPassages(included.passages).map(
                 ({ source, codes, reviewed }) => ({
                   source,
                   codes,
@@ -3143,7 +3189,11 @@ async function ask(question, skill, intent = "") {
     suggestions = [];
     proposal = captionDraft = null;
   }
-  const previous = history.slice(-4),
+  const previous = tutorHistoryForRequest(
+      dataset,
+      tutorRecord(project),
+      question,
+    ).messages.slice(-4),
     activeProject = project,
     activeChat = history,
     activeId = project.active,
@@ -3895,7 +3945,7 @@ function patternEvidence(i, index) {
       (!v.groupBy || groupValue(d, v.groupBy, s) === cell.groupValue),
   );
   const set = new Set(sources),
-    passages = passageUnits(d.passages.filter((p) => set.has(p.source)));
+    passages = originalPassages(d.passages.filter((p) => set.has(p.source)));
   const same = (codes) =>
     v.items.every((c) => codes.has(c) === cell.keyParts.includes(c));
   let included = passages,
@@ -4007,6 +4057,16 @@ function evidence(i, match, codingPrompt = "") {
     codingPrompt && (chosen.size || scope.length)
       ? selectedPassages()
       : passageUnits(includedInterview(d).passages);
+  // The figure counts original answers, but editing or sharing must address
+  // actual stored sections, including any selected quotation's exact offsets.
+  const excerptIds =
+    v.chart === "excerpts" && !codingPrompt
+      ? new Set(
+          originalPassages(candidates)
+            .filter((p) => matchesExcerpt(p, v))
+            .flatMap((p) => p.sectionIds || [p.id]),
+        )
+      : null;
   const ps = candidates.filter(
     (p) =>
       (!v.filter ||
@@ -4014,9 +4074,7 @@ function evidence(i, match, codingPrompt = "") {
           ? p.source
           : d.metadata?.[p.source]?.[v.filter]) === v.value) &&
       (!match || (p.source === match.source && p.codes.includes(match.code))) &&
-      (v.chart !== "excerpts" ||
-        !v.query ||
-        p.text.toLowerCase().includes(v.query.toLowerCase())),
+      (!excerptIds || excerptIds.has(p.id)),
   );
   let highlightedQuote,
     page = 0,
@@ -4558,26 +4616,43 @@ async function action(act, el) {
         step === 2 &&
         survey.surveyWorkspace.stage === "questions" &&
         focus === project.researchFocus;
+      if (
+        !current() ||
+        [...botTasks].some(
+          (task) =>
+            task.owner === owner &&
+            task.dataset === survey &&
+            task.action === "shortlist",
+        )
+      )
+        return;
+      const pending = pendingShortlists.get(survey);
+      const answer =
+        pending?.focus === focus
+          ? pending.answer
+          : await withBotActivity(
+              "Finding questions for your research goal…",
+              () =>
+                requestTutor({
+                  skill: "variables",
+                  question:
+                    "Suggest a short list of the survey questions most relevant to my goal. Give each a role and reason.",
+                  context: {
+                    focus,
+                    questions: surveyQuestionMetadata(survey.fields),
+                  },
+                }),
+              "shortlist",
+            );
       if (!current()) return;
-      el.disabled = true;
-      const answer = await withBotActivity(
-        "Finding questions for your research goal…",
-        () =>
-          requestTutor({
-            skill: "variables",
-            question:
-              "Suggest a short list of the survey questions most relevant to my goal. Give each a role and reason.",
-            context: {
-              focus,
-              questions: survey.fields
-                .filter((f) => f.type !== "metadata")
-                .map(({ id, label, type }) => ({ id, label, type })),
-            },
-          }),
-      ).finally(() => {
-        el.disabled = false;
-      });
-      if (!current()) return;
+      // A student can edit roles while waiting. Keep that form and its choices.
+      if (document.querySelector("dialog[open]")) {
+        pendingShortlists.set(survey, { focus, answer });
+        refreshBotActivity();
+        return;
+      }
+      pendingShortlists.delete(survey);
+      refreshBotActivity();
       const suggestions = reviewSurveySuggestions(
         survey,
         structuredAnswer(answer).suggestions,
@@ -4631,10 +4706,9 @@ async function action(act, el) {
       return;
     }
     case "cancel-survey-fields": {
-      const state = sourceData().surveyWorkspace;
-      if (state?.fields.length) {
-        state.draftFields = [...state.fields];
-        state.stage = "visual";
+      const survey = sourceData();
+      if (survey.surveyWorkspace?.fields.length) {
+        confirmSurveyFields(project, survey, survey.surveyWorkspace.fields);
         goto(2);
       }
       return;

@@ -219,3 +219,66 @@ test("evidence checks use a strict subset of candidate IDs, preserve an empty ve
   truncated = true;
   assert.equal((await ask(context)).status, 422);
 });
+
+test("malformed upstream replies and truncated structured answers use the fallback", async (t) => {
+  const { token } = await (
+    await worker.fetch(req("/session", { code: env.COURSE_CODE }), env)
+  ).json();
+  let replies;
+  const calls = [];
+  t.mock.method(globalThis, "fetch", async (_, options) => {
+    calls.push(JSON.parse(options.body).model);
+    return replies.shift();
+  });
+  const answer = (finish_reason) =>
+    Response.json({
+      choices: [{ finish_reason, message: { content: '{"suggestions":[]}' } }],
+    });
+  for (const primary of [
+    new Response("temporarily unavailable"),
+    answer("length"),
+  ]) {
+    replies = [primary, answer("stop")];
+    calls.length = 0;
+    const result = await worker.fetch(
+      req(
+        "/ask",
+        { skill: "variables", question: "Which questions?", context: {} },
+        token,
+      ),
+      env,
+    );
+    assert.equal(result.status, 200);
+    assert.deepEqual(calls, ["gemma-26B-MoE", "Qwen3.6-35B-A3B-AWQ-4bit"]);
+    assert.equal((await result.json()).model, calls[1]);
+  }
+  replies = [answer("length"), answer("length")];
+  const incomplete = await worker.fetch(
+    req(
+      "/ask",
+      { skill: "coding", question: "Apply labels", context: {} },
+      token,
+    ),
+    env,
+  );
+  assert.equal(incomplete.status, 422);
+});
+
+test("a cancelled classroom request does not start a second university request", async (t) => {
+  const { token } = await (
+    await worker.fetch(req("/session", { code: env.COURSE_CODE }), env)
+  ).json();
+  const controller = new AbortController();
+  let calls = 0;
+  t.mock.method(globalThis, "fetch", async (_, { signal }) => {
+    calls++;
+    controller.abort();
+    signal.throwIfAborted();
+  });
+  const request = new Request(
+    req("/ask", { skill: "charts", question: "Explain", context: {} }, token),
+    { signal: controller.signal },
+  );
+  assert.equal((await worker.fetch(request, env)).status, 499);
+  assert.equal(calls, 1);
+});

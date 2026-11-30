@@ -1,5 +1,6 @@
 import { setQuestionRoles } from "./open-answers.js";
 import { isSingleAnswerField } from "./survey-answers.js";
+import { surveyQuestionMetadata } from "./question-matching.js";
 import { esc } from "./chart.js";
 import { busyIndicator, get, modal } from "./ui.js";
 
@@ -133,7 +134,7 @@ export function editRoles(d, project, suggest, done, ensureAccess) {
       const result = await suggest({
         focus,
         explanation,
-        questions: fields.map(({ id, label, type }) => ({ id, label, type })),
+        questions: surveyQuestionMetadata(fields),
       });
       if (get("modalform") !== form || !get("dialog").open) return;
       if (

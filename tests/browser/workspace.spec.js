@@ -367,6 +367,13 @@ test("questionnaire labels reach charts and the bot can move, resize and dock", 
   expect((await bot.boundingBox()).width).toBeCloseTo(start.width + 50, 0);
   await page.getByRole("button", { name: "Dock right" }).click();
   await expect(bot).toHaveClass(/docked/);
+  const desktop = page.viewportSize();
+  await page.setViewportSize({ width: 375, height: 760 });
+  await expect(bot).toHaveClass(/floating/);
+  await expect(bot.locator('[data-act="dockbot"]')).toBeHidden();
+  await expect(bot.locator("#question")).toHaveValue("Make a chart");
+  await page.setViewportSize(desktop);
+  await expect(bot).toHaveClass(/docked/);
   await page.getByRole("button", { name: "Float window" }).click();
   await expect(page.locator("#question")).toHaveValue("Make a chart");
   await bot.getByRole("button", { name: "Close", exact: true }).click();

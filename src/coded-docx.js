@@ -76,6 +76,7 @@ function codedDocument(dataset, source, colours) {
       "Heading1",
     ),
   ];
+  const turnNumbers = new Map();
   for (const [i, p] of index.originals.entries()) {
     const located = quotationRanges(index, p);
     const rangedCodes = [];
@@ -154,7 +155,9 @@ function codedDocument(dataset, source, colours) {
     // A Word bookmark stays with its passage, including when two passages
     // have identical words. Keep the printed note for people reading the file.
     const inScope = included.has(p.id);
-    const bookmark = (inScope ? "DVIncluded_" : "DVExcluded_") + i;
+    if (p.turnId && !turnNumbers.has(p.turnId)) turnNumbers.set(p.turnId, i);
+    const turn = p.turnId ? "_T" + turnNumbers.get(p.turnId) : "";
+    const bookmark = (inScope ? "DVIncluded_" : "DVExcluded_") + i + turn;
     doc.push(
       paragraph(
         `<w:bookmarkStart w:id="${i}" w:name="${bookmark}"/>${line}<w:bookmarkEnd w:id="${i}"/>`,

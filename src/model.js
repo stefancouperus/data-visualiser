@@ -1,5 +1,6 @@
 import { Matrix, SingularValueDecomposition, inverse } from "ml-matrix";
 import jStat from "jstat";
+import { numericAnswer } from "./survey-answers.js";
 const sigmoid = (x) => 1 / (1 + Math.exp(-Math.max(-35, Math.min(35, x))));
 export function fitModel(
   table,
@@ -29,7 +30,7 @@ export function fitModel(
       (k) =>
         r[k] != null &&
         r[k] !== "" &&
-        (field(k).type !== "number" || Number.isFinite(Number(r[k]))),
+        (field(k).type !== "number" || Number.isFinite(numericAnswer(r[k]))),
     ),
   );
   if (used.length < 3) throw Error("There are too few complete observations.");

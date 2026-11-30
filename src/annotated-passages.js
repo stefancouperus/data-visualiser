@@ -1,4 +1,4 @@
-import { texts, uid } from "./import.js";
+import { restoreParagraphMetadata, texts, uid } from "./import.js";
 
 // Inline tags disappear from the displayed paragraph. Keep the original offsets
 // so native Word comments still attach to the same words in a mixed document.
@@ -40,14 +40,14 @@ export function annotatedPassages(doc, mapped) {
     }))
     .filter((mark) => mark.codes.length)
     .sort((a, b) => a.start - b.start || a.end - b.end);
-  const passages = [];
+  const passages = [],
+    turns = new Map();
   let first = 0;
   for (const [i, raw] of doc.paragraphs.entries()) {
     const { text, codes, offset } = inlineTags(raw, mapped.open, mapped.close);
     if (!text) continue;
     const [original] = texts(doc.name, [text], doc.codedWordExport);
-    const scope = doc.paragraphScope?.[i];
-    if (scope !== undefined) original.codingIncluded = scope;
+    restoreParagraphMetadata(doc, i, original, turns);
     original.codes = codes;
     passages.push(original);
     const start = doc.paragraphStarts?.[i] ?? 0;

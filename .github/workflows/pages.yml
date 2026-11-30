@@ -30,8 +30,24 @@ jobs:
       - uses: actions/upload-pages-artifact@v5
         with:
           path: dist
+  firefox:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - run: npx --no-install playwright install --with-deps firefox
+      - name: Check the main student journeys in Firefox
+        run: >-
+          npx --no-install playwright test --browser=firefox --workers=2
+          survey-workspace.spec.js chart-purposes.spec.js interview-goal.spec.js
+          bot-onboarding.spec.js interview-theme-comparison.spec.js
+          project-autosave.spec.js reading-exports.spec.js
   deploy:
-    needs: build
+    needs: [build, firefox]
     runs-on: ubuntu-latest
     environment:
       name: github-pages

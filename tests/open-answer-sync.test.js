@@ -4,6 +4,7 @@ import { makeTable } from "../src/import.js";
 import {
   fresh,
   renameTheme,
+  reattach,
   settingsProject,
   verifyProject,
 } from "../src/project.js";
@@ -14,6 +15,27 @@ import {
   setQuestionRoles,
   copyWrittenAnswers,
 } from "../src/open-answers.js";
+
+test("settings recreate a derived written-answer collection from just the survey export", () => {
+  const { project, survey, answers } = setup();
+  const raw = structuredClone(survey);
+  raw.id = "new-import";
+  raw.rules = [];
+  survey.rules = [{ field: "c1", value: "2" }];
+  const settings = settingsProject(project);
+  const reopened = reattach(settings, [raw]);
+  const restored = reopened.datasets.find((d) => d.id === answers.id);
+  assert.equal(restored.openAnswers.survey, survey.id);
+  assert.deepEqual(restored.sources, ["Record 1"]);
+  assert.deepEqual(
+    restored.passages.map((p) => [p.text, p.codes]),
+    [["Fewer barriers", []]],
+  );
+  assert.equal(
+    settings.datasets.find((d) => d.id === answers.id).passages,
+    undefined,
+  );
+});
 
 function setup() {
   const survey = makeTable(

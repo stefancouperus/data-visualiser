@@ -1,5 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { analyse } from "../src/analysis.js";
+import { analyticalEvidence } from "../src/tutor-evidence.js";
+import { wordPassages } from "../src/word-counts.js";
 import { interviews } from "../src/interviews.js";
 import { interviewPassageScope } from "../src/coding-passages.js";
 import {
@@ -136,4 +139,85 @@ test("read-only context is local to its answer, source and participant evidence"
     [],
   );
   assert.deepEqual(rejected, { quote: 1, passage: 1 });
+});
+
+test("reader pagination cannot inflate original counts, hide an overlap or expose an excluded section", () => {
+  const source = "A";
+  const parts = [
+    {
+      ...passage("r1", "Every week "),
+      turnId: "r1",
+      turnSection: 0,
+      reviewed: true,
+      codes: ["Contact"],
+    },
+    {
+      ...passage("r2", "sensitive words "),
+      turnId: "r1",
+      turnSection: 1,
+      codingIncluded: false,
+      codes: ["Confidential"],
+    },
+    {
+      ...passage("r3", "we meet every week."),
+      turnId: "r1",
+      turnSection: 2,
+      codes: ["Contact"],
+    },
+    { ...passage("excerpt", "meet"), parent: "r3", start: 3, codes: ["Visit"] },
+    { ...passage("r4", "We discussed something else."), reviewed: true },
+  ];
+  const d = {
+    kind: "text",
+    sources: [source],
+    interviews: { established: true },
+    passages: parts,
+  };
+  const v = {
+    task: "patterns",
+    patternMode: "sources",
+    items: ["Visit", "Contact"],
+    chart: "grid",
+  };
+  const a = analyse(d, v);
+  assert.equal(a.themeComparison.passages, 2);
+  assert.equal(a.themeComparison.reviewed, 1);
+  assert.deepEqual(
+    a.records.map((r) => [r.n, r.den]),
+    [
+      [1, 2],
+      [1, 2],
+    ],
+  );
+  assert.equal(a.withinInterview.pairs[0].n, 1);
+  assert.equal(analyticalEvidence(d, v, "").importedPassages, 2);
+  const excerpt = analyse(d, {
+    task: "one",
+    chart: "excerpts",
+    x: "Visit",
+    query: "week",
+  }).excerpt;
+  assert.equal(excerpt.length, 1);
+  assert.deepEqual(excerpt[0].sectionIds, ["r1", "r3"]);
+  assert.match(excerpt[0].text, /week .*meet/);
+  assert.doesNotMatch(excerpt[0].text, /sensitive/);
+  const words = { task: "words", chart: "table" };
+  const week = analyse(d, words).records.find((r) => r.label === "week");
+  assert.deepEqual([week.n, week.passageCount], [2, 1]);
+  assert.equal(wordPassages(d, words, "week").length, 1);
+  assert.deepEqual(parts[0].codes, ["Contact"]);
+});
+
+test("standalone timing metadata and numbered interview guide markers stay outside the answer denominator", () => {
+  const turns = [
+    passage("h", "Part 1:"),
+    passage("t", "1.1.a 00:01:55"),
+    passage("q", "Onderzoeker: Wanneer spreekt u elkaar?"),
+    passage("t2", "[00:01:58]"),
+    passage("a", "Respondent: Wij spreken af om 12:00."),
+    { ...passage("t3", "00:02:00"), codingIncluded: true },
+  ];
+  const scope = interviewPassageScope(turns);
+  assert.deepEqual([...scope.included], ["a", "t3"]);
+  assert.equal(scope.questions.get("a"), turns[2].text);
 });

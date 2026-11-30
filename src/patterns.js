@@ -2,7 +2,7 @@ import { includedInterview } from "./coding-passages.js";
 // Counts are computed locally from the records selected in the workspace.
 import { hasAnswer, choicesIn, optionLevels } from "./survey-answers.js";
 import { allCodes } from "./coding.js";
-import { passageUnits } from "./transcript-index.js";
+import { originalPassages } from "./transcript-index.js";
 import { filteredRows } from "./import.js";
 import { isInterview } from "./interviews.js";
 import { themeComparison } from "./theme-comparison.js";
@@ -84,7 +84,7 @@ export function patternSummary(d, v) {
   // Inclusion controls which original passages can contribute to a result.
   const knownThemes = sourceView ? new Set(allCodes(d)) : null;
   d = includedInterview(d);
-  if (d.kind === "text") d = { ...d, passages: passageUnits(d.passages) };
+  if (d.kind === "text") d = { ...d, passages: originalPassages(d.passages) };
   if (sourceView) {
     if (v.groupBy && !groupChoices(d).some(([id]) => id === v.groupBy))
       throw Error("Choose a recorded interview detail to compare groups.");

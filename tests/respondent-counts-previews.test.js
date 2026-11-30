@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { makeTable, filteredRows } from "../src/import.js";
+import { check } from "../src/screens.js";
 import {
   combinedAnswerRequest,
   combinedAnswerTotals,
@@ -32,6 +33,19 @@ const v = {
   groupBy: "c4",
   chart: "grid",
 };
+test("Check flags a possible Qualtrics missing-answer marker without altering a genuine signed score", () => {
+  const d = data();
+  d.fields[0].levels.push("-99");
+  assert.doesNotMatch(check(d), /Recode seen but unanswered/);
+  d.fields[2].levels.push("-99");
+  d.rows[0].c2 = "-99";
+  assert.match(check(d), /Recode seen but unanswered/);
+  assert.equal(d.rows[0].c2, "-99");
+  assert.doesNotMatch(
+    check({ ...d, qual: false }),
+    /Recode seen but unanswered/,
+  );
+});
 test("joint counts keep the same complete respondents for all versus any, after exclusions, group and view filters", () => {
   const d = data();
   setPreviewDecision(d, "exclude");

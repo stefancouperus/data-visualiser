@@ -1,6 +1,7 @@
 name = "data-visualiser-bot"
 main = "index.js"
 compatibility_date = "2026-10-01"
+compatibility_flags = ["enable_request_signal"]
 workers_dev = true
 [vars]
 APP_ORIGIN = "https://stefancouperus.github.io"

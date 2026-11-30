@@ -204,9 +204,11 @@ export default {
         },
       ];
       for (const model of models) {
-        let upstream;
+        if (request.signal.aborted)
+          return reply(499, { error: "Request cancelled." });
+        let choice;
         try {
-          upstream = await fetch(gateway, {
+          const upstream = await fetch(gateway, {
             method: "POST",
             headers: {
               Authorization: "Bearer " + env.RUG_API_KEY,
@@ -227,17 +229,25 @@ export default {
                     ? 2400
                     : 950,
             }),
-            signal: AbortSignal.timeout(75000),
+            signal: AbortSignal.any([
+              request.signal,
+              AbortSignal.timeout(75000),
+            ]),
           });
+          if (upstream.status === 429 || upstream.status >= 500) {
+            await upstream.body?.cancel();
+            continue;
+          }
+          if (!upstream.ok)
+            return reply(502, {
+              error: "The university gateway could not process this request.",
+            });
+          choice = (await upstream.json())?.choices?.[0];
         } catch {
+          if (request.signal.aborted)
+            return reply(499, { error: "Request cancelled." });
           continue;
         }
-        if (upstream.status === 429 || upstream.status >= 500) continue;
-        if (!upstream.ok)
-          return reply(502, {
-            error: "The university gateway could not process this request.",
-          });
-        const choice = (await upstream.json()).choices?.[0];
         if (verification && choice?.finish_reason === "length")
           return reply(422, {
             error:
@@ -248,6 +258,16 @@ export default {
             error:
               "The draft exceeded the response limit. Upload a shorter codebook section containing your coding labels and definitions.",
           });
+        if (
+          choice?.finish_reason === "length" &&
+          ["coding", "variables", "recommend"].includes(data.skill)
+        ) {
+          if (model !== models.at(-1)) continue;
+          return reply(422, {
+            error:
+              "The bot could not finish this selection. Try fewer questions or passages at once.",
+          });
+        }
         const answer = choice?.message?.content;
         if (typeof answer === "string" && answer.trim())
           return reply(200, { answer, model });

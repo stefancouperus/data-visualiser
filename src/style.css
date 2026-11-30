@@ -733,6 +733,9 @@ dialog h2 {
   display: flex;
   gap: 4px;
 }
+@media (max-width: 899.98px) {
+  [data-act="dockbot"] { display: none; }
+}
 .bottools button {
   padding: 5px 9px;
   font-size: 0.83rem;

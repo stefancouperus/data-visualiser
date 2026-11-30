@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { unzipSync, strFromU8 } from "fflate";
 import { codedInterviewDownload } from "../src/coded-docx.js";
 import { projectReport } from "../src/project-report.js";
+import { projectWordReport } from "../src/project-word-report.js";
 import { transcriptFolder } from "../src/transcript-folder.js";
 import { fresh } from "../src/project.js";
 import { makeTable } from "../src/import.js";
@@ -126,6 +127,56 @@ test("readable report contains labelled variables, filtered record counts and se
   ])
     assert.ok(html.includes(text), text);
   assert.doesNotMatch(html, /We pay rent|Rente, rente/);
+  dataset.surveyWorkspace = {
+    stage: "questions",
+    fields: [],
+    draftFields: ["c1"],
+  };
+  const setup = projectReport(project, (_d, v) => "<svg>" + v.id + "</svg>");
+  assert.doesNotMatch(setup, /<svg>cur<\/svg>|Current view/);
+  assert.match(setup, /<svg>saved<\/svg>/);
+});
+test("reports retain saved interview views and notes while a renewed coding review is pending", () => {
+  const dataset = structuredClone(data);
+  dataset.interviews = { finished: true, done: [...dataset.sources] };
+  const project = {
+    ...fresh(),
+    active: dataset.id,
+    confirmed: [dataset.id],
+    datasets: [dataset],
+    views: [{ id: "working" }, { id: "right" }],
+    saved: [
+      {
+        dataset: dataset.id,
+        name: "Saved comparison",
+        note: "Earlier finding",
+        views: [{}, {}],
+      },
+    ],
+  };
+  const html = () => projectReport(project, () => "<svg>Reviewed result</svg>");
+  const word = () =>
+    strFromU8(
+      unzipSync(projectWordReport(project, () => ["Reviewed result"]))[
+        "word/document.xml"
+      ],
+    );
+  for (const produce of [html, word])
+    assert.match(produce(), /Reviewed result/);
+  dataset.interviews.done.pop();
+  for (const produce of [html, word]) {
+    const report = produce();
+    assert.match(report, /Saved comparison/);
+    assert.match(report, /Earlier finding/);
+    assert.match(report, /Coding is in progress/);
+    assert.doesNotMatch(report, /Reviewed result|Current view/);
+  }
+  dataset.interviews.done = [...dataset.sources];
+  dataset.interviews.draft = {};
+  assert.doesNotMatch(html(), /Reviewed result/);
+  delete dataset.interviews.draft;
+  for (const produce of [html, word])
+    assert.match(produce(), /Reviewed result/);
 });
 test("folder import preserves duplicate filenames across subfolders and skips unsupported/hidden files", async () => {
   function file(path) {

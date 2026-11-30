@@ -6,6 +6,8 @@ import {
   quantileSorted,
   scaleLinear,
 } from "d3";
+import { orderedGroups, surveyGroupReader } from "./survey-grouping.js";
+import { numericAnswer } from "./survey-answers.js";
 
 export function supportsBoxPlot(x, y, task) {
   return (
@@ -13,7 +15,8 @@ export function supportsBoxPlot(x, y, task) {
     !x.roles?.includes("open") &&
     (task === "one" ||
       (["two", "group"].includes(task) &&
-        ["category", "ordered"].includes(y?.type) &&
+        (["category", "ordered"].includes(y?.type) ||
+          (task === "group" && y?.type === "number")) &&
         !y.roles?.includes("open")))
   );
 }
@@ -21,26 +24,24 @@ export function supportsBoxPlot(x, y, task) {
 export function boxPlotSummary(base, rows, view, x, y) {
   if (!supportsBoxPlot(x, y, view.task))
     throw Error(
-      "Choose a numerical question. To compare groups, also choose a question with single-answer categories.",
+      "Choose a numerical question. To compare groups, choose a second question with categories or numeric values.",
     );
   const split = view.task !== "one";
+  const readGroup = split && surveyGroupReader(y);
   const grouped = new Map();
   let valid = 0;
   for (const row of rows) {
-    const group = split ? String(row[y.id] ?? "").trim() : "";
+    const group = split ? readGroup(row) : "";
     if (split && !group) continue;
     if (!grouped.has(group)) grouped.set(group, []);
-    const raw = String(row[x.id] ?? "").trim();
-    const number = Number(raw);
-    if (raw && Number.isFinite(number)) {
+    const number = numericAnswer(row[x.id]);
+    if (Number.isFinite(number)) {
       grouped.get(group).push(number);
       valid++;
     }
   }
   const order = split
-    ? [...new Set([...(y.levels || []), ...grouped.keys()])].filter((g) =>
-        grouped.has(g),
-      )
+    ? orderedGroups(y, new Set(grouped.keys()))
     : [...grouped.keys()];
   const records = order.map((group) => {
     const sorted = grouped.get(group).sort((a, b) => a - b);

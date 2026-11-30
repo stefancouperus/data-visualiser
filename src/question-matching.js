@@ -83,6 +83,12 @@ export function chartFields(fields, question) {
     });
 }
 
+export function surveyQuestionMetadata(fields) {
+  return fields
+    .filter((f) => f.type !== "metadata" && f.levels.length)
+    .map(({ id, label, type }) => ({ id, label, type }));
+}
+
 function candidates(fields, phrase) {
   const words = tokens(phrase);
   if (!words.length) return [];

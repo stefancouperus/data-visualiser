@@ -1,6 +1,7 @@
 import { includedInterview } from "./coding-passages.js";
 import { filteredRows } from "./import.js";
-import { passageUnits } from "./transcript-index.js";
+import { numericAnswer } from "./survey-answers.js";
+import { originalPassages } from "./transcript-index.js";
 
 function mentions(request, label) {
   if (!label) return false;
@@ -29,7 +30,7 @@ export function analyticalEvidence(d, v, question) {
     const counts = new Map();
     let passages = 0,
       reviewed = 0;
-    for (const p of passageUnits(
+    for (const p of originalPassages(
       d.passages.filter((p) => sources.has(p.source)),
     )) {
       passages++;
@@ -74,8 +75,8 @@ export function analyticalEvidence(d, v, question) {
   const rows = filteredRows(d, v);
   const numericSummaries = fields.map((f) => {
     const values = rows
-      .filter((row) => row[f.id] !== "" && Number.isFinite(Number(row[f.id])))
-      .map((row) => Number(row[f.id]))
+      .map((row) => numericAnswer(row[f.id]))
+      .filter(Number.isFinite)
       .sort((a, b) => a - b);
     const n = values.length,
       middle = Math.floor(n / 2);

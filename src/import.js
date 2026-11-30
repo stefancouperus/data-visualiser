@@ -180,7 +180,8 @@ export function wordDocument(bytes, name) {
     active = new Set(),
     paragraphs = [],
     paragraphStarts = [],
-    paragraphScope = [];
+    paragraphScope = [],
+    paragraphTurns = [];
   let position = 0;
   const add = (text, start, end, marker) => {
     if (!text.trim()) return;
@@ -198,7 +199,8 @@ export function wordDocument(bytes, name) {
   // Our Word export has a printed legend and label notes alongside the transcript.
   // Its paragraph styles keep those notes separate when the file is imported again.
   const transcript = new Map();
-  const evidenceNotes = new Map();
+  const evidenceNotes = new Map(),
+    turns = new Map();
   let precedingPassage;
   for (const p of paragraphsInFile) {
     const style = attr(els(p, "pStyle")[0], "val");
@@ -206,7 +208,8 @@ export function wordDocument(bytes, name) {
       precedingPassage = p;
       const bookmark = els(p, "bookmarkStart")
         .map((e) => attr(e, "name"))
-        .find((name) => /^DV(?:Included|Excluded)_\d+$/.test(name));
+        .find((name) => /^DV(?:Included|Excluded)_\d+(?:_T\d+)?$/.test(name));
+      if (bookmark?.includes("_T")) turns.set(p, bookmark.split("_T")[1]);
       transcript.set(
         p,
         bookmark ? bookmark.startsWith("DVIncluded_") : undefined,
@@ -283,7 +286,10 @@ export function wordDocument(bytes, name) {
     if (raw.trim()) {
       const text = transcript.size ? raw : raw.trim();
       paragraphs.push(text);
-      if (transcript.size) paragraphScope.push(transcript.get(p));
+      if (transcript.size) {
+        paragraphScope.push(transcript.get(p));
+        paragraphTurns.push(turns.get(p));
+      }
       const start =
         paragraphStart +
         (transcript.size ? 0 : raw.length - raw.trimStart().length);
@@ -306,9 +312,21 @@ export function wordDocument(bytes, name) {
     paragraphStarts,
     marked: all,
     paragraphScope,
+    paragraphTurns,
     codedWordExport: transcript.size > 0,
   };
 }
+export function restoreParagraphMetadata(doc, i, original, turns) {
+  const included = doc.paragraphScope?.[i];
+  if (included !== undefined) original.codingIncluded = included;
+  const group = doc.paragraphTurns?.[i];
+  if (group === undefined) return;
+  if (!turns.has(group)) turns.set(group, { id: original.id, next: 0 });
+  const turn = turns.get(group);
+  original.turnId = turn.id;
+  original.turnSection = turn.next++;
+}
+
 export function texts(name, paragraphs, preserveSpacing = false) {
   return paragraphs
     .filter((s) => s.trim())

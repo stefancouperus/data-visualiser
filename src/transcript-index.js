@@ -45,7 +45,7 @@ export function transcriptIndex(passages) {
   return { originals, positions, excerpts, numbers };
 }
 
-// Count one unit per original passage. A quotation can add a theme to it but
+// Fold quotations into their editable reader section. A quotation adds a theme but
 // does not certify that the whole passage has been reviewed. Retain the stored
 // records and their offsets for editing and for opening the exact quotation.
 export function passageUnits(passages) {
@@ -58,4 +58,42 @@ export function passageUnits(passages) {
     for (const { p } of quotations) for (const code of p.codes) codes.add(code);
     return { ...original, codes: [...codes] };
   });
+}
+
+// Long turns can have several addressable sections in the reader. A change in
+// the reader's pagination must not change theme counts or create extra answers.
+export function originalPassages(passages) {
+  const sections = passageUnits(passages);
+  if (!sections.some((p) => p.turnId)) return sections;
+  const groups = new Map();
+  for (const p of sections) {
+    const id = JSON.stringify([p.source, p.turnId || p.id]);
+    if (!groups.has(id)) groups.set(id, []);
+    groups.get(id).push(p);
+  }
+  return [...groups.values()].map((parts) => {
+    if (parts.length === 1) return parts[0];
+    return {
+      ...parts[0],
+      text: parts
+        .map((p, i) => {
+          const consecutive =
+            !i ||
+            (Number.isInteger(p.turnSection) &&
+              p.turnSection === parts[i - 1].turnSection + 1);
+          return (consecutive ? "" : " … ") + p.text;
+        })
+        .join(""),
+      codes: [...new Set(parts.flatMap((p) => p.codes))],
+      reviewed: parts.every((p) => p.reviewed),
+      sectionIds: parts.map((p) => p.id),
+    };
+  });
+}
+
+export function matchesExcerpt(p, view) {
+  return (
+    (!view.x || p.codes.includes(view.x)) &&
+    (!view.query || p.text.toLowerCase().includes(view.query.toLowerCase()))
+  );
 }

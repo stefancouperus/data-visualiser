@@ -125,6 +125,23 @@ test("portable downloads, settings + raw reimport and older grouped projects ret
     reattach(settingsProject(p), [raw]).datasets[0].rows,
     table.rows,
   );
+  // A locally rebuilt question with the same name may use the opposite tick.
+  const rebuilt = structuredClone(raw);
+  combineCheckboxes(
+    rebuilt,
+    "other_id",
+    field.label,
+    new Map([
+      ["c1", new Set(["0"])],
+      ["c2", new Set(["0"])],
+      ["c3", new Set()],
+    ]),
+  );
+  assert.notEqual(rebuilt.rows[0].other_id, table.rows[0][field.id]);
+  assert.deepEqual(
+    reattach(settingsProject(p), [rebuilt]).datasets[0].rows,
+    table.rows,
+  );
   const old = structuredClone(table);
   delete old.fields.at(-1).checkboxIndicators;
   for (const row of old.rows) row[field.id] ||= "";

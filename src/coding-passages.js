@@ -5,6 +5,11 @@ export const standardInterviewer = (speaker) =>
     speaker,
   );
 const secondTurn = /(?:^|\s)[\p{L}][\p{L}\p{N} .'’-]{0,32}:\s*\S/u;
+// Transcripts can put a time or a numbered question marker on its own line.
+// A spoken reference to a time still belongs to the speaker's answer.
+const timeMarker =
+  /^(?:(?:\d+\.)+\s*[\p{L}\d]+[.)]?\s+)?\[?\d{1,2}:\d{2}(?::\d{2})?(?:[.,]\d{1,3})?\]?$/u;
+const sectionHeading = /^(?:part|section|deel|onderdeel)\s+\d+\s*[:.]?$/iu;
 const heading =
   /^(?:(?:interview\s+)?transcript(?:ion)?|transcriptie|transcription|interview)\s*[:#–—-]?\s*\d*$/iu;
 const administration =
@@ -61,8 +66,14 @@ export function interviewPassageScope(originals) {
       consent ||
       explicitAnswer.test(content) ||
       (prior?.consent && shortReply.test(content));
+    const timing = timeMarker.test(text);
     const excluded =
-      !text || heading.test(text) || (prompt && !mixed) || administrative;
+      !text ||
+      timing ||
+      heading.test(text) ||
+      sectionHeading.test(text) ||
+      (prompt && !mixed) ||
+      administrative;
     for (const p of parts) {
       if (p.codingIncluded ?? (p.codes?.length || !excluded))
         included.add(p.id);
@@ -80,7 +91,7 @@ export function interviewPassageScope(originals) {
       !proceduralQuestion.test(content)
         ? text
         : "";
-    previous.set(source, { consent, question });
+    if (!timing) previous.set(source, { consent, question });
   }
   return { included, questions };
 }

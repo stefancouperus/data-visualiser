@@ -5,12 +5,42 @@ export function tutorRecord(project) {
   return (project.tutorHistory[key] ??= { activity: [], messages: [] });
 }
 
+// Keep all messages on the device. A new shortlist starts a fresh context for
+// automatic requests, even if older messages contained a formerly selected answer.
+export function markSurveyHistory(record, fields) {
+  if (!record) return;
+  const key = JSON.stringify([...fields].sort());
+  if (record.surveySelection?.key !== key)
+    record.surveySelection = {
+      key,
+      messages: record.messages.length,
+      activity: record.activity.length,
+    };
+}
+
+export function tutorHistoryForRequest(dataset, record, question) {
+  const fields = dataset?.surveyWorkspace?.fields;
+  if (!fields?.length) return record;
+  markSurveyHistory(record, fields);
+  if (
+    /\b(?:earlier|previous|past) (?:project work|selections?|charts?|conversations?|discussions?)\b|\bwhat (?:did|have) we (?:do|discuss|find) (?:earlier|before|last time)\b/i.test(
+      question,
+    )
+  )
+    return record;
+  const offsets = record.surveySelection;
+  return {
+    messages: record.messages.slice(offsets.messages),
+    activity: record.activity.slice(offsets.activity),
+  };
+}
+
 export function readTutorHistory(input, datasetIds) {
   const result = Object.create(null);
   for (const key of new Set(["upload", ...datasetIds])) {
     const entry = input?.[key];
     if (!entry) continue;
-    result[key] = {
+    const record = {
       activity: Array.isArray(entry.activity)
         ? entry.activity.filter((s) => typeof s === "string")
         : [],
@@ -25,6 +55,20 @@ export function readTutorHistory(input, datasetIds) {
             .map(({ role, content }) => ({ role, content }))
         : [],
     };
+    if (typeof entry.surveySelection?.key === "string") {
+      const marker = entry.surveySelection;
+      if (
+        [marker.activity, marker.messages].every(
+          (n) => Number.isSafeInteger(n) && n >= 0,
+        )
+      )
+        record.surveySelection = {
+          key: marker.key,
+          activity: Math.min(marker.activity, record.activity.length),
+          messages: Math.min(marker.messages, record.messages.length),
+        };
+    }
+    result[key] = record;
   }
   return result;
 }
@@ -35,6 +79,9 @@ export function projectPackage(project) {
       key,
       {
         activity: entry.activity,
+        ...(entry.surveySelection && {
+          surveySelection: entry.surveySelection,
+        }),
         ...(project.includeBotChat ? { messages: entry.messages } : {}),
       },
     ]),

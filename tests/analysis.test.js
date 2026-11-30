@@ -8,6 +8,7 @@ import {
   filteredRows,
 } from "../src/import.js";
 import { analyse, newView } from "../src/analysis.js";
+import { analyticalEvidence } from "../src/tutor-evidence.js";
 import { fitModel } from "../src/model.js";
 import { fresh, settingsProject, reattach, linkage } from "../src/project.js";
 test("Qualtrics headers do not become responses and filters preserve raw records", () => {
@@ -33,6 +34,83 @@ test("Qualtrics headers do not become responses and filters preserve raw records
   );
   assert.match(a.note, /3 valid of 4/);
 });
+test("numeric figures exclude blank or absent answers while keeping an actual zero", () => {
+  const d = makeTable(
+    [
+      ["x", "y"],
+      ["0", "4"],
+      ["2", "1"],
+    ],
+    "Record",
+  );
+  d.rows.push(
+    { c0: null, c1: "1" },
+    { c0: " ", c1: "0" },
+    { c0: "6", c1: null },
+  );
+  const base = { x: "c0", y: "c1" };
+  const histogram = analyse(d, { ...base, task: "one", chart: "hist" });
+  assert.equal(
+    histogram.records.reduce((n, r) => n + r.n, 0),
+    3,
+  );
+  const evidence = analyticalEvidence(d, base, "Read this");
+  assert.deepEqual(
+    evidence.numericSummaries.map((s) => [
+      s.valid,
+      s.missingOrInvalid,
+      s.median,
+    ]),
+    [
+      [3, 2, 2],
+      [4, 1, 1],
+    ],
+  );
+  assert.equal(histogram.records[0].n, 1);
+  const scatter = analyse(d, { ...base, task: "two", chart: "scatter" });
+  assert.deepEqual(
+    scatter.points.map((p) => [p.a, p.b]),
+    [
+      [0, 4],
+      [2, 1],
+    ],
+  );
+  d.rows.push({ c0: "3", c1: "4" }, { c0: "4", c1: "6" });
+  const model = fitModel(d, d.rows, { outcome: "c1", predictors: ["c0"] });
+  assert.equal(model.n, 4);
+  assert.equal(model.excluded, 3);
+});
+
+test("a questionnaire option with zero responses stays visible in single and grouped figures", () => {
+  const d = makeTable(
+    [
+      ["Route", "Region"],
+      ["Bus", "North"],
+      ["Bike", "South"],
+    ],
+    "Travel",
+  );
+  d.fields[0].answerLabels = [
+    ["1", "Bus"],
+    ["2", "Bike"],
+    ["3", "Walk"],
+  ];
+  for (const v of [
+    { x: "c0", task: "one", chart: "bars", measure: "percent" },
+    {
+      items: ["c0"],
+      groupBy: "c1",
+      task: "patterns",
+      patternMode: "separate",
+      chart: "grid",
+    },
+  ]) {
+    const zero = analyse(d, v).records.filter((r) => r.label === "Walk");
+    assert.ok(zero.length > 0);
+    assert.ok(zero.every((r) => r.n === 0 && r.den > 0));
+  }
+});
+
 test("repeated passage rows preserve multiple labels and distinct sources", () => {
   const t = makeTable(
     [
@@ -146,6 +224,34 @@ test("QSF recodes use the instrument and settings-only projects restore the same
     original,
   ]);
   assert.deepEqual(restored.datasets[0].rows, copy.rows);
+  assert.throws(
+    () =>
+      reattach(settingsProject({ ...fresh(), datasets: [original] }), [copy]),
+    /original survey export/,
+  );
+  const changedRole = structuredClone(copy);
+  changedRole.fields[0].roles = ["open"];
+  const restoredRole = reattach(
+    settingsProject({ ...fresh(), datasets: [changedRole] }),
+    [original],
+  ).datasets[0];
+  assert.deepEqual(restoredRole.rows, copy.rows);
+  assert.deepEqual(restoredRole.fields[0].roles, ["open"]);
+  const wrongLabels = structuredClone(copy);
+  wrongLabels.fields[0].answerLabels.reverse();
+  assert.deepEqual(
+    reattach(settingsProject({ ...fresh(), datasets: [copy] }), [wrongLabels])
+      .datasets[0].rows,
+    copy.rows,
+  );
+  wrongLabels.fields[0].answerLabels[0][1] = "Conflicting option";
+  assert.throws(
+    () =>
+      reattach(settingsProject({ ...fresh(), datasets: [copy] }), [
+        wrongLabels,
+      ]),
+    /saved response labels/,
+  );
   const unfamiliar = makeTable(
     [["Q1"], ["10"], ["99"]],
     "Other response codes",

@@ -141,6 +141,59 @@ test("one interview shows recurring themes and opens a jointly coded original pa
   );
 });
 
+test("split turns stay one chart cell contribution and link directly to the supporting sections", async ({
+  page,
+}) => {
+  const p = project(),
+    d = p.datasets[0];
+  const first = d.passages.find((r) => r.id === "a1"),
+    second = d.passages.find((r) => r.id === "a2");
+  Object.assign(first, { turnId: first.id, turnSection: 0 });
+  Object.assign(second, { turnId: first.id, turnSection: 1 });
+  p.views[0] = {
+    ...p.views[0],
+    task: "patterns",
+    patternMode: "sources",
+    items: ["Kosten", "Wachttijd"],
+    filter: "source",
+    value: "Klei",
+    chart: "grid",
+  };
+  await open(page, p);
+  const figure = page.locator("#graphic0");
+  await expect(cell(figure, "Wachttijd", "Klei")).toHaveAttribute(
+    "aria-description",
+    "1 of 2 passages",
+  );
+  await cell(figure, "Wachttijd", "Klei").click();
+  const dialog = page.getByRole("dialog");
+  await expect(dialog.locator("tbody tr")).toHaveCount(1);
+  await expect(dialog).toContainText(first.text);
+  await expect(dialog).toContainText(second.text);
+  await button(dialog, "Open passage 3 in Klei").click();
+  await expect(page.locator(".iv-passage.iv-selected")).toContainText(
+    second.text,
+  );
+});
+
+test("opening evidence on a filtered excerpt table only offers the matching theme and text", async ({
+  page,
+}) => {
+  const p = project();
+  p.views[0] = {
+    ...p.views[0],
+    task: "one",
+    chart: "excerpts",
+    x: "Kosten",
+    query: "rit",
+  };
+  await open(page, p);
+  await page.locator('[data-act="passages"]').first().click();
+  const list = page.locator("#passlist");
+  await expect(list.locator(".excerpt")).toHaveCount(1);
+  await expect(list).toContainText("De tweede rit was ook duur.");
+});
+
 test("theme figures follow covered interviews and original passages through to the exact transcript and export", async ({
   page,
 }) => {

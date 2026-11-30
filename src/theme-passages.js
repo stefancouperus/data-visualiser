@@ -1,7 +1,7 @@
 import { esc } from "./chart.js";
 import { quotationRanges } from "./interview-manual.js";
 import { groupValue } from "./patterns.js";
-import { passageUnits, transcriptIndex } from "./transcript-index.js";
+import { originalPassages, transcriptIndex } from "./transcript-index.js";
 import { formselect, get, modal } from "./ui.js";
 
 // Highlight only located assignments for the clicked theme. A whole-passage
@@ -45,7 +45,7 @@ export function showThemePassages(
       (view.groupBy ? groupValue(included, view.groupBy, s) : s) === comparison,
   );
   const allowed = new Set(sources);
-  const matches = passageUnits(
+  const matches = originalPassages(
     included.passages.filter((p) => allowed.has(p.source)),
   ).filter((p) => p.codes.includes(theme));
   const unit = analysis.themeComparison.unit;
@@ -73,7 +73,7 @@ export function showSharedPassages(dataset, included, summary, openTranscript) {
   const within = summary.withinInterview;
   const pairs = within?.pairs.filter((p) => p.n);
   if (!pairs?.length) return;
-  const originals = passageUnits(
+  const originals = originalPassages(
     included.passages.filter((p) => p.source === within.source),
   );
   const index = transcriptIndex(dataset.passages);
@@ -129,9 +129,15 @@ function renderMatches(index, matches, themes, denominator, openTranscript) {
     list.innerHTML =
       `<p>${caption}</p><div class="scroll"><table><thead><tr><th>Interview</th><th>Original passage</th><th>Transcript</th></tr></thead><tbody>${visible
         .map((p, i) => {
-          const original = index.positions.get(p.id).original;
-          const number = index.numbers.get(p.id);
-          return `<tr><td>${esc(p.source)}</td><td>${evidenceText(original, index, themes)}</td><td><button type="button" data-open-original="${start + i}" aria-label="Open passage ${number} in ${esc(p.source)}">Passage ${number}</button></td></tr>`;
+          const sectionIds = p.sectionIds || [p.id];
+          const texts = sectionIds.map((id) =>
+            evidenceText(index.positions.get(id).original, index, themes),
+          );
+          const links = sectionIds.map((id, j) => {
+            const number = index.numbers.get(id);
+            return `<button type="button" data-open-original="${start + i}" data-section="${j}" aria-label="Open passage ${number} in ${esc(p.source)}">Passage ${number}</button>`;
+          });
+          return `<tr><td>${esc(p.source)}</td><td>${texts.join(" … ")}</td><td>${links.join(" ")}</td></tr>`;
         })
         .join("")}</tbody></table></div>` +
       (total > pageSize
@@ -142,7 +148,10 @@ function renderMatches(index, matches, themes, denominator, openTranscript) {
     const button = e.target.closest("button");
     if (!button) return;
     if (button.hasAttribute("data-open-original")) {
-      openTranscript(matches[Number(button.dataset.openOriginal)]);
+      const passage = matches[Number(button.dataset.openOriginal)];
+      const id =
+        passage.sectionIds?.[Number(button.dataset.section)] || passage.id;
+      openTranscript(index.positions.get(id).original);
     } else if (button.hasAttribute("data-evidence-page")) {
       start += Number(button.dataset.evidencePage) * pageSize;
       render();

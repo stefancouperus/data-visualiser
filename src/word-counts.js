@@ -1,5 +1,5 @@
 import { includedInterview } from "./coding-passages.js";
-import { transcriptIndex } from "./transcript-index.js";
+import { originalPassages, transcriptIndex } from "./transcript-index.js";
 import { allCodes } from "./coding.js";
 
 // Keep words in their original language, including accents. Only the explicitly
@@ -105,16 +105,18 @@ function scan(d, v, findWord) {
     evidence = [];
   const documentPositions = new Map();
   let wordCount = 0,
-    passageCount = 0,
     unresolved = 0;
-  const sourceCount = new Set();
+  const sourceCount = new Set(),
+    passages = new Set(),
+    turnWords = new Map();
   for (const p of index.originals) {
     const located = selectedRanges(index, p, v.x);
     const ranges = located.ranges;
     unresolved += located.unresolved;
     if (!ranges.length) continue;
     sourceCount.add(p.source);
-    passageCount++;
+    const passageKey = p.turnId ? JSON.stringify([p.source, p.turnId]) : p.id;
+    passages.add(passageKey);
     // Preserve offsets when ignoring role labels in dialogue. A question and an
     // answer both remain part of the selected text.
     const text =
@@ -156,11 +158,16 @@ function scan(d, v, findWord) {
         evidence.push({
           id: p.id,
           source: p.source,
+          turnId: p.turnId,
           codes: v.x ? [v.x] : p.codes,
           text: ranges.map(([a, b]) => p.text.slice(a, b)).join(" … "),
         });
       continue;
     }
+    // Only split turns need a distinct-word set across reader sections.
+    if (p.turnId && !turnWords.has(passageKey))
+      turnWords.set(passageKey, new Set());
+    const seen = turnWords.get(passageKey);
     for (const [label, n] of counts) {
       const entry = totals.get(label) || {
         label,
@@ -169,16 +176,17 @@ function scan(d, v, findWord) {
         sources: new Set(),
       };
       entry.n += n;
-      entry.passageCount++;
+      if (!seen?.has(label)) entry.passageCount++;
+      seen?.add(label);
       entry.sources.add(p.source);
       totals.set(label, entry);
     }
   }
   return {
     totals,
-    evidence,
+    evidence: originalPassages(evidence),
     wordCount,
-    passageCount,
+    passageCount: passages.size,
     sourceCount: sourceCount.size,
     language,
     unresolved,

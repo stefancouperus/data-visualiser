@@ -7,6 +7,7 @@ import {
   reattach,
 } from "../src/project.js";
 import { filteredRows } from "../src/import.js";
+import { analyse } from "../src/analysis.js";
 import {
   confirmSurveyFields,
   confirmSurveyGoal,
@@ -97,6 +98,61 @@ test("old survey projects migrate their two current views, including group, filt
   ]);
   assert.equal(restored.datasets[0].surveyWorkspace.stage, "visual");
   assert.deepEqual(restored.views, p.views);
+});
+
+test("reconfirming edited roles on the same questions updates both figures and preserves saved work", () => {
+  const p = survey(),
+    d = p.datasets[0];
+  confirmSurveyFields(p, d, ["a", "b"]);
+  p.views[0].title = "My original figure";
+  p.savedVisuals = [{ view: structuredClone(p.views[0]) }];
+  confirmSurveyFields(p, d, ["b", "a"]);
+  assert.equal(p.views[0].title, "My original figure");
+  d.fields[1].roles = ["explanatory"];
+  d.surveyWorkspace.stage = "questions";
+  const restored = verifyProject(structuredClone({ ...p, savedVisuals: [] }));
+  for (const owner of [p, restored]) {
+    const source = owner.datasets[0];
+    confirmSurveyFields(owner, source, ["a", "b"]);
+    for (const view of owner.views) {
+      assert.deepEqual(view.items, ["a"]);
+      assert.equal(view.groupBy, "b");
+    }
+  }
+  assert.equal(p.savedVisuals[0].view.title, "My original figure");
+  d.unit = "district";
+  assert.equal(scopedSurvey(d).unit, "district");
+  d.fields[1].roles = ["open"];
+  d.fields[1].type = "text";
+  confirmSurveyFields(p, d, ["a", "b"]);
+  assert.deepEqual(viewQuestions(p.views[0]), ["a"]);
+});
+
+test("the first figure uses a numerical grouping variable or numerical explanation with its chosen outcome", () => {
+  const p = survey(),
+    d = p.datasets[0];
+  for (const f of d.fields.slice(0, 2)) {
+    f.type = "number";
+    f.levels = Array.from({ length: 42 }, (_, i) => String(i + 1));
+  }
+  d.rows = d.fields[0].levels.map((b, i) => ({ a: String(i + 4), b }));
+  d.fields[1].roles = ["grouping"];
+  let scoped = confirmSurveyFields(p, d, ["a", "b"]);
+  assert.equal(p.views[0].chart, "box");
+  let result = analyse(scoped, p.views[0]);
+  assert.ok(result.records.length > 1 && result.records.length < 10);
+  assert.equal(
+    result.records.reduce((sum, row) => sum + row.n, 0),
+    42,
+  );
+  assert.equal(result.records[0].minimum, 4);
+  d.fields[1].roles = ["explanatory"];
+  scoped = confirmSurveyFields(p, d, ["a", "b"]);
+  assert.equal(p.views[0].chart, "scatter");
+  assert.equal(p.views[0].x, "b");
+  assert.equal(p.views[0].y, "a");
+  result = analyse(scoped, p.views[0]);
+  assert.equal(result.points.length, 42);
 });
 test("written answer groups follow the shortlist and coding persists when its question is deselected", () => {
   const p = survey(),

@@ -143,12 +143,29 @@ test("reimporting a coded Word passage keeps original spacing and quotation offs
   const paragraph = {
     id: "p",
     source: "A",
+    turnId: "p",
+    turnSection: 0,
     text: "  We need a timetable. ",
     codes: ["Planning"],
     codingEvidence: [{ code: "Planning", quote: "a timetable" }],
   };
   const { name, blob } = codedInterviewDownload(
-    { kind: "text", name: "Trip", sources: ["A"], passages: [paragraph] },
+    {
+      kind: "text",
+      name: "Trip",
+      sources: ["A"],
+      passages: [
+        paragraph,
+        {
+          id: "continued",
+          turnId: "p",
+          turnSection: 1,
+          source: "A",
+          text: "We need a bus.",
+          codes: [],
+        },
+      ],
+    },
     ["A"],
   );
   await page.goto("/");
@@ -164,6 +181,9 @@ test("reimporting a coded Word passage keeps original spacing and quotation offs
   const saved = await savedDataset(page);
   const original = saved.passages.find((p) => !p.parent);
   expect(original.text).toEqual(paragraph.text);
+  const continuation = saved.passages.find((p) => p.text === "We need a bus.");
+  expect(original.turnId).toBe(original.id);
+  expect(continuation).toMatchObject({ turnId: original.id, turnSection: 1 });
   expect(saved.passages.find((p) => p.parent === original.id)).toMatchObject({
     codes: ["Planning"],
     text: "a timetable",

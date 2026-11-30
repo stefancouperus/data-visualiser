@@ -3,9 +3,54 @@ import assert from "node:assert/strict";
 import { fresh, verifyProject, settingsProject } from "../src/project.js";
 import {
   tutorRecord,
+  tutorHistoryForRequest,
+  readTutorHistory,
   projectPackage,
   previousWork,
 } from "../src/tutor-history.js";
+import { confirmSurveyFields } from "../src/survey-workspace.js";
+import { makeTable } from "../src/import.js";
+
+test("changing the survey shortlist keeps previous answers out of automatic chat history and recall", () => {
+  const p = fresh();
+  const d = makeTable(
+    [
+      ["Route", "Written response"],
+      ["Bus", "private older answer"],
+      ["Bike", "second answer"],
+    ],
+    "Survey",
+  );
+  p.active = d.id;
+  confirmSurveyFields(p, d, ["c1"]);
+  const record = tutorRecord(p);
+  record.activity.push("Previous figure included private older answer");
+  record.messages.push({ role: "assistant", content: "private older answer" });
+  confirmSurveyFields(p, d, ["c0"]);
+  record.messages.push({
+    role: "user",
+    content: "Current question about transport",
+  });
+  const context = (r, q = "Explain the current figure") =>
+    tutorHistoryForRequest(d, r, q);
+  assert.doesNotMatch(JSON.stringify(context(record)), /private older answer/);
+  assert.match(JSON.stringify(context(record)), /Current question/);
+  assert.match(
+    JSON.stringify(context(record, "Revisit our earlier project work")),
+    /private older answer/,
+  );
+  p.includeBotChat = true;
+  let loaded = readTutorHistory(projectPackage(p).tutorHistory, [d.id])[d.id];
+  assert.deepEqual(context(loaded), context(record));
+  p.includeBotChat = false;
+  loaded = readTutorHistory(projectPackage(p).tutorHistory, [d.id])[d.id];
+  loaded.messages.push({
+    role: "user",
+    content: "New conversation after reopening",
+  });
+  assert.match(JSON.stringify(context(loaded)), /New conversation/);
+  assert.doesNotMatch(JSON.stringify(context(loaded)), /private older answer/);
+});
 test("per-dataset history can be revisited without leaking other datasets or exporting chat by default", () => {
   const p = fresh();
   p.datasets = ["a", "b"].map((id) => ({
@@ -61,4 +106,17 @@ test("incomplete views and duplicate datasets are rejected before switching proj
   const d = { id: "aa", kind: "text", sources: [], passages: [] };
   p.datasets = [d, d];
   assert.throws(() => verifyProject(p), /duplicate datasets/);
+  const passage = {
+    id: "answer",
+    source: "Interview",
+    text: "A response",
+    codes: [],
+  };
+  p.datasets = [{ ...d, passages: [passage, { ...passage }] }];
+  assert.throws(() => verifyProject(p), /same identifier/);
+  const field = { id: "question", label: "Opinion", levels: [] };
+  p.datasets = [
+    { id: "survey", kind: "table", fields: [field, { ...field }], rows: [] },
+  ];
+  assert.throws(() => verifyProject(p), /same identifier/);
 });

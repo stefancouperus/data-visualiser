@@ -1,11 +1,32 @@
 import { esc } from "./chart.js";
 import { busyIndicator } from "./ui.js";
 
+// Browsers can block tab storage while allowing the rest of the app to run.
+let tabToken = null;
+let memoryOnly = false;
+export function saveBotSession(token) {
+  tabToken = token;
+  try {
+    if (token) sessionStorage.setItem("dv-session", token);
+    else sessionStorage.removeItem("dv-session");
+    memoryOnly = false;
+  } catch {
+    memoryOnly = true;
+  }
+}
+
 export function botSession() {
-  const token = sessionStorage.getItem("dv-session");
+  if (!memoryOnly) {
+    try {
+      tabToken = sessionStorage.getItem("dv-session");
+    } catch {
+      memoryOnly = true;
+    }
+  }
+  const token = tabToken;
   const expiry = token?.split(".")[1];
   if (expiry && /^\d+$/.test(expiry) && Number(expiry) <= Date.now()) {
-    sessionStorage.removeItem("dv-session");
+    saveBotSession(null);
     return null;
   }
   return token;

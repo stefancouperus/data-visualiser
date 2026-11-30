@@ -1,7 +1,10 @@
 import { filteredRows } from "./import.js";
+import { isInterview, interviewReviewComplete } from "./interviews.js";
 import { paragraph, run, wordDocumentBytes } from "./word-package.js";
 
 const prepared = new WeakMap();
+export const interviewReviewNote =
+  "Coding is in progress. Check the interviews and choose “Coding complete · explore themes” to update this figure.";
 const line = (text, style) => paragraph(run(text), style);
 const utc = new Intl.DateTimeFormat("en-GB", {
   year: "numeric",
@@ -68,13 +71,16 @@ function reportContent(p, describe) {
     if (!dataset) continue;
     add("Heading2", item.name);
     if (item.note) add("Normal", item.note);
+    const pendingReview =
+      isInterview(dataset) && !interviewReviewComplete(dataset);
+    if (pendingReview) add("Normal", interviewReviewNote);
     const views = item.views || [item.view];
     for (const [index, view] of views.entries()) {
       if (!view) continue;
       if (views.length > 1)
         add("LogMeta", index === 0 ? "Left view" : "Right view");
       if (view.annotation) add("Normal", view.annotation);
-      if (describe) {
+      if (describe && !pendingReview) {
         try {
           for (const text of describe(dataset, view, index, views))
             add("Normal", text);
@@ -137,6 +143,8 @@ export function scheduleWordReport(project, describe) {
       d.rows?.length,
       d.sources?.length,
       d.interviews?.done.length,
+      d.interviews?.finished,
+      Boolean(d.interviews?.draft),
     ]),
     project.savedVisuals,
     project.saved,

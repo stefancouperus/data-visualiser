@@ -1,3 +1,8 @@
+export function numericAnswer(value) {
+  if (typeof value === "number") return value;
+  return typeof value === "string" && value.trim() ? Number(value) : NaN;
+}
+
 // A combined checkbox has null for a skipped question and "" for an answered
 // question with no selected options. Other survey fields use "" for missing.
 export function hasAnswer(row, field) {

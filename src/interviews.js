@@ -13,6 +13,14 @@ import {
 
 export const isInterview = (d) =>
   d?.kind === "text" && !d.openAnswers && d.textPurpose !== "documents";
+export function interviewReviewComplete(d) {
+  const state = d.interviews;
+  return Boolean(
+    state?.finished &&
+    !state.draft &&
+    d.sources.every((source) => state.done.includes(source)),
+  );
+}
 export function sharedBook(d) {
   return labelVocabulary([
     ...(d.coding?.book || []),
@@ -95,6 +103,7 @@ function prepareReadingPassages(d) {
         ...p,
         id: at ? uid() : p.id,
         turnId: p.id,
+        turnSection: parts.length,
         codes: [],
         markers: [...(p.markers || [])],
         text: p.text.slice(at, end),

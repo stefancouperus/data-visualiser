@@ -1,6 +1,7 @@
 import { includedInterview } from "./coding-passages.js";
 import {
   hasAnswer,
+  numericAnswer,
   choicesIn,
   optionLevels,
   isSingleAnswerField,
@@ -8,7 +9,7 @@ import {
 } from "./survey-answers.js";
 import { patternSummary } from "./patterns.js";
 import { allCodes } from "./coding.js";
-import { passageUnits } from "./transcript-index.js";
+import { matchesExcerpt, originalPassages } from "./transcript-index.js";
 import { wordCounts } from "./word-counts.js";
 import { bin } from "d3";
 import { gapGroups } from "./survey-gap.js";
@@ -122,18 +123,13 @@ export function analyse(d, v) {
     return base;
   }
   if (v.chart === "scatter" || v.chart === "line") {
-    const asX = (r) =>
-      x.type === "date" ? Date.parse(r[x.id]) : Number(r[x.id]);
-    base.points = rows
-      .filter(
-        (r) =>
-          r[x.id] !== "" &&
-          y &&
-          r[y.id] !== "" &&
-          Number.isFinite(asX(r)) &&
-          Number.isFinite(Number(r[y.id])),
-      )
-      .map((r) => ({ a: asX(r), b: Number(r[y.id]), g: z ? r[z.id] : "" }));
+    for (const row of rows) {
+      const a =
+        x.type === "date" ? Date.parse(row[x.id]) : numericAnswer(row[x.id]);
+      const b = y ? numericAnswer(row[y.id]) : NaN;
+      if (Number.isFinite(a) && Number.isFinite(b))
+        base.points.push({ a, b, g: z ? row[z.id] : "" });
+    }
     base.y = y?.label || "";
     base.date = x.type === "date";
     base.note = base.points.length + " paired observations.";
@@ -141,9 +137,7 @@ export function analyse(d, v) {
   }
   if (v.chart === "box") return boxPlotSummary(base, rows, v, x, y);
   if (v.chart === "hist") {
-    const ns = rows
-      .filter((r) => r[x.id] !== "" && Number.isFinite(+r[x.id]))
-      .map((r) => +r[x.id]);
+    const ns = rows.map((r) => numericAnswer(r[x.id])).filter(Number.isFinite);
     if (ns.length)
       base.records = bin()
         .thresholds(Math.min(12, Math.ceil(Math.sqrt(ns.length))))(ns)
@@ -191,6 +185,7 @@ export function analyse(d, v) {
   }
   const labels = [
     ...new Set([
+      ...(x.answerLabels || []).map(([, label]) => label),
       ...optionLevels(x).filter(
         (s) => multi || x.type === "ordered" || observed.has(s),
       ),
@@ -247,7 +242,7 @@ function qualitative(d, v) {
   const bySource = new Map(
     sources.map((source) => [source, { total: 0, codes: new Map() }]),
   );
-  const selected = passageUnits(
+  const selected = originalPassages(
     d.passages.filter((p) => bySource.has(p.source)),
   );
   for (const p of selected) {
@@ -306,11 +301,7 @@ function qualitative(d, v) {
     return base;
   }
   if (v.chart === "excerpts") {
-    base.excerpt = selected.filter(
-      (p) =>
-        (!v.x || p.codes.includes(v.x)) &&
-        (!v.query || p.text.toLowerCase().includes(v.query.toLowerCase())),
-    );
+    base.excerpt = selected.filter((p) => matchesExcerpt(p, v));
     base.note = base.excerpt.length + " passages shown.";
     return base;
   }

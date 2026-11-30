@@ -91,4 +91,16 @@ document.addEventListener("pointerdown", (event) => {
   handle.addEventListener("pointermove", move);
   handle.addEventListener("lostpointercapture", end);
 });
+window.matchMedia("(min-width: 900px)").addEventListener("change", () => {
+  const panel = document.getElementById("data-bot");
+  if (!panel) return;
+  const docked = isDocked();
+  panel.parentElement.classList.toggle("withbot", docked);
+  panel.classList.toggle("docked", docked);
+  panel.classList.toggle("floating", !docked);
+  const toggle = panel.querySelector('[data-act="dockbot"]');
+  if (toggle) toggle.textContent = docked ? "Float window" : "Dock right";
+  if (docked) panel.removeAttribute("style");
+  else layoutBot();
+});
 window.addEventListener("resize", layoutBot);

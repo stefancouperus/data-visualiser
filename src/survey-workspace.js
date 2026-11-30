@@ -2,6 +2,7 @@
 // Keep the original table intact for Check, project exports and historical figures.
 import { supportsBoxPlot } from "./box-plot.js";
 import { newView } from "./analysis.js";
+import { markSurveyHistory } from "./tutor-history.js";
 import { groupChoices, patternChoices, selectionLimit } from "./patterns.js";
 
 export const surveyFields = (d) =>
@@ -11,6 +12,16 @@ function validIds(d, ids) {
   return [
     ...new Set(Array.isArray(ids) ? ids.filter((id) => valid.has(id)) : []),
   ];
+}
+// A role or data-type change can alter the first figure even with the same
+// question IDs, for example when an outcome becomes the grouping question.
+function questionSettings(d, fields) {
+  const selected = new Set(fields);
+  return JSON.stringify(
+    d.fields
+      .filter((f) => selected.has(f.id))
+      .map((f) => [f.id, f.type, [...(f.roles || [])].sort()]),
+  );
 }
 export const viewQuestions = (v) =>
   [
@@ -44,6 +55,7 @@ export function restoreSurveyWorkspace(p, d) {
       stage: fields.length ? "visual" : "goal",
       fields,
       draftFields: [...fields],
+      questionSettings: questionSettings(d, fields),
     };
     return;
   }
@@ -58,6 +70,7 @@ export function restoreSurveyWorkspace(p, d) {
     );
   state.fields = validIds(d, state.fields);
   state.draftFields = validIds(d, state.draftFields ?? state.fields);
+  state.questionSettings ??= questionSettings(d, state.fields);
   if (!state.fields.length && state.stage === "visual")
     state.stage = "questions";
   if (state.fields.length && state.stage === "visual") {
@@ -81,11 +94,9 @@ export function scopedSurvey(d) {
     scopedTables.set(d, scoped);
   }
   // Exclusions agreed in Check continue to apply even when that field is hidden.
-  Object.assign(scoped.table, {
-    rules: d.rules,
+  Object.assign(scoped.table, d, {
+    fields: scoped.table.fields,
     eligibilityFields: d.fields,
-    rows: d.rows,
-    explanation: d.explanation,
   });
   return scoped.table;
 }
@@ -95,14 +106,29 @@ function initialView(d) {
   const patterns = new Set(patternChoices(d).map(([id]) => id));
   const outcomes = d.fields.filter((f) => f.roles?.includes("outcome"));
   const groups = new Set(groupChoices(d).map(([id]) => id));
-  const group = d.fields.find(
-    (f) =>
-      groups.has(f.id) &&
-      f.roles?.includes("grouping") &&
-      !f.roles?.includes("outcome"),
-  )?.id;
+  const grouping =
+    d.fields.find(
+      (f) =>
+        groups.has(f.id) &&
+        f.roles?.includes("grouping") &&
+        !f.roles?.includes("outcome"),
+    ) ||
+    (outcomes.length &&
+      d.fields.find(
+        (f) =>
+          groups.has(f.id) &&
+          f.roles?.includes("explanatory") &&
+          !f.roles?.includes("outcome"),
+      ));
+  const group = grouping?.id;
   const primary = outcomes[0] || d.fields.find((f) => f.id !== group);
-  const grouping = d.fields.find((f) => f.id === group);
+  if (
+    outcomes.length === 1 &&
+    primary.type === "number" &&
+    grouping?.type === "number" &&
+    !grouping.roles.includes("grouping")
+  )
+    return { ...v, task: "two", x: group, y: primary.id, chart: "scatter" };
   if (
     primary &&
     group &&
@@ -153,11 +179,22 @@ export function confirmSurveyFields(
   if (!fields.length)
     throw Error("Choose at least one survey question to visualise.");
   const state = startSurveyWorkspace(d);
+  const settings = questionSettings(d, fields);
   const changed =
     fields.length !== state.fields.length ||
-    fields.some((id) => !state.fields.includes(id));
+    fields.some((id) => !state.fields.includes(id)) ||
+    (state.questionSettings != null && settings !== state.questionSettings);
   const old = state.fields.length;
-  Object.assign(state, { stage: "visual", fields, draftFields: [...fields] });
+  Object.assign(state, {
+    stage: "visual",
+    fields,
+    draftFields: [...fields],
+    questionSettings: settings,
+  });
+  if (p.tutorHistory) {
+    const record = (p.tutorHistory[d.id] ??= { activity: [], messages: [] });
+    markSurveyHistory(record, fields);
+  }
   const scoped = scopedSurvey(d);
   if (!keepViews && (changed || !old)) {
     const first = initialView(scoped);

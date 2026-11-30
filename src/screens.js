@@ -4,7 +4,7 @@ import { canImport, workingDatasets, methodLabels } from "./project-method.js";
 import { includedInterview } from "./coding-passages.js";
 import { optionLevels, isSingleAnswerField } from "./survey-answers.js";
 import { roleChoices } from "./variable-roles.js";
-import { passageUnits } from "./transcript-index.js";
+import { originalPassages } from "./transcript-index.js";
 import { termHelp } from "./term-help.js";
 import { figureStyles, styleFor, paletteOptions } from "./figure-styles.js";
 import { esc } from "./chart.js";
@@ -83,7 +83,7 @@ export function datasetSelect(p) {
 export function check(d) {
   d = includedInterview(d);
   if (d.kind === "text") {
-    const originals = passageUnits(d.passages);
+    const originals = originalPassages(d.passages);
     return `<section class="card"><h2>Have we matched your codes to the right passages?</h2><p>${d.sources.length} listed sources · ${originals.length} passages · ${allCodes(d).length} codes</p>${table(
       ["Source", "Original passage", "Codes"],
       originals
@@ -92,10 +92,18 @@ export function check(d) {
     )}<div class="bar">${b("sources", "Check source list")}${d.originals ? b("original", "Read original transcript") : ""}${b("renamecode", "Rename or merge a code")}${b("link", "Link source information")}</div></section>`;
   }
   const previews = qualtricsPreviews(d);
+  const possibleMissingCode =
+    d.qual &&
+    d.fields.some(
+      (field) => field.type !== "metadata" && field.levels.includes("-99"),
+    );
+  const missingNotice = possibleMissingCode
+    ? '<p class="check-item">Your file contains −99. The app currently counts it as an answer. If your Qualtrics export used −99 for skipped questions, export it again with “Recode seen but unanswered questions” switched off and upload the new file.</p>'
+    : "";
   const previewNotice = previews
     ? `<fieldset class="check-item"><legend>Qualtrics preview responses</legend><p>Qualtrics marked ${previews.count} of ${d.rows.length} records as survey previews. ${previews.decision === "exclude" ? "These previews are excluded from your analysis." : previews.decision === "keep" ? "These previews are kept, subject to your other filters." : "Choose whether these practice responses belong in your analysis."}</p><div class="action-row">${b("qualtrics-previews", "Exclude previews", "", 'data-choice="exclude" aria-pressed="' + (previews.decision === "exclude") + '"')}${b("qualtrics-previews", "Keep previews", "", 'data-choice="keep" aria-pressed="' + (previews.decision === "keep") + '"')}</div></fieldset>`
     : "";
-  return `<section class="card"><div class="topline"><h2>${d.qual ? "Review your questionnaire" : "Review your table"}</h2></div><p>${d.rows.length} ${esc(d.unit)} records · ${d.fields.length} columns. Check a few questions below, then continue.</p>${previewNotice}${table(
+  return `<section class="card"><div class="topline"><h2>${d.qual ? "Review your questionnaire" : "Review your table"}</h2></div><p>${d.rows.length} ${esc(d.unit)} records · ${d.fields.length} columns. Check a few questions below, then continue.</p>${previewNotice}${missingNotice}${table(
     ["Question", "Sample answers"],
     d.fields
       .filter((f) => f.type !== "metadata" && f.levels.length > 0)
@@ -188,6 +196,8 @@ export function chartChoices(d, v, compatible = available(d, v)) {
         x.type === "number"
           ? ["hist", "box", "table"]
           : ["bars", "dots", "table"];
+    else if (v.task === "group" && x.type === "number" && y?.type === "number")
+      choices = ["box", "scatter"];
     else if (y?.type === "number" && ["date", "number"].includes(x.type))
       choices = x.type === "date" ? ["scatter", "line"] : ["scatter"];
     else if (supportsBoxPlot(x, y, v.task)) choices = ["box", "table"];
