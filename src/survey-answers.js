@@ -45,7 +45,9 @@ export function matchesValue(row, field, value) {
 export function recordEligibility(table) {
   const rules = (table.rules || []).map((rule) => ({
     ...rule,
-    column: table.fields.find((field) => field.id === rule.field),
+    column: (table.eligibilityFields || table.fields).find(
+      (field) => field.id === rule.field,
+    ),
   }));
   return (row) =>
     rules.every((rule) =>

@@ -1,3 +1,4 @@
+import { enterResearchGoal } from "./exploration-helpers.js";
 import { test, expect } from "@playwright/test";
 import { fresh } from "../../src/project.js";
 
@@ -27,6 +28,7 @@ test("students explore the words in a coded interview, read passages, compare co
   });
   await button("Continue").click();
   await button("Continue").click();
+  await enterResearchGoal(page);
   while (await button("Mark this interview as checked").count()) {
     await button("Mark this interview as checked").click();
     await button("Mark as checked").click();

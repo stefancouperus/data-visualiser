@@ -1,3 +1,4 @@
+import { selectSurveyQuestions } from "./exploration-helpers.js";
 import { test, expect } from "@playwright/test";
 import { readFile } from "node:fs/promises";
 
@@ -28,6 +29,7 @@ async function upload(page) {
     ),
   });
   await button(page, "Confirm and explore").click();
+  await selectSurveyQuestions(page);
 }
 
 test("a student can read answers across ages, reverse the denominator and export the same comparison", async ({

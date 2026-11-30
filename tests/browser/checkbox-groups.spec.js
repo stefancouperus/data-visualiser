@@ -37,6 +37,10 @@ test("a saved checkbox grouping asks for a single answer and keeps checkbox outc
     chart: "grid",
     measure: "percent",
   };
+  survey.surveyWorkspace = {
+    stage: "visual",
+    fields: survey.fields.map((f) => f.id),
+  };
   const project = {
     ...fresh(),
     datasets: [survey],

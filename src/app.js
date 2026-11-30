@@ -82,6 +82,24 @@ import {
   copyWrittenAnswers,
 } from "./open-answers.js";
 import { wordPassages } from "./word-counts.js";
+import { setQuestionRoles as applySurveyRoles } from "./open-answers.js";
+import { surveySourceQuestion } from "./survey-derived-scope.js";
+import {
+  restoreSurveyWorkspace,
+  startSurveyWorkspace,
+  confirmSurveyGoal,
+  isSurveyGoalStage,
+  scopedSurvey,
+  confirmSurveyFields,
+  viewQuestions,
+} from "./survey-workspace.js";
+import {
+  surveySelection,
+  filterSurveyQuestions,
+  reviewSurveySuggestions,
+  suggestedQuestionRows,
+  questionRoleEditor,
+} from "./survey-workspace-ui.js";
 import { confirmedRoles, editRoles } from "./variable-roles.js";
 import { termHelp, bindTermHelp, termMeaning } from "./term-help.js";
 import "./style.css";
@@ -198,6 +216,7 @@ import {
   researchExplanation,
 } from "./research-focus.js";
 import { asksForGroupSuggestion } from "./group-suggestions.js";
+import { courseAccessControls, goalIntro, goalSummary } from "./goal-intro.js";
 import { fitModel } from "./model.js";
 import {
   figureStyles,
@@ -237,6 +256,7 @@ import {
   saveScreen,
   readingDownloads,
   available,
+  chartChoices,
   adaptChart,
 } from "./screens.js";
 const steps = ["Upload", "Check", "Explore", "Compare", "Save and export"],
@@ -304,7 +324,7 @@ function botWorkspaceControls() {
     ? b("askboth", "Compare findings")
     : b("choose", "Suggest a chart") +
       b("askview", "Explain the pattern", "", `data-i="${focusIndex()}"`) +
-      (available(d, view).length > 1
+      (chartChoices(d, view).some((chart) => chart !== view.chart)
         ? b("botvariant", "Try another chart")
         : "") +
       (["one", "two", "patterns"].includes(view.task)
@@ -421,7 +441,18 @@ function commitSelection(i) {
   }
   beginSelection(i);
 }
-const getData = () => project.datasets.find((d) => d.id === project.active);
+const sourceData = () => project.datasets.find((d) => d.id === project.active);
+const getData = () => {
+  const d = sourceData();
+  return (step >= 2 && d?.surveyWorkspace?.stage === "visual") ||
+    (step === 4 && d?.surveyWorkspace?.fields?.length)
+    ? scopedSurvey(d)
+    : d;
+};
+const surveySetup = () =>
+  step === 2 &&
+  sourceData()?.kind === "table" &&
+  sourceData().surveyWorkspace?.stage !== "visual";
 // A loaded copy has its own lifetime even when it contains the same saved IDs.
 let projectSession = new AbortController();
 const resetTutor = () => {
@@ -449,6 +480,23 @@ function activate(id) {
 const botURL = (import.meta.env.VITE_BOT_URL || "").replace(/\/$/, "");
 const puzzleDrafts = new WeakMap();
 let unlocking = false;
+
+function workflowGoalMethod() {
+  const d = getData();
+  if (step === 1 && isInterview(d) && project.interviewGoalStage === "goal")
+    return "interview";
+  if (step === 2 && d?.kind === "table" && isSurveyGoalStage(project, d))
+    return "survey";
+  return "";
+}
+
+function goalIntroScreen() {
+  return goalIntro(workflowGoalMethod(), project, {
+    hasBot: !!botURL,
+    unlocked: !!botURL && !!botSession(),
+    unlocking,
+  });
+}
 
 function projectFocusControls() {
   const saved = project.researchFocus;
@@ -490,7 +538,7 @@ function botBox() {
   const unlocked = !!botURL && !!botSession();
   const header = `<header class="bothead" data-window-handle="move"><h2 title="Drag the title bar to move the floating window">Data bot</h2><div class="bottools">${unlocked ? helpSettings() : ""}${unlocked && innerWidth >= 900 ? b("dockbot", isDocked() ? "Float window" : "Dock right") : ""}${b("closebot", "Close", "plain")}</div></header>`;
   const gate = botURL
-    ? `<div class="bot-access"><label for="course">Workshop course code</label><input id="course" type="password" autocomplete="off" aria-describedby="course-error"><div id="course-error" role="alert"></div>${b("unlock", unlocking ? "Unlocking…" : "Unlock the bot", "primary", unlocking ? "disabled" : "")}<div id="bot-task-status" role="status"></div></div>`
+    ? courseAccessControls(unlocking)
     : "<p>The workshop bot is currently unavailable.</p>";
   return `<section id="data-bot" aria-label="Data bot workspace" class="bot ${isDocked() ? "docked" : "floating"} ${unlocked ? "" : "bot-locked"}">${header}<div class="botbody">${unlocked ? botChat() : gate}</div>${unlocked ? '<div class="botsize" data-window-handle="resize" title="Drag to resize"></div>' : ""}</section>`;
 }
@@ -636,6 +684,11 @@ function historyEntry() {
     visualiser: true,
     id: project.datasets.length ? recoveryId(project) : "",
     step,
+    ...(step === 2 &&
+      sourceData()?.surveyWorkspace && {
+        survey: project.active,
+        surveyStage: sourceData().surveyWorkspace.stage,
+      }),
   };
 }
 function markLocation(replace = false) {
@@ -643,7 +696,14 @@ function markLocation(replace = false) {
   const next = historyEntry(),
     browser = window.history,
     old = browser.state;
-  if (old?.visualiser && old.id === next.id && old.step === next.step) return;
+  if (
+    old?.visualiser &&
+    old.id === next.id &&
+    old.step === next.step &&
+    old.survey === next.survey &&
+    old.surveyStage === next.surveyStage
+  )
+    return;
   browser[replace || !old?.visualiser ? "replaceState" : "pushState"](next, "");
 }
 function saveMessage(p, state) {
@@ -914,8 +974,27 @@ async function restoreLocation(route) {
     restoringHistory = true;
     if (get("dialog").open) get("closeDialog")?.click();
     if (!route?.id) setProject(fresh());
-    else if (saved) setProject(saved.project, saved, route.step);
-    else goto(route.step);
+    else {
+      if (saved) setProject(saved.project, saved, route.step);
+      if (
+        route.step === 2 &&
+        route.survey &&
+        ["goal", "questions", "visual"].includes(route.surveyStage)
+      ) {
+        const target = project.datasets.find(
+          (d) => d.kind === "table" && d.id === route.survey,
+        );
+        if (target?.surveyWorkspace && project.confirmed.includes(target.id)) {
+          if (project.active !== target.id) activate(target.id);
+          target.surveyWorkspace.stage =
+            route.surveyStage === "visual" &&
+            !target.surveyWorkspace.fields.length
+              ? "questions"
+              : route.surveyStage;
+        }
+      }
+      if (!saved || route.surveyStage) goto(route.step);
+    }
   } catch (err) {
     if (current()) notice(err.message);
   } finally {
@@ -989,8 +1068,10 @@ function documentCodebook(d) {
     <small>Review your labels, code a passage yourself or choose interviews for the bot.</small></section>`;
 }
 function render(figureLog) {
+  const goalMethod = workflowGoalMethod();
+  if (goalMethod || surveySetup()) bot = false;
   // A student may reopen a visual or change an existing question into an open one.
-  const dataset = getData();
+  const dataset = sourceData();
   if (dataset?.kind === "table") {
     refreshWrittenAnswers(project, dataset);
     for (const v of project.views) {
@@ -1025,20 +1106,15 @@ function render(figureLog) {
       : steps,
     headers = [
       "",
-      interview ? "Code your interviews" : "Check your upload",
+      interview
+        ? goalMethod
+          ? "Your interview project"
+          : "Code your interviews"
+        : "Check your upload",
       interview ? "Explore interview themes" : "Explore your data",
       "Compare two views",
       "Save and export",
     ];
-  const roleButton =
-    d?.kind === "table"
-      ? b(
-          "variables",
-          confirmedRoles(d).length
-            ? "Review question roles"
-            : "Choose question roles",
-        )
-      : "";
   const openFields = d?.fields?.filter(isOpenQuestion) || [];
   const openRoute = openFields.length
     ? `<section class="card"><h2>Written survey answers</h2><p>Read the answers in respondents’ own words, label recurring themes, then compare themes across respondents. This uses the survey records included in Check.</p>${formselect(
@@ -1075,15 +1151,21 @@ function render(figureLog) {
     )
       content += `<div id="document-codebook">${documentCodebook(d)}</div>`;
     if (step === 1 && interview) {
-      content +=
-        interviewScreen(d, codingSaveStatus.get(project)?.message) +
-        '<details class="iv-import"><summary>Import details and source information</summary>' +
-        check(d) +
-        "</details>";
+      content += goalMethod
+        ? goalIntroScreen()
+        : goalSummary(project) +
+          interviewScreen(d, codingSaveStatus.get(project)?.message) +
+          '<details class="iv-import"><summary>Import details and source information</summary>' +
+          check(d) +
+          "</details>";
     } else if (step === 1)
-      content += `<div class="bar">${b("upload", "Add files", "", 'data-route="' + (method === "text" ? "text" : method === "interview" ? "coded" : "table") + '"')}</div>${check(d)}${roleButton ? `<section class="card"><h2>Which questions help answer your research question?</h2><p>Identify the outcome, groups and possible explanations. Mark questions with written answers too.</p>${roleButton}</section>` : ""}${openRoute}<div class="bar step-actions">${b("confirm", "Confirm and explore", "primary")}</div>`;
+      content += `<div class="bar">${b("upload", "Add files", "", 'data-route="' + (method === "text" ? "text" : method === "interview" ? "coded" : "table") + '"')}</div>${check(d)}<div class="bar step-actions">${b("confirm", "Confirm and explore", "primary")}</div>`;
+    else if (surveySetup())
+      content += isSurveyGoalStage(project, d)
+        ? goalIntroScreen()
+        : surveySelection(d, project.researchFocus, !!botURL);
     else if (step === 2 || step === 3)
-      content += `${step === 2 ? openRoute : ""}<div class="bar view-actions">${step === 2 ? b("compare", "Compare two views") : b("savecompare", "Save comparison", "primary")}${step === 3 ? b("askboth", icon("bot") + " Compare findings") : ""}${step === 3 ? `<label class="tick"><input id="linked" type="checkbox" ${project.linked ? "checked" : ""}>Link filters</label>` : ""}</div>${step === 3 ? '<p class="caption" id="comparisonNote"></p>' : ""}<div class="${step === 3 ? "pair" : ""}">${project.views
+      content += `${d.kind === "table" ? `<div class="survey-scope-summary"><span><strong>${d.fields.length}</strong> ${d.fields.length === 1 ? "question" : "questions"} in your selection</span>${step === 2 && d.fields.some((f) => !viewQuestions(project.views[0]).includes(f.id)) ? `<small>This figure uses part of your selection. Adjust the view to use other questions${d.fields.length > selectionLimit ? " or compare up to " + selectionLimit + " outcomes together" : ""}.</small>` : ""}${b("choose-survey-fields", "Change questions", "plain")}</div>` : ""}${step === 2 ? openRoute : ""}<div class="bar view-actions">${step === 2 ? b("compare", "Compare two views") : b("savecompare", "Save comparison", "primary")}${step === 3 ? b("askboth", icon("bot") + " Compare findings") : ""}${step === 3 ? `<label class="tick"><input id="linked" type="checkbox" ${project.linked ? "checked" : ""}>Link filters</label>` : ""}</div>${step === 3 ? '<p class="caption" id="comparisonNote"></p>' : ""}<div class="${step === 3 ? "pair" : ""}">${project.views
         .slice(0, step === 3 ? 2 : 1)
         .map((v, i) =>
           panel(
@@ -1098,6 +1180,11 @@ function render(figureLog) {
         .join(
           "",
         )}</div> ${undoViews.length ? b("undo", "Undo view change", "plain") : ""}<div id="hint"></div>`;
+    else if (d.surveyWorkspace && !d.surveyWorkspace.fields.length)
+      content +=
+        '<section class="card"><h2>Save your project</h2><p>Your backup includes the survey and your progress choosing questions.</p>' +
+        b("download", "Download project with data", "primary") +
+        "</section>";
     else if (interview && !confirmed)
       content +=
         '<section class="card"><h2>Save your coding progress</h2><p>Your ZIP includes the editable project and its Word report. Reopen the ZIP to continue coding.</p><div class="bar action-row">' +
@@ -1120,7 +1207,7 @@ function render(figureLog) {
     "Save",
   ];
   get("app").innerHTML =
-    `<div class="shell ${compact ? "compact" : ""}"><aside class="rail">${b("home", mark + "<span>Data<br>visualiser</span>", "brand", 'aria-label="Data visualiser home" title="Home"')}<nav class="nav" aria-label="Workflow">${labels.map((s, i) => `<button title="${s}" aria-label="${s}" data-short="${shortSteps[i]}" data-act="nav" data-i="${i}" ${step === i ? 'aria-current="step"' : ""} ${(i > 0 && !d) || (i > 1 && !confirmed && !(interview && i === 4)) ? "disabled" : ""}>${icon(icons[i])}<span>${s}</span></button>${i === 0 && method ? '<div class="workflow-method">' + methodLabels[method] + "<span> project</span></div>" : ""}`).join("")}${b("bot", icon("bot") + "<span>Data bot</span>", "botnav", 'aria-label="Data bot" title="Data bot" data-short="Data bot" aria-expanded="' + bot + '"')}</nav><div class="rail-bottom">${b("compact", icon("menu") + "<span>Collapse sidebar</span>", "plain", 'aria-label="Toggle sidebar"')}<small class="app-version">0.2 beta</small></div></aside><main class="main" id="workspace"><header class="top"><div class="project-path">${d ? b("home", "Home", "plain") + " / " : ""}<span>${esc(project.name)} &nbsp; / &nbsp; ${labels[step]}</span></div>${d ? '<small id="autosave-status" role="status">' + esc(codingSaveStatus.get(project)?.short || "Saving…") + "</small>" : ""}</header><div class="content"><div class="${asideBot ? "withbot" : ""}"><div>${content}</div>${asideBot ? botBox() : ""}</div>${bot && !asideBot ? botBox() : ""}</div></main></div>`;
+    `<div class="shell ${compact ? "compact" : ""}"><aside class="rail">${b("home", mark + "<span>Data<br>visualiser</span>", "brand", 'aria-label="Data visualiser home" title="Home"')}<nav class="nav" aria-label="Workflow">${labels.map((s, i) => `<button title="${s}" aria-label="${s}" data-short="${shortSteps[i]}" data-act="nav" data-i="${i}" ${step === i ? 'aria-current="step"' : ""} ${(i > 0 && !d) || (i === 3 && d?.surveyWorkspace && d.surveyWorkspace.stage !== "visual") || (i > 1 && !confirmed && !(interview && i === 4)) ? "disabled" : ""}>${icon(icons[i])}<span>${s}</span></button>${i === 0 && method ? '<div class="workflow-method">' + methodLabels[method] + "<span> project</span></div>" : ""}`).join("")}${b("bot", icon("bot") + "<span>Data bot</span>", "botnav", 'aria-label="Data bot" title="Data bot" data-short="Data bot" aria-expanded="' + bot + '"')}</nav><div class="rail-bottom">${b("compact", icon("menu") + "<span>Collapse sidebar</span>", "plain", 'aria-label="Toggle sidebar"')}<small class="app-version">0.2 beta</small></div></aside><main class="main" id="workspace"><header class="top"><div class="project-path">${d ? b("home", "Home", "plain") + " / " : ""}<span>${esc(project.name)} &nbsp; / &nbsp; ${labels[step]}</span></div>${d ? '<small id="autosave-status" role="status">' + esc(codingSaveStatus.get(project)?.short || "Saving…") + "</small>" : ""}</header><div class="content"><div class="${asideBot ? "withbot" : ""}"><div>${content}</div>${asideBot ? botBox() : ""}</div>${bot && !asideBot ? botBox() : ""}</div></main></div>`;
   if (
     previousSource &&
     previousSource === document.querySelector(".iv-paper h2")?.textContent
@@ -1143,7 +1230,7 @@ function render(figureLog) {
     );
     if (options) options.open = true;
   }
-  if (d && (step === 2 || step === 3)) {
+  if (d && !surveySetup() && (step === 2 || step === 3)) {
     for (let i = 0; i < (step === 3 ? 2 : 1); i++) {
       try {
         draw(i, figureLog?.panel === i ? figureLog.title : "");
@@ -1400,7 +1487,7 @@ function tidy(v, key) {
   ) {
     v.title = v.annotation = "";
     delete v.highlight;
-    if (key !== "percentBase") v.chart = available(d, v)[0];
+    if (key !== "percentBase") v.chart = chartChoices(d, v)[0];
     else adaptChart(d, v);
     return;
   }
@@ -1411,7 +1498,7 @@ function tidy(v, key) {
       : [...new Set([v.x, v.y].filter((id) => choices.includes(id)))];
     if (!v.items.length && choices.length) v.items = [choices[0]];
     v.patternMode ||= patternModes(d.kind === "text", !!d.openAnswers)[0][0];
-    v.chart = available(d, v)[0];
+    v.chart = chartChoices(d, v)[0];
     return;
   }
   if (
@@ -1468,9 +1555,15 @@ function tidy(v, key) {
   if (key === "x" && v.x === v.y)
     v.y =
       d.kind === "text" ? allCodes(d).find((c) => c !== v.x) : nextGrouping();
+  if (d.kind === "table" && ["task", "x", "y"].includes(key)) {
+    const choices = chartChoices(d, v);
+    if (key === "task" || !choices.includes(v.chart)) v.chart = choices[0];
+  }
 }
 function goto(i, restorePosition) {
-  const d = getData();
+  const d = sourceData();
+  if (i === 3 && d?.surveyWorkspace && d.surveyWorkspace.stage !== "visual")
+    i = 2;
   if (i > 0 && !d) return;
   if (i > 1 && !analysisReady(d) && !(isInterview(d) && i === 4)) i = 1;
   preserveDownloadAcrossNavigation(project, () => {
@@ -1705,11 +1798,70 @@ async function confirmTranscriptFolder(files, chooseFormat) {
   );
   return format ? { ...folder, format } : null;
 }
+async function openSavedQuestions(id, views) {
+  const owner = project,
+    dataset = owner.datasets.find((item) => item.id === id);
+  if (!dataset) return false;
+  let survey = dataset;
+  let used;
+  if (dataset.kind === "table") used = new Set(views.flatMap(viewQuestions));
+  else {
+    survey = owner.datasets.find(
+      (d) => d.kind === "table" && surveySourceQuestion(dataset, d),
+    );
+    if (!survey) return true;
+    used = new Set([surveySourceQuestion(dataset, survey)]);
+    const attributes = new Set(
+      views.flatMap((v) => [v.groupBy, v.filter]).filter(Boolean),
+    );
+    for (const [i, f] of survey.fields.entries())
+      if (
+        [
+          f.raw,
+          f.label,
+          dataset.openAnswers?.groups?.[f.id],
+          f.label + " (column " + (i + 1) + ")",
+        ].some((key) => attributes.has(key))
+      )
+        used.add(f.id);
+  }
+  const state = startSurveyWorkspace(survey);
+  const questions = survey.fields.filter(
+    (f) => f.type !== "metadata" && used.has(f.id),
+  );
+  if (
+    !questions.some((f) => !state.fields.includes(f.id)) &&
+    state.stage === "visual"
+  )
+    return true;
+  const agreed = await askForm(
+    "Open this saved figure?",
+    "<p>This figure uses these survey questions. Open it to include them in your working selection.</p><ul>" +
+      questions.map((f) => "<li>" + esc(f.label) + "</li>").join("") +
+      "</ul>",
+    () => true,
+    "Open with these questions",
+  );
+  if (!agreed || project !== owner) return false;
+  confirmSurveyFields(owner, survey, [...state.fields, ...used], {
+    keepViews: true,
+  });
+  refreshWrittenAnswers(owner, survey);
+  return true;
+}
 function snapshotViews() {
   undoViews.push(structuredClone(project.views));
   if (undoViews.length > 25) undoViews.shift();
 }
 function openBot(question = "") {
+  if (workflowGoalMethod()) {
+    if (project.manualGoalEntry && botURL && !botSession()) {
+      delete project.manualGoalEntry;
+      render();
+    }
+    (get("course") || get("workflow-goal"))?.focus();
+    return;
+  }
   bot = true;
   if (question) lastQuestion = question;
   render();
@@ -1751,7 +1903,11 @@ function botContext(question = "") {
         : "survey or table",
     unit: d.unit,
   };
-  if (step <= 1)
+  if (
+    step <= 1 ||
+    surveySetup() ||
+    (d.surveyWorkspace && !d.surveyWorkspace.fields.length)
+  )
     return {
       ...basic,
       fields: d.fields?.map((f) => ({ name: f.label, type: f.type })),
@@ -1787,7 +1943,7 @@ function botContext(question = "") {
               value: project.views[i].value,
             }
           : null,
-        availableCharts: available(d, project.views[i]),
+        availableCharts: chartChoices(d, project.views[i]),
         surveyInsights: surveyInsights(a),
         interviewInsights: interviewInsights(a),
         chartListScope:
@@ -1826,15 +1982,10 @@ function botContext(question = "") {
     surveyChartOptions:
       d.kind === "table"
         ? {
-            categoricalComparison: [
-              "grid",
-              "bars",
-              "dots",
-              "stack",
-              "small",
-              "table",
-            ],
-            numericPair: ["scatter", "line"],
+            categoricalComparison: ["grid", "dots", "stack", "table"],
+            numericPair: ["scatter"],
+            overTime:
+              "Use scatter for dated observations; use line when each series follows the same quantity over ordered dates.",
             singleNumber: ["hist", "box"],
             numericByCategory:
               "box with x=numeric answer and y=single-answer grouping field",
@@ -2000,7 +2151,7 @@ function proposedChart(pick, question = "") {
       title: "",
       annotation: "",
     };
-    view.chart = pick.chart || available(d, view)[0];
+    view.chart = pick.chart || chartChoices(d, view)[0];
     if (!available(d, view).includes(view.chart)) return null;
     return candidate(view);
   }
@@ -2350,6 +2501,7 @@ async function checkGroupSuggestion() {
               fields: d.fields,
               rows: d.rows,
               rules: d.rules,
+              eligibilityFields: d.eligibilityFields,
             };
       worker.postMessage({ dataset, view });
     });
@@ -2396,7 +2548,16 @@ function suggestCurrentPatterns() {
   const suggest = isInterview(getData())
     ? interviewPatternSuggestion
     : surveyPatternSuggestion;
-  const result = suggest(selection, view.chart, available(getData(), view));
+  // For one interview the proposed figure shows recurrence within its passages,
+  // including when the current figure shows contributions to a theme instead.
+  const choices = selection.withinInterview
+    ? available(getData(), {
+        ...view,
+        sourceMeasure: "count",
+        themeUnit: "passages",
+      })
+    : chartChoices(getData(), view);
+  const result = suggest(selection, view.chart, choices);
   if (result?.chart) {
     proposal = proposedChart(
       result.spec || { action: "restyleChart", chart: result.chart },
@@ -2813,7 +2974,7 @@ async function ask(question, skill, intent = "") {
     dataset &&
     groupingRequest(
       question,
-      groupChoices(dataset, inPatterns ? current.items : []),
+      groupChoices(dataset),
       current,
       dataset.kind === "text",
     );
@@ -2851,7 +3012,26 @@ async function ask(question, skill, intent = "") {
         patternChoices(dataset),
         current,
       );
-  if (grouping) pattern = { ...(pattern || {}), groupBy: grouping.groupBy };
+  if (grouping) {
+    pattern = { ...(pattern || {}), groupBy: grouping.groupBy };
+    if (dataset.kind === "table" && pattern.items?.includes(grouping.groupBy)) {
+      pattern.items = pattern.items.filter((id) => id !== grouping.groupBy);
+      if (!pattern.items.length) {
+        lastQuestion = "";
+        proposal = null;
+        history.push(
+          { role: "user", content: question },
+          {
+            role: "assistant",
+            content:
+              "Choose another question to compare across those groups. A question cannot be split by its own answers.",
+          },
+        );
+        render();
+        return;
+      }
+    }
+  }
   if (pattern?.items && pattern.items.length <= selectionLimit) {
     const chart =
       namedChartRequest(question) ||
@@ -2992,6 +3172,7 @@ async function ask(question, skill, intent = "") {
     if (
       project !== activeProject ||
       history !== activeChat ||
+      dataset !== getData() ||
       project.active !== activeId
     )
       return;
@@ -3226,7 +3407,7 @@ async function ask(question, skill, intent = "") {
                 ? 0
                 : 1
               : focusIndex();
-          const options = available(dataset, project.views[index]).filter(
+          const options = chartChoices(dataset, project.views[index]).filter(
             (k) => k !== project.views[index].chart,
           );
           history.push({
@@ -3424,6 +3605,7 @@ async function reviewAction(act, d, el) {
           levels: list,
           separator: val("fsep"),
         });
+        if (d.surveyWorkspace) restoreSurveyWorkspace(project, d);
         render();
       },
     );
@@ -3533,9 +3715,19 @@ async function reviewAction(act, d, el) {
       () => {
         const key = val("textcol"),
           id = val("idcol");
-        const c = writtenAnswerSet(project, d, key, id, false);
-        activate(c.id);
-        goto(1);
+        const field = d.fields.find((f) => f.id === key);
+        if (!field || field.type === "metadata")
+          throw Error("Choose a survey question with written answers.");
+        applySurveyRoles(field, [...new Set([...(field.roles || []), "open"])]);
+        field.writtenAnswerId = id;
+        const state = startSurveyWorkspace(d);
+        state.draftFields = [...new Set([...state.draftFields, key])];
+        if (state.stage === "visual" && !state.fields.includes(key))
+          state.stage = "questions";
+        render();
+        notice(
+          "Marked as an open question. Confirm your upload, then select it in Explore to read and code the answers.",
+        );
       },
     );
     return;
@@ -4091,6 +4283,11 @@ function evidence(i, match, codingPrompt = "") {
       goto(1);
       await checkpointInterview(owner, d);
       if (project !== owner || getData() !== d || step !== 1) return;
+      if (workflowGoalMethod() && !state.draft) {
+        project.applyBookAfterGoal = d.id;
+        scheduleSave();
+        return;
+      }
       if (state.draft) {
         notice("Review or resume the existing coding draft first.");
         return;
@@ -4281,16 +4478,180 @@ async function action(act, el) {
     throw Error("Review or discard the current coding draft first.");
   if (reviewActs.includes(act)) return reviewAction(act, d, el);
   switch (act) {
+    case "goal-manual":
+      if (!workflowGoalMethod()) return;
+      project.manualGoalEntry = true;
+      render();
+      get("workflow-goal")?.focus();
+      return;
+    case "continue-goal": {
+      const method = workflowGoalMethod();
+      if (!method || !get("workflow-goal")) return;
+      project.researchFocus = readFocus(val("workflow-goal"));
+      project.puzzleSkipped = !project.researchFocus;
+      delete project.goalDraft;
+      delete project.manualGoalEntry;
+      puzzleDrafts.delete(project);
+      if (method === "interview") project.interviewGoalStage = "ready";
+      else {
+        confirmSurveyGoal(project, d.id);
+        markLocation();
+      }
+      const applyBook =
+        method === "interview" && project.applyBookAfterGoal === d.id;
+      delete project.applyBookAfterGoal;
+      render();
+      if (applyBook) await handleInterview("iv-auto", el, d);
+      else {
+        const heading = document.querySelector("#workspace h1");
+        heading?.setAttribute("tabindex", "-1");
+        heading?.focus({ preventScroll: true });
+      }
+      return;
+    }
     case "save-departure": {
       const old = unsavedDepartures.get(el.dataset.copy);
       if (old) await downloadProjectBackup(old);
+      return;
+    }
+    case "set-survey-role": {
+      const survey = sourceData(),
+        field = survey?.fields?.find((f) => f.id === el.dataset.id);
+      if (survey?.surveyWorkspace?.stage !== "questions" || !field) return;
+      modal(
+        "Set question role",
+        questionRoleEditor(field),
+        () => {
+          if (survey !== sourceData()) return;
+          const selected = [
+            ...get("dialog").querySelectorAll('[name="survey-role"]:checked'),
+          ].map((input) => input.value);
+          applySurveyRoles(field, selected);
+          render();
+        },
+        "Save roles",
+      );
+      return;
+    }
+    case "suggest-survey-fields": {
+      const survey = sourceData(),
+        owner = project,
+        focus = project.researchFocus;
+      if (
+        !surveySetup() ||
+        !focus ||
+        !(await ensureBotAccess("Suggest questions for my goal"))
+      )
+        return;
+      const current = () =>
+        owner === project &&
+        sourceData() === survey &&
+        step === 2 &&
+        survey.surveyWorkspace.stage === "questions" &&
+        focus === project.researchFocus;
+      if (!current()) return;
+      el.disabled = true;
+      const answer = await withBotActivity(
+        "Finding questions for your research goal…",
+        () =>
+          requestTutor({
+            skill: "variables",
+            question:
+              "Suggest a short list of the survey questions most relevant to my goal. Give each a role and reason.",
+            context: {
+              focus,
+              questions: survey.fields
+                .filter((f) => f.type !== "metadata")
+                .map(({ id, label, type }) => ({ id, label, type })),
+            },
+          }),
+      ).finally(() => {
+        el.disabled = false;
+      });
+      if (!current()) return;
+      const suggestions = reviewSurveySuggestions(
+        survey,
+        structuredAnswer(answer).suggestions,
+      );
+      if (!suggestions.length) {
+        notice(
+          "The bot found no clear matches. Choose questions yourself or edit your research goal.",
+        );
+        return;
+      }
+      modal(
+        "Suggested questions",
+        '<p>Review the questions and their proposed roles. Untick any you want to leave out.</p><div class="survey-question-list">' +
+          suggestedQuestionRows(suggestions) +
+          "</div>",
+        () => {
+          if (!current()) return;
+          const selected = new Set(survey.surveyWorkspace.draftFields);
+          const approved = new Set(
+            [
+              ...get("dialog").querySelectorAll(
+                "[data-suggested-field]:checked",
+              ),
+            ].map((input) => input.dataset.suggestedField),
+          );
+          for (const { field, roles } of suggestions) {
+            if (!approved.has(field.id)) continue;
+            selected.add(field.id);
+            applySurveyRoles(field, [
+              ...new Set([...(field.roles || []), ...roles]),
+            ]);
+          }
+          survey.surveyWorkspace.draftFields = [...selected];
+          render();
+        },
+        "Add checked questions and roles",
+      );
+      return;
+    }
+    case "edit-survey-goal":
+      startSurveyWorkspace(sourceData()).stage = "goal";
+      goto(2);
+      return;
+    case "choose-survey-fields": {
+      const state = startSurveyWorkspace(sourceData());
+      state.stage = "questions";
+      state.draftFields = [...state.fields];
+      pendingSelections.clear();
+      proposal = captionDraft = queuedShortcut = null;
+      goto(2);
+      return;
+    }
+    case "cancel-survey-fields": {
+      const state = sourceData().surveyWorkspace;
+      if (state?.fields.length) {
+        state.draftFields = [...state.fields];
+        state.stage = "visual";
+        goto(2);
+      }
+      return;
+    }
+    case "start-survey-visuals": {
+      const survey = sourceData();
+      confirmSurveyFields(project, survey, survey.surveyWorkspace.draftFields);
+      pendingSelections.clear();
+      undoViews = [];
+      proposal = captionDraft = queuedShortcut = null;
+      selectionConfirmed = true;
+      goto(2);
       return;
     }
     case "openanswers": {
       const key = val("open-question");
       if (!isOpenQuestion(d.fields.find((f) => f.id === key)))
         throw Error("Choose a confirmed open question.");
-      const answers = writtenAnswerSet(project, d, key, "", true);
+      const field = d.fields.find((f) => f.id === key);
+      const answers = writtenAnswerSet(
+        project,
+        sourceData(),
+        key,
+        field.writtenAnswerId || "",
+        true,
+      );
       activate(answers.id);
       if (!project.confirmed.includes(answers.id))
         project.confirmed.push(answers.id);
@@ -4319,6 +4680,7 @@ async function action(act, el) {
               })
           : null,
         () => {
+          sourceData().explanation = d.explanation;
           render();
           notice(
             "Question roles confirmed. Explore shows them beside the question labels.",
@@ -4343,7 +4705,10 @@ async function action(act, el) {
           patternMode: "sources",
           sourceMeasure: "count",
           themeUnit: "interviews",
-          chart: "grid",
+          chart:
+            d.sources.length === 1 || view.filter === "source"
+              ? "bars"
+              : "grid",
         },
         "Compared interview themes",
       );
@@ -4456,6 +4821,7 @@ async function action(act, el) {
     }
     case "loadvisual": {
       const saved = project.savedVisuals[i];
+      if (!(await openSavedQuestions(saved.dataset, [saved.view]))) return;
       if (project.active !== saved.dataset) activate(saved.dataset);
       snapshotViews();
       pendingSelections.clear();
@@ -4681,13 +5047,18 @@ async function action(act, el) {
             return;
           }
           if (["interview", "coded"].includes(route)) {
+            if (!project.datasets.some(isInterview))
+              project.interviewGoalStage = "goal";
             if (datasets.length > 1)
               appendInterviews(datasets[0], datasets.slice(1));
             datasets = [datasets[0]];
             if (folder) datasets[0].name = folder.name;
             interviews(datasets[0]).source = datasets[0].sources[0];
-          } else if (route === "text")
+          } else if (route === "text") {
+            // These documents can later become an interview coding project.
+            if (!project.datasets.length) project.interviewGoalStage = "goal";
             for (const set of datasets) set.textPurpose = "documents";
+          }
           project.datasets.push(...datasets);
           if (!d) claimOpenProject();
           if (project.name === "Untitled project")
@@ -4738,6 +5109,7 @@ async function action(act, el) {
       });
       return;
     case "confirm":
+      if (d.kind === "table") startSurveyWorkspace(d);
       if (!project.confirmed.includes(d.id)) {
         const previews = qualtricsPreviews(d);
         if (previews && !previews.decision) {
@@ -4802,6 +5174,14 @@ async function action(act, el) {
       document.querySelector('[data-act="bot"]').focus();
       return;
     case "bot":
+      if (surveySetup() && !workflowGoalMethod()) {
+        return action(
+          project.researchFocus && botURL
+            ? "suggest-survey-fields"
+            : "variables",
+          el,
+        );
+      }
       if (!bot) {
         openBot(lastQuestion);
         return;
@@ -4984,7 +5364,9 @@ async function action(act, el) {
       }
       if (signal.aborted) return;
       render();
-      (get("puzzle-field") || get("question"))?.focus({ preventScroll: true });
+      (get("workflow-goal") || get("puzzle-field") || get("question"))?.focus({
+        preventScroll: true,
+      });
       const queued = queuedShortcut;
       queuedShortcut = null;
       if (
@@ -5360,6 +5742,7 @@ async function action(act, el) {
       return;
     case "loadcomp": {
       const s = project.saved[i];
+      if (!(await openSavedQuestions(s.dataset, s.views))) return;
       activate(s.dataset);
       project.views = structuredClone(s.views);
       project.linked = s.linked;
@@ -5721,6 +6104,10 @@ document.addEventListener("input", (e) => {
   }
   if (e.target.id === "question") lastQuestion = e.target.value;
   if (e.target.id === "puzzle-field") puzzleDrafts.set(project, e.target.value);
+  if (e.target.id === "workflow-goal") {
+    project.goalDraft = e.target.value;
+    scheduleSave();
+  }
 });
 document.addEventListener("keydown", (e) => {
   if (e.target.id === "course" && e.key === "Enter" && !e.isComposing) {
@@ -5761,8 +6148,27 @@ document.addEventListener("keydown", (e) => {
 matchMedia("(min-width: 900px)").addEventListener("change", () => {
   if (bot) render();
 });
+document.addEventListener("input", (e) => {
+  if (e.target.id === "survey-question-search") filterSurveyQuestions();
+});
 document.addEventListener("change", (e) => {
   const t = e.target;
+  if (t.id === "survey-role-filter") return filterSurveyQuestions();
+  if (t.matches("[data-survey-field]")) {
+    const state = sourceData()?.surveyWorkspace;
+    if (state?.stage !== "questions") return;
+    const selected = new Set(state.draftFields);
+    if (t.checked) selected.add(t.dataset.surveyField);
+    else selected.delete(t.dataset.surveyField);
+    state.draftFields = [...selected];
+    t.closest("[data-survey-row]").querySelector(".survey-role-button").hidden =
+      !t.checked;
+    get("survey-selection-count").textContent = selected.size + " selected";
+    document.querySelector('[data-act="start-survey-visuals"]').disabled =
+      !selected.size;
+    scheduleSave();
+    return;
+  }
   if (t.id === "includeBotChat") {
     project.includeBotChat = t.checked;
     scheduleSave();
@@ -5859,6 +6265,12 @@ document.addEventListener("change", (e) => {
       v.patternMode = "separate";
       v.percentBase = "group";
     }
+    if (
+      t.dataset.key === "groupBy" &&
+      getData().kind === "table" &&
+      v.items?.includes(t.value)
+    )
+      v.items = v.items.filter((id) => id !== t.value);
     if (t.dataset.key === "groupBy" && isInterview(getData()))
       changeThemeGrouping(v, t.value);
     else v[t.dataset.key] = t.value;

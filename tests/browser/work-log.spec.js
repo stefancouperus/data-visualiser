@@ -1,3 +1,4 @@
+import { selectSurveyQuestions } from "./exploration-helpers.js";
 import { test, expect } from "@playwright/test";
 import { backupContents } from "./backup-helpers.js";
 test("students revisit calculated findings and add their own interpretation to the project log", async ({
@@ -16,6 +17,7 @@ test("students revisit calculated findings and add their own interpretation to t
   });
   await button("Continue").click();
   await button("Confirm and explore").click();
+  await selectSurveyQuestions(page);
   await button("Save visual").click();
   await page.getByLabel("Visual name").fill("Routes to campus");
   await button("Save to project").click();

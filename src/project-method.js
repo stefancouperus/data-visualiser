@@ -1,3 +1,5 @@
+import { surveySourceQuestion } from "./survey-derived-scope.js";
+
 // Written answers belong to the survey that supplied them. Participant tables
 // support interview comparisons without becoming a survey workspace.
 export function datasetMethod(d, datasets = []) {
@@ -33,7 +35,18 @@ export function currentMethod(p) {
   return projectMethods(p)[0] || "";
 }
 export function workingDatasets(p) {
-  return p.datasets.filter((d) => d.purpose !== "participant-information");
+  return p.datasets.filter((d) => {
+    if (d.purpose === "participant-information") return false;
+    if (d.kind !== "text") return true;
+    return !p.datasets.some((survey) => {
+      if (survey.kind !== "table" || !survey.surveyWorkspace) return false;
+      const sourceQuestion = surveySourceQuestion(d, survey);
+      return (
+        sourceQuestion &&
+        !survey.surveyWorkspace.fields.includes(sourceQuestion)
+      );
+    });
+  });
 }
 export function canImport(method, route) {
   if (!method) return route !== "participant-information";

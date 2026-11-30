@@ -1,3 +1,4 @@
+import { selectSurveyQuestions } from "./exploration-helpers.js";
 import { test, expect } from "@playwright/test";
 import { readFile } from "node:fs/promises";
 
@@ -30,6 +31,7 @@ async function uploadSurvey(page) {
   await page
     .getByRole("button", { name: "Confirm and explore", exact: true })
     .click();
+  await selectSurveyQuestions(page);
 }
 
 async function chooseChart(page, chart) {

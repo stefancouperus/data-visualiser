@@ -378,6 +378,26 @@ export function namedSurveyComparison(fields, question, chosen) {
     return null;
   if (["stack", "gap"].includes(chart) && /count|number/i.test(unit || ""))
     return null;
+  if (!namedChart && !unit && x.type === "number") {
+    if (y.type === "number")
+      return {
+        action: "draw",
+        task: "two",
+        chart: "scatter",
+        x: x.id,
+        y: y.id,
+        measure: "count",
+      };
+    if (["ordered", "category"].includes(y.type))
+      return {
+        action: "draw",
+        task: "group",
+        chart: "box",
+        x: x.id,
+        y: y.id,
+        measure: "count",
+      };
+  }
   return {
     action: "draw",
     task: "group",
@@ -809,6 +829,7 @@ export function groupingRequest(question, groups, current, text) {
       q,
     );
   if (generic) {
+    if (!text) groups = groups.filter(([id]) => !current.items?.includes(id));
     const group =
       groups.find(([id]) => id === current.groupBy) ||
       (groups.length === 1 && groups[0]);

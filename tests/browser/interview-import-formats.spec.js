@@ -1,3 +1,4 @@
+import { enterResearchGoal } from "./exploration-helpers.js";
 import { test, expect } from "@playwright/test";
 import { zipSync, strToU8 } from "fflate";
 import { backupContents } from "./backup-helpers.js";
@@ -35,6 +36,8 @@ async function chooseFiles(page, name, files) {
   await (await pending).setFiles(files);
 }
 async function savedDataset(page) {
+  if (await page.locator(".goal-intro").isVisible())
+    await enterResearchGoal(page);
   const pending = page.waitForEvent("download");
   await button(page, "Save coding project").click();
   const parts = [];
@@ -51,6 +54,7 @@ for (const add of [false, true]) {
       await chooseFiles(page, "Upload uncoded transcripts", [
         textFile("Earlier.txt", "A separate conversation."),
       ]);
+      await enterResearchGoal(page);
       await button(page, "+ Add interview").click();
       await page.getByLabel("What are you adding?").selectOption("coded");
       await chooseFiles(page, "Choose files", [tagFile, wordFile]);
@@ -60,6 +64,7 @@ for (const add of [false, true]) {
     await button(page, "Continue").click();
     await expect(page.locator("#marker0")).toHaveValue("Planning");
     await button(page, "Continue").click();
+    if (!add) await enterResearchGoal(page);
     const d = await savedDataset(page);
     expect(d.sources).toEqual(
       add

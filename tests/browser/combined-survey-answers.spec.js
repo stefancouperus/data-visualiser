@@ -1,3 +1,4 @@
+import { selectSurveyQuestions } from "./exploration-helpers.js";
 import { test, expect } from "@playwright/test";
 
 test("the bot calculates combined survey totals locally and students can choose their own options", async ({
@@ -23,6 +24,7 @@ test("the bot calculates combined survey totals locally and students can choose 
     ),
   });
   await btn(page, "Confirm and explore").click();
+  await selectSurveyQuestions(page);
   await btn(page, "Compare questions by group").click();
   for (const name of ["Lighting", "Space"])
     await page.getByRole("checkbox", { name, exact: true }).check();

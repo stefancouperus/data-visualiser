@@ -100,7 +100,7 @@ export function check(d) {
       .filter((f) => f.type !== "metadata" && f.levels.length > 0)
       .slice(0, 3)
       .map((f) => [f.label, f.levels.slice(0, 3).join(" · ")]),
-  )}${"<details><summary>Seeing question codes or numbers instead of answer text?</summary><p>Use a Qualtrics export with choice text, or add the questionnaire (.qsf) that belongs to this export.</p>" + b("surveylabels", "Add questionnaire labels") + "</details>"}<details><summary>Review fields and import settings</summary>${b("unit", "Change record unit")}${d.fields.map((f) => `<details class="check-item"><summary>${esc(f.label)} <small> · ${esc(f.type)}</small></summary><p>Original column: ${esc(f.raw)}. Example values: ${esc(f.levels.slice(0, 5).join(" · "))}</p>${b("field", "Edit field", "", 'data-field="' + f.id + '"')}</details>`).join("")}<div class="bar">${b("combinetables", "Combine with another table")}${b("exclude", "Exclude records by value")}${b("multi", "Group multiple-answer columns")}${b("tocorpus", "Use a column as written responses")}</div>${d.rules.map((r, i) => `<p>Exclude ${esc(d.fields.find((f) => f.id === r.field)?.label)} = ${esc(r.value)} ${b("delrule", "Remove", "plain", 'data-i="' + i + '"')}</p>`).join("")}</details></section>`;
+  )}${"<details><summary>Seeing question codes or numbers instead of answer text?</summary><p>Use a Qualtrics export with choice text, or add the questionnaire (.qsf) that belongs to this export.</p>" + b("surveylabels", "Add questionnaire labels") + "</details>"}<details><summary>Review fields and import settings</summary>${b("unit", "Change record unit")}${d.fields.map((f) => `<details class="check-item"><summary>${esc(f.label)} <small> · ${esc(f.type)}</small></summary><p>Original column: ${esc(f.raw)}. Example values: ${esc(f.levels.slice(0, 5).join(" · "))}</p>${b("field", "Edit field", "", 'data-field="' + f.id + '"')}</details>`).join("")}<div class="bar">${b("combinetables", "Combine with another table")}${b("exclude", "Exclude records by value")}${b("multi", "Group multiple-answer columns")}${b("tocorpus", "Mark a column as written answers")}</div>${d.rules.map((r, i) => `<p>Exclude ${esc(d.fields.find((f) => f.id === r.field)?.label)} = ${esc(r.value)} ${b("delrule", "Remove", "plain", 'data-i="' + i + '"')}</p>`).join("")}</details></section>`;
 }
 export function available(d, v) {
   if (d.kind === "text" && v.task === "words") return ["table"];
@@ -136,7 +136,7 @@ export function available(d, v) {
   const x = d.fields.find((f) => f.id === v.x),
     y = d.fields.find((f) => f.id === v.y);
   if (!x) return ["table"];
-  if (x.type === "text") return ["excerpts"];
+  if (x.type === "text" || x.roles?.includes("open")) return ["excerpts"];
   if (v.task === "one" && x.type === "number")
     return ["hist", "box", "bars", "dots", "table"];
   const c = ["bars", "dots", "table"];
@@ -159,6 +159,49 @@ function answerMatrix(d, v) {
 function themeMatrix(d, v) {
   return isInterview(d) && v.task === "patterns" && v.patternMode === "sources";
 }
+// The full renderer also supports figures from earlier projects and explicit
+// chart requests. Offer the clearest choices for the current question first.
+export function chartChoices(d, v, compatible = available(d, v)) {
+  let choices;
+  if (answerMatrix(d, v)) choices = ["grid", "dots", "stack", "table"];
+  else if (themeMatrix(d, v)) {
+    const contribution =
+      (v.groupBy ? v.themeUnit : v.sourceMeasure) === "themeShare";
+    const single = d.sources.length === 1 || v.filter === "source";
+    choices = contribution
+      ? ["stack", "grid", "dots", "table"]
+      : single
+        ? ["bars", "table"]
+        : ["grid", "dots", "table"];
+  } else if (v.task === "patterns") choices = ["bars", "dots", "table"];
+  else if (d.kind === "text")
+    choices = v.task === "one" ? ["bars", "excerpts", "table"] : compatible;
+  else {
+    const x = d.fields.find((f) => f.id === v.x);
+    const y = d.fields.find((f) => f.id === v.y);
+    if (v.task === "model" || !x) choices = compatible;
+    else if (x.type === "text" || x.roles?.includes("open"))
+      choices = ["excerpts"];
+    else if (v.task === "one")
+      choices =
+        x.type === "number"
+          ? ["hist", "box", "table"]
+          : ["bars", "dots", "table"];
+    else if (y?.type === "number" && ["date", "number"].includes(x.type))
+      choices = x.type === "date" ? ["scatter", "line"] : ["scatter"];
+    else if (supportsBoxPlot(x, y, v.task)) choices = ["box", "table"];
+    else
+      choices = [
+        ...(v.task === "group" && x.levels.length <= 6 ? ["stack"] : []),
+        "grid",
+        "dots",
+        "gap",
+        "table",
+      ];
+  }
+  const offered = choices.filter((id) => compatible.includes(id));
+  return offered.length ? offered : compatible;
+}
 export function adaptChart(d, view, options = available(d, view)) {
   if (options.includes(view.chart)) return "";
   if (
@@ -170,7 +213,7 @@ export function adaptChart(d, view, options = available(d, view)) {
     view.measure = "percent";
     return "The gap chart needs two groups with usable answers. Stacked bars now show the percentages within each group.";
   }
-  view.chart = options[0];
+  view.chart = chartChoices(d, view, options)[0];
   return "";
 }
 function patternPicker(d, v, i, staged) {
@@ -187,7 +230,10 @@ function patternPicker(d, v, i, staged) {
   };
   const choices = withRoles(rawChoices, "outcome");
   const noun = text ? "themes" : "questions";
-  const groups = withRoles(groupChoices(d, items), "grouping");
+  const groups = withRoles(
+    groupChoices(d, !text && items.length > 1 ? [] : items),
+    "grouping",
+  );
   const comparingThemes = themeMatrix(d, v);
   const grouping = select(
     "groupBy",
@@ -292,9 +338,9 @@ const chartLabels = {
   table: "Table",
   stack: "Shares",
   grid: "Heatmap",
-  hist: "Ranges",
-  scatter: "Points",
-  line: "Lines",
+  hist: "Histogram",
+  scatter: "Scatterplot",
+  line: "Line chart",
   small: "Panels",
   presence: "Presence",
   excerpts: "Passages",
@@ -345,8 +391,34 @@ function comparisonChartTools(options, view, i, interview) {
     })
     .join("")}</div>`;
 }
-function chartTools(options, current, i) {
-  return `<div class="chart-tools" role="group" aria-label="Change visualisation">${options.map((key) => b("charttype", icon(key) + "<span>" + esc(chartLabels[key]) + "</span>", "", `data-i="${i}" data-chart="${key}" aria-label="${esc(kinds[key])}" title="${esc(kinds[key])}" aria-pressed="${current === key}"`)).join("")}</div>`;
+function chartHint(key, d, v) {
+  if (answerMatrix(d, v)) {
+    if (key === "stack" && v.percentBase === "answer")
+      return "Each bar shows which groups made up the people who gave one answer.";
+    return surveyChartHints[key];
+  }
+  if (themeMatrix(d, v)) return interviewChartHints[key];
+  const hints = {
+    bars: "Compare amounts by reading bar lengths from the same starting point.",
+    dots: "Compare values by their positions on the same scale.",
+    stack:
+      "Read each segment as a share of the people who answered within that group.",
+    grid: "Scan the rows and columns for larger and smaller values.",
+    hist: "See where numerical answers cluster and how widely they spread.",
+    box: "Compare the middle answer, the middle half and the full range of numerical answers.",
+    scatter:
+      "Each point pairs two values from one record. Look for clusters or a relationship.",
+    line: "Follow the values in order along the horizontal axis.",
+    gap: "Compare two groups’ percentages for each answer.",
+    presence: "See which themes appear in each interview.",
+    small: "Compare groups in separate panels with a common scale.",
+    table: "Read the exact values for this selection.",
+    excerpts: "Read the words people used in their original context.",
+  };
+  return hints[key] || "";
+}
+function chartTools(options, current, i, d, v) {
+  return `<div class="chart-tools" role="group" aria-label="Change visualisation">${options.map((key) => b("charttype", icon(key) + "<span>" + esc(chartLabels[key]) + "</span>", "", `data-i="${i}" data-chart="${key}" aria-label="${esc(kinds[key])}" title="${esc(chartHint(key, d, v))}" aria-pressed="${current === key}"`)).join("")}</div>`;
 }
 function groupingSelect(key, label, options, value) {
   // A restored view can still refer to an old multiple-answer grouping.
@@ -533,8 +605,10 @@ export function panel(
             f.levels.length,
         ),
     choices = fields.map((f) => [f.id, f.label]);
-  const options = available(d, v);
-  const changedChart = adaptChart(d, v, options);
+  const compatible = available(d, v);
+  const changedChart = adaptChart(d, v, compatible);
+  const options = chartChoices(d, v, compatible);
+  if (!options.includes(v.chart)) options.push(v.chart);
   const meta = text
     ? [...new Set(Object.values(d.metadata || {}).flatMap(Object.keys))]
     : [];
@@ -545,23 +619,17 @@ export function panel(
         : Object.values(d.metadata || {}).map((m) => m[v.filter])
       : optionLevels(d.fields.find((f) => f.id === v.filter))
     : [];
-  let readingHint = "";
+  let readingHint = chartHint(v.chart, d, v);
   if (v.task === "words")
     readingHint =
       "Select a word to read where it appears. A word repeated by one person can be frequent across the whole selection.";
   else if (v.task === "patterns" && v.items?.length)
-    readingHint =
-      "Click a " +
+    readingHint +=
+      " Select a " +
       (v.chart === "grid" ? "cell" : "row") +
       " to read the " +
       (text ? "passages" : "responses") +
       " behind it.";
-  else if (options.includes("gap") && v.chart !== "gap")
-    readingHint =
-      "Try Gap chart under Chart type to see how far apart the two groups are on each answer.";
-  else if (options.includes("box") && v.chart !== "box")
-    readingHint =
-      "Try Box plot under Chart type to see the middle answer and how widely the answers vary.";
   if (changedChart) readingHint = changedChart;
   const interviewMatrix = themeMatrix(d, v);
   const matrix = answerMatrix(d, v) || interviewMatrix;
@@ -581,10 +649,10 @@ export function panel(
       : "";
   const chartPicker =
     !matrix && options.length > 1
-      ? `<details class="chart-picker"><summary aria-label="Chart type · ${esc(kinds[v.chart])}">${icon(v.chart)} Chart type · ${esc(chartLabels[v.chart])}</summary>${chartTools(options, v.chart, i)}</details>`
+      ? `<details class="chart-picker"><summary aria-label="Chart type · ${esc(kinds[v.chart])}">${icon(v.chart)} Chart type · ${esc(chartLabels[v.chart])}</summary>${chartTools(options, v.chart, i, d, v)}</details>`
       : "";
-  return `<section class="plotcard ${comparing ? "comparison-card" : "explore-card"}" data-panel="${i}">${comparing ? `<div class="view-heading"><h2>${side} view</h2><span>${esc(kinds[v.chart])}</span></div><details data-chart-options="edit-${i}"><summary>Change ${side.toLowerCase()} view</summary>` : ""}
-  <div class="selection-editor">${compareEntry}${confirmedName ? `<div class="topline"><p><strong>Confirmed selection</strong><br>${esc(confirmedName)}</p>${b("editselection", "Change selection", "", "data-i=" + i)}</div>` : selectionControls(d, draft || v, i, !!draft)}</div>
+  return `<section class="plotcard ${comparing ? "comparison-card" : "explore-card"}${!comparing && confirmedName && !text ? " survey-figure-ready" : ""}" data-panel="${i}">${comparing ? `<div class="view-heading"><h2>${side} view</h2><span>${esc(kinds[v.chart])}</span></div><details data-chart-options="edit-${i}"><summary>Change ${side.toLowerCase()} view</summary>` : ""}
+  <div class="selection-editor">${confirmedName && !text ? "" : compareEntry}${confirmedName ? `<div class="topline"><p><strong>${text ? "Confirmed selection" : "In this figure"}</strong><br>${esc(confirmedName)}</p>${b("editselection", d.kind === "table" ? "Adjust this view" : "Change selection", "", "data-i=" + i)}</div>` : selectionControls(d, draft || v, i, !!draft)}</div>
   ${comparing ? "</details>" : ""}
   <div class="live-figure"><div class="figure-toolbar"><strong tabindex="-1" id="figure-heading${i}">Current visual</strong><div class="figure-actions">${chartPicker}${b("editfigure", icon("edit") + " Edit visual", "", 'data-i="' + i + '"')}${b("savevisual", icon("save") + " Save visual", "", 'data-i="' + i + '"')}</div>
   </div>${matrix ? comparisonChartTools(options, v, i, interviewMatrix) : ""}<div class="figure-stage"><div class="graphic" id="graphic${i}"></div></div>${readingHint ? "<small>" + readingHint + "</small>" : ""}<div id="modeldetails${i}"></div><div class="figure-evidence action-row">${matrix && v.items?.length ? b("botpatterns", icon("bot") + " Spot patterns", "", 'data-i="' + i + '"') : ""}${b("describechart", icon("bot") + " Ask about this visual", "", 'data-i="' + i + '"')}${text ? b("passages", d.openAnswers ? "Read and code written answers" : "Read and code passages", "", 'data-i="' + i + '"') : b("answers", "Read underlying responses", "", 'data-i="' + i + '"')}</div></div>

@@ -1,3 +1,4 @@
+import { enterResearchGoal } from "./exploration-helpers.js";
 import { backupContents, openBackup } from "./backup-helpers.js";
 import { test, expect } from "@playwright/test";
 
@@ -105,6 +106,7 @@ test("two named interviews yield an editable, recoverable draft and the approved
   const picked = page.waitForEvent("filechooser");
   await button(page, "Upload uncoded transcripts").click();
   await (await picked).setFiles(examples);
+  await enterResearchGoal(page);
   await button(page, "Data bot").click();
   await page
     .locator("#question")
@@ -218,6 +220,7 @@ test("the bot asks who the second interview is before sending passages", async (
   const files = page.waitForEvent("filechooser");
   await button(page, "Upload uncoded transcripts").click();
   await (await files).setFiles(examples);
+  await enterResearchGoal(page);
   await button(page, "Data bot").click();
   await page
     .locator("#question")

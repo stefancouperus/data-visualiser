@@ -1,3 +1,4 @@
+import { selectSurveyQuestions } from "./exploration-helpers.js";
 import { test, expect } from "@playwright/test";
 import { backupContents } from "./backup-helpers.js";
 
@@ -34,6 +35,7 @@ test("Qualtrics previews need an explicit reversible choice, and joint counts us
   await btn(previews, "Exclude previews").click();
   await expect(previews).toContainText("are excluded");
   await btn(page, "Confirm and explore").click();
+  await selectSurveyQuestions(page);
   await btn(page, "Compare questions by group").click();
   for (const name of ["Ferries", "Buses"])
     await page.getByRole("checkbox", { name, exact: true }).check();

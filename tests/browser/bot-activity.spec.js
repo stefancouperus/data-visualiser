@@ -1,3 +1,7 @@
+import {
+  enterResearchGoal,
+  selectSurveyQuestions,
+} from "./exploration-helpers.js";
 import { test, expect } from "@playwright/test";
 
 const ask = "https://tutor.example.test/ask";
@@ -46,6 +50,7 @@ test("chat activity stays visible when closed, respects reduced motion and clear
     "StartDate,EndDate,Q1\nStart Date,End Date,Do you feel heard?\n2026,2026,Yes\n2026,2026,No",
   );
   await button(page, "Confirm and explore").click();
+  await selectSurveyQuestions(page);
   const nav = button(page, "Data bot"),
     panel = page.locator("#data-bot");
   await nav.click();
@@ -101,7 +106,9 @@ test("a failed survey role request clears activity and leaves the form usable", 
     "Trust,Year\nHigh,First\nLow,Second\nHigh,Second",
   );
   await button(page, "Continue").click();
-  await button(page, "Choose question roles").click();
+  await button(page, "Confirm and explore").click();
+  await enterResearchGoal(page);
+  await button(page, "Set question roles").click();
   await page
     .getByLabel("What do you want to find out?")
     .fill("Does trust differ by year?");
@@ -133,6 +140,7 @@ test("codebook and coding activity report the current task and stop on pause or 
       (_, i) => "Passenger " + (i + 1) + " waited at the station.",
     ).join("\n"),
   );
+  await enterResearchGoal(page);
   await page
     .getByRole("button", { name: "Extract labels from a codebook" })
     .click();

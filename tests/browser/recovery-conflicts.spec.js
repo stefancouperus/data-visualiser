@@ -30,6 +30,10 @@ async function openSharedSurvey(first, context) {
     "Cohort",
   );
   const view = newView(survey);
+  survey.surveyWorkspace = {
+    stage: "visual",
+    fields: survey.fields.map((f) => f.id),
+  };
   const project = {
     ...fresh(),
     name: "Shared survey",

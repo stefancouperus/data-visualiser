@@ -1,3 +1,7 @@
+import {
+  enterResearchGoal,
+  selectSurveyQuestions,
+} from "./exploration-helpers.js";
 import { test, expect } from "@playwright/test";
 
 const gateway = "https://tutor.example.test";
@@ -16,6 +20,7 @@ async function openSurveyChat(page) {
     ),
   });
   await page.getByRole("button", { name: "Confirm and explore" }).click();
+  await selectSurveyQuestions(page);
   await page.getByRole("button", { name: "Data bot", exact: true }).click();
   return page.locator("#data-bot");
 }
@@ -67,6 +72,9 @@ test("a new student unlocks the panel before seeing the optional focus prompt an
   await panel.getByRole("button", { name: /unlock/i }).click();
 
   await expect(panel.locator("#course")).toBeHidden();
+  await panel
+    .getByRole("button", { name: "Add research question or puzzle" })
+    .click();
   const puzzle = panel.getByLabel(/research question or puzzle/i);
   await expect(puzzle).toBeVisible();
   await expect(panel.locator("#question")).toBeVisible();
@@ -131,6 +139,9 @@ test("students can add their research question and inspect help modes with mouse
   await panel.getByRole("button", { name: /unlock/i }).click();
   const focus =
     "Does access to student representatives affect whether students feel heard?";
+  await panel
+    .getByRole("button", { name: "Add research question or puzzle" })
+    .click();
   await panel.getByLabel(/research question or puzzle/i).fill(focus);
   await panel.getByRole("button", { name: "Save", exact: true }).click();
 
@@ -213,6 +224,7 @@ test("interview coding requests in chat open the requested scope for confirmatio
       buffer: Buffer.from("We joined the public meeting at " + name + "."),
     })),
   );
+  await enterResearchGoal(page);
   await page.getByRole("button", { name: "Data bot", exact: true }).click();
   const panel = page.locator("#data-bot");
   for (const [request, scope] of [

@@ -1,3 +1,4 @@
+import { enterResearchGoal } from "./exploration-helpers.js";
 import { backupContents } from "./backup-helpers.js";
 import { test, expect } from "@playwright/test";
 import { fresh } from "../../src/project.js";
@@ -14,6 +15,7 @@ async function importFiles(page, files, button) {
   const chooser = page.waitForEvent("filechooser");
   await page.getByRole("button", { name: button }).click();
   await (await chooser).setFiles(files);
+  if (button !== "Open a saved project") await enterResearchGoal(page);
   await expect(page.locator(".iv-paper")).toBeVisible();
 }
 async function openProject(page, project) {

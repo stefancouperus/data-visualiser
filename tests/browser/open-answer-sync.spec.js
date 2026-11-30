@@ -1,3 +1,4 @@
+import { selectSurveyQuestions } from "./exploration-helpers.js";
 import { test, expect } from "@playwright/test";
 import { fresh } from "../../src/project.js";
 import { makeTable } from "../../src/import.js";
@@ -19,8 +20,13 @@ test("QSF labels, exclusions and restored respondents keep their original writte
   );
   setQuestionRoles(table.fields[0], ["open"]);
   const v = newView(table);
+  table.surveyWorkspace = {
+    stage: "visual",
+    fields: table.fields.map((f) => f.id),
+  };
   const project = {
     ...fresh(),
+    confirmed: [table.id],
     active: table.id,
     datasets: [table],
     views: [v, structuredClone(v)],
@@ -41,7 +47,16 @@ test("QSF labels, exclusions and restored respondents keep their original writte
       buffer: Buffer.from(JSON.stringify(data)),
     });
   };
+  async function explore() {
+    if (await button("Explore").isEnabled()) await button("Explore").click();
+    else {
+      await button("Confirm and explore").click();
+      if (await page.locator(".goal-intro").isVisible())
+        await selectSurveyQuestions(page);
+    }
+  }
   async function code(source, label) {
+    await explore();
     await button("Read and code answers").click();
     await page.locator("#passlist").getByLabel(source, { exact: true }).check();
     await page.getByLabel("Code to apply").fill(label);
@@ -50,8 +65,10 @@ test("QSF labels, exclusions and restored respondents keep their original writte
   }
   await page.goto("./");
   await load("Open a saved project", "priorities.json", project);
+  await expect(page.locator("#graphic0")).toBeVisible();
   await code("Record 1", "Libraries");
   await code("Record 2", "Services");
+  await button("Check").click();
   await openDetails("Seeing question codes or numbers");
   await load("Add questionnaire labels", "questionnaire.qsf", {
     SurveyElements: [
@@ -72,6 +89,10 @@ test("QSF labels, exclusions and restored respondents keep their original writte
     ],
   });
   await button("Use these labels").click();
+  // Adding a questionnaire after exploration keeps the original survey and its coding.
+  const labelledSurvey = await page.getByLabel("Current dataset").inputValue();
+  expect(labelledSurvey).not.toBe(table.id);
+  await explore();
   await button("Read and code answers").click();
   await expect(page.locator("#passlist .excerpt").first()).toContainText(
     "Libraries",
@@ -85,12 +106,14 @@ test("QSF labels, exclusions and restored respondents keep their original writte
     ["First year", "Second year"],
   );
   await filter.selectOption("");
-  await page.getByLabel("Current dataset").selectOption(table.id);
+  await page.getByLabel("Current dataset").selectOption(labelledSurvey);
+  await button("Check").click();
   await openDetails("Review fields and import settings");
   await button("Exclude records by value").click();
   await page.locator("#excludeField").selectOption({ label: "Study year" });
   await page.locator("#excludeValue").fill("Second year");
   await button("Apply").click();
+  await explore();
   await button("Read and code answers").click();
   await expect(page.getByRole("dialog")).toContainText(
     "1 of 1 included respondents answered",
@@ -106,15 +129,23 @@ test("QSF labels, exclusions and restored respondents keep their original writte
   for await (const chunk of await (await down).createReadStream())
     chunks.push(chunk);
   const backup = backupContents(Buffer.concat(chunks));
-  expect(backup.datasets).toHaveLength(2);
-  const data = backup.datasets[1];
+  expect(backup.datasets).toHaveLength(4);
+  const data = backup.datasets.find(
+    (set) => set.openAnswers?.survey === labelledSurvey,
+  );
+  const original = backup.datasets.find(
+    (set) => set.openAnswers?.survey === table.id,
+  );
+  expect(original.passages.flatMap((p) => p.codes)).toContain("Services");
   expect(data.metadata["Record 1"]).toEqual({ "Study year": "First year" });
   expect(data.excludedWrittenPassages[0].codes).toEqual(["Services"]);
   await page.goto("./");
   await load("Open a saved project", "saved.json", backup);
-  await page.getByLabel("Current dataset").selectOption(table.id);
+  await page.getByLabel("Current dataset").selectOption(labelledSurvey);
+  await button("Check").click();
   await openDetails("Review fields and import settings");
   await button("Remove").click();
+  await explore();
   await button("Read and code answers").click();
   await expect(page.getByRole("dialog")).toContainText(
     "2 of 3 included respondents answered",
@@ -127,5 +158,5 @@ test("QSF labels, exclusions and restored respondents keep their original writte
   );
   await expect(
     page.getByLabel("Current dataset").locator("option"),
-  ).toHaveCount(2);
+  ).toHaveCount(4);
 });

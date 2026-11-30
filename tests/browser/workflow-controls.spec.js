@@ -1,3 +1,7 @@
+import {
+  enterResearchGoal,
+  selectSurveyQuestions,
+} from "./exploration-helpers.js";
 import { test, expect } from "@playwright/test";
 
 const button = (scope, name) =>
@@ -26,6 +30,7 @@ test("each visual keeps its own evidence action, and its read-only dialogue has 
     "StartDate,EndDate,Q1\nStart Date,End Date,Which method did you choose?\n2026,2026,Interview\n2026,2026,Survey",
   );
   await button(page, "Confirm and explore").click();
+  await selectSurveyQuestions(page);
   await button(
     page.locator(".live-figure"),
     "Read underlying responses",
@@ -58,6 +63,7 @@ test("on a narrow screen, the long codebook scrolls independently of its approva
     "Interview.txt",
     "The conversation lasted an hour.",
   );
+  await enterResearchGoal(page);
   await button(page, "Enter labels manually").click();
   const dialog = page.getByRole("dialog");
   const fields = dialog.locator("[data-label]");

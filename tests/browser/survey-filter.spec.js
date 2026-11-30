@@ -1,3 +1,4 @@
+import { selectSurveyQuestions } from "./exploration-helpers.js";
 import { test, expect } from "@playwright/test";
 import { makeTable } from "../../src/import.js";
 import { fresh } from "../../src/project.js";
@@ -102,6 +103,7 @@ test("the bot filters an existing grouped chart using its displayed cohort, with
   const click = (name) =>
     page.getByRole("button", { name, exact: true }).click();
   await click("Confirm and explore");
+  await selectSurveyQuestions(page);
   await click("Data bot");
   async function ask(s) {
     await page.locator("#question").fill(s);
@@ -176,5 +178,6 @@ test("applying a QSF after exclusions creates a labelled copy of the same respon
   );
   await click("Use these labels");
   await click("Confirm and explore");
+  await selectSurveyQuestions(page);
   await expect(page.locator("#graphic0")).toContainText("2 valid of 2");
 });

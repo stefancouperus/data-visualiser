@@ -11,6 +11,7 @@ import {
 } from "./label-appearance.js";
 import { esc } from "./chart.js";
 import { botSession } from "./bot-access.js";
+import { focusLimit } from "./research-focus.js";
 import {
   bindSampleLabelEditor,
   reviewVocabulary,
@@ -381,8 +382,14 @@ function codingScope(
         ? '<div id="iv-question-context" hidden><label class="tick"><input type="checkbox" id="iv-use-questions" checked>Include the preceding interviewer questions as context</label><details><summary>See which questions will accompany the answers</summary><small>Only a selected answer can be coded or quoted. Untick the option above to send answers alone.</small><div data-question-examples></div></details></div>'
         : "") +
       (!resuming
-        ? '<label>What should the bot look for? (optional)<input id="iv-focus" maxlength="600" value="' +
-          esc(d.coding?.focus || api.focus()) +
+        ? '<label>What should the bot look for? (optional)<input id="iv-focus" maxlength="' +
+          focusLimit +
+          '" value="' +
+          esc(
+            d.coding?.focus === d.coding?.projectFocusAtCoding
+              ? api.focus()
+              : d.coding?.focus || api.focus(),
+          ) +
           '"></label>'
         : ""),
     () => {
@@ -700,7 +707,11 @@ export async function interviewAction(act, el, d, api) {
       return;
     if (!resuming) {
       if (sample && !s.established) s.method = "inductive";
-      d.coding = { ...d.coding, focus: selection.focus };
+      d.coding = {
+        ...d.coding,
+        focus: selection.focus,
+        projectFocusAtCoding: api.focus(),
+      };
       s.draft = {
         source: s.source,
         sources: selection.sources,

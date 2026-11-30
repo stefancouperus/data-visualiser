@@ -20,6 +20,7 @@ const roles = [
     "Respondents answer in their own words. You can also tick any of the three roles above.",
   ],
 ];
+export { roles as surveyRoles };
 const fieldsFor = (d) => d.fields.filter((f) => f.type !== "metadata");
 export function confirmedRoles(d) {
   return d.fields

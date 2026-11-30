@@ -2,6 +2,7 @@ import {
   fillCheckboxField,
   restoreLegacyCheckboxes,
 } from "./survey-answers.js";
+import { restoreSurveyWorkspace } from "./survey-workspace.js";
 import { readFocus } from "./research-focus.js";
 import { readTutorHistory } from "./tutor-history.js";
 export { linkage } from "./participant-links.js";
@@ -123,6 +124,7 @@ export function verifyProject(p) {
     throw Error(
       "The project file contains incomplete views or duplicate datasets. Open another saved copy.",
     );
+  for (const dataset of p.datasets) restoreSurveyWorkspace(p, dataset);
   // Earlier versions displayed the same ranked word counts as a cloud.
   // Reopen every stored view as a table, keeping its original evidence scope.
   const views = [
@@ -328,6 +330,7 @@ export function settingsProject(p) {
           rules: d.rules,
           ...(d.previewDecision && { previewDecision: d.previewDecision }),
           explanation: d.explanation,
+          ...(d.surveyWorkspace && { surveyWorkspace: d.surveyWorkspace }),
           fields: d.fields.map(({ levels, ...f }) => ({
             ...f,
             levels: f.type === "ordered" || f.checkboxIndicators ? levels : [],
@@ -417,6 +420,9 @@ export function reattach(settings, actual) {
       }));
       d.rules = saved.rules;
       d.explanation = saved.explanation;
+      if (saved.surveyWorkspace)
+        d.surveyWorkspace = structuredClone(saved.surveyWorkspace);
+      else delete d.surveyWorkspace;
     }
     return d;
   });

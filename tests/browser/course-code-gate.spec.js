@@ -1,3 +1,4 @@
+import { enterResearchGoal } from "./exploration-helpers.js";
 import { test, expect } from "@playwright/test";
 
 const gateway = "https://tutor.example.test";
@@ -17,6 +18,7 @@ async function openInterviews(page) {
   await (
     await picker
   ).setFiles(textFile("Interview.txt", "I cycled to the station."));
+  await enterResearchGoal(page);
 }
 
 async function expectCodeAlone(dialog) {

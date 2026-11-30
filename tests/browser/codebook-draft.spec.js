@@ -1,3 +1,4 @@
+import { enterResearchGoal } from "./exploration-helpers.js";
 import { backupContents, openBackup } from "./backup-helpers.js";
 import { test, expect } from "@playwright/test";
 
@@ -25,6 +26,7 @@ async function upload(
     .getByRole("button", { name: /Upload uncoded transcripts/ })
     .click();
   await (await choose).setFiles(file("Travel.txt", transcript));
+  await enterResearchGoal(page);
 }
 async function savedProject(page, asFile = false) {
   const pending = page.waitForEvent("download");

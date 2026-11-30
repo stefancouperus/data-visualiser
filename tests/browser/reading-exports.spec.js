@@ -1,3 +1,4 @@
+import { enterResearchGoal } from "./exploration-helpers.js";
 import { backupContents } from "./backup-helpers.js";
 import { test, expect } from "@playwright/test";
 import { mkdir, writeFile } from "node:fs/promises";
@@ -30,6 +31,7 @@ test("a transcript folder can be imported, expanded with another folder, and sha
   await expect(page.getByRole("dialog")).toContainText("2 transcript");
   await expect(page.getByRole("dialog")).toContainText("1 other file");
   await button("Import transcripts").click();
+  await enterResearchGoal(page);
   await expect(page.getByText("0 of 2 interviews checked")).toBeVisible();
   await button("+ Add interview").click();
   await page.getByLabel("What are you adding?").selectOption("folder-text");
@@ -104,6 +106,7 @@ test("a shared coloured Word interview reopens with overlapping comment labels a
   ).toBeVisible();
   await button("Continue").click();
   await button("Continue").click();
+  await enterResearchGoal(page);
   await expect(page.locator(".iv-text")).toContainText("the bus to work");
   const save = page.waitForEvent("download");
   await button("Save coding project").click();
@@ -178,6 +181,7 @@ for (const legacy of [false, true])
         page.getByLabel("comment: CODE: Mode; transport", { exact: true }),
       ).toHaveValue("Mode; transport");
       await button("Continue").click();
+      await enterResearchGoal(page);
       await expect(
         page
           .locator(".iv-passage")
@@ -251,6 +255,7 @@ for (const legacy of [false, true]) {
       ).setFiles({ name, mimeType: blob.type, buffer: Buffer.from(bytes) });
       await button("Continue").click();
       await button("Continue").click();
+      await enterResearchGoal(page);
       await expect(page.locator(".iv-paper")).toContainText(
         (legacy ? 2 : 3) + " of 4 passages included for coding",
       );

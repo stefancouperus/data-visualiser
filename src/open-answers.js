@@ -1,4 +1,8 @@
 // Written answers retain the original row identities when exclusions remove rows.
+import {
+  syncHistoricalSurveyGroups,
+  surveySourceQuestion,
+} from "./survey-derived-scope.js";
 import { recordEligibility } from "./survey-answers.js";
 import { corpus, texts, uid } from "./import.js";
 import { groupChoices } from "./patterns.js";
@@ -19,7 +23,13 @@ export function setQuestionRoles(field, roles) {
 
 function groupFields(survey, key) {
   const available = new Set(groupChoices(survey).map(([id]) => id));
-  return survey.fields.filter((f) => f.id !== key && available.has(f.id));
+  const selected = survey.surveyWorkspace?.fields;
+  return survey.fields.filter(
+    (f) =>
+      f.id !== key &&
+      available.has(f.id) &&
+      (!selected?.length || selected.includes(f.id)),
+  );
 }
 
 function hasCoding(entries) {
@@ -189,12 +199,17 @@ export function refreshWrittenAnswers(project, survey) {
   const sets = project.datasets.filter(
     (d) => d.openAnswers?.survey === survey.id && !d.openAnswers.snapshot,
   );
-  if (!sets.length) return;
+  const historical = project.datasets.filter(
+    (d) => !sets.includes(d) && surveySourceQuestion(d, survey),
+  );
+  if (!sets.length && !historical.length) return;
   const scope = selectedScope(survey);
   // Rows of an imported survey stay in order. A newly labelled survey is a new
   // object. Only changes affecting the open question or its groups need a scan.
   const state = JSON.stringify([
     scope,
+    survey.surveyWorkspace?.fields,
+    historical.map((d) => d.id),
     sets.map((d) => d.id),
     survey.fields.map((f) => [
       f.id,
@@ -205,6 +220,7 @@ export function refreshWrittenAnswers(project, survey) {
     ]),
   ]);
   if (lastSync.get(survey) === state) return;
+  if (historical.length) syncHistoricalSurveyGroups(project, survey);
   for (const key of new Set(sets.map((d) => d.openAnswers.field))) {
     const field = survey.fields.find((f) => f.id === key);
     if (!field) continue;

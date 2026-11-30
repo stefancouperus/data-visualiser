@@ -1,3 +1,8 @@
+import {
+  enterResearchGoal,
+  selectSurveyQuestions,
+  chooseAllSurveyQuestions,
+} from "./exploration-helpers.js";
 import { backupContents } from "./backup-helpers.js";
 import { test, expect } from "@playwright/test";
 import { zipSync, strToU8 } from "fflate";
@@ -16,6 +21,8 @@ async function upload(page, route, name, data) {
   });
 }
 async function finishInterviews(page) {
+  if (await page.locator(".goal-intro").isVisible())
+    await enterResearchGoal(page);
   while (
     await page
       .getByRole("button", {
@@ -56,6 +63,7 @@ test("survey review, comparison, project save and figure export", async ({
   );
   await page.getByRole("button", { name: "Continue", exact: true }).click();
   await page.getByRole("button", { name: "Confirm and explore" }).click();
+  await selectSurveyQuestions(page);
   await expect(page.locator("#graphic0 svg")).toBeVisible();
   await page
     .getByRole("button", { name: "Compare two views", exact: true })
@@ -101,6 +109,7 @@ test("Word comments and highlights map to the same source passage", async ({
   await page.getByRole("button", { name: "Continue" }).click();
   await page.getByLabel("colour: yellow").fill("Time");
   await page.getByRole("button", { name: "Continue" }).click();
+  await enterResearchGoal(page);
   await expect(page.getByRole("main")).toContainText("1 passages");
   await expect(page.locator("main .scroll")).toContainText("Time");
   await expect(page.locator("main .scroll")).toContainText("Work");
@@ -136,6 +145,7 @@ test("ordinary overlapping Word comments stay on one original passage through co
   await page.getByLabel("In the transcript text, next to the passages").check();
   await btn("Continue").click();
   await btn("Continue").click();
+  await enterResearchGoal(page);
   await expect(page.locator(".iv-passage")).toHaveCount(2);
   const paragraphs = page.locator(".iv-passage [data-iv-text]");
   await expect(paragraphs.first()).toHaveText("We need access and support.");
@@ -191,6 +201,7 @@ test("Taguette all-highlights export keeps source and joint labels", async ({
     "taguette.docx",
     zipSync({ "word/document.xml": strToU8(xml) }),
   );
+  await enterResearchGoal(page);
   await expect(page.locator("main .scroll")).toContainText("Interview 2");
   await expect(page.locator("main .scroll")).toContainText("Work; Time");
 });
@@ -211,6 +222,7 @@ test("spreadsheet source mapping imports coded excerpts", async ({ page }) => {
   );
   await page.getByRole("button", { name: "Continue", exact: true }).click();
   await page.getByRole("button", { name: "Continue", exact: true }).click();
+  await enterResearchGoal(page);
   await expect(page.locator("main .scroll")).toContainText("Time; Work");
   await expect(page.locator("main .scroll")).toContainText("Planning");
 });
@@ -255,6 +267,7 @@ test("a recognised two-header survey opens immediately and the tutor draws sugge
   );
   await expect(page.getByText(/2 response records/)).toBeVisible();
   await page.getByRole("button", { name: "Confirm and explore" }).click();
+  await selectSurveyQuestions(page);
   await page.getByRole("button", { name: "Data bot", exact: true }).click();
   const prompt = page.locator("#question");
   const send = page.getByRole("button", { name: "Send", exact: true });
@@ -325,6 +338,7 @@ test("questionnaire labels reach charts and the bot can move, resize and dock", 
   });
   await page.getByRole("button", { name: "Use these labels" }).click();
   await page.getByRole("button", { name: "Confirm and explore" }).click();
+  await selectSurveyQuestions(page);
   await expect(page.locator("#graphic0")).toContainText("Definitely");
   await expect(page.locator("#graphic0")).toContainText("Would you vote?");
   await page
@@ -382,6 +396,7 @@ test("an informal comparison draws the attitude question by preferences mentione
     "StartDate,EndDate,Q1,Q2\nStart Date,End Date,I prefer...,Should specialists decide?\n2026,2026,Cats,Agree\n2026,2026,Dogs,Strongly agree\n2026,2026,Both,Disagree\n2026,2026,Neither,Agree\n",
   );
   await page.getByRole("button", { name: "Confirm and explore" }).click();
+  await selectSurveyQuestions(page);
   await page.getByRole("button", { name: "Data bot", exact: true }).click();
   await page
     .locator("#question")
@@ -398,7 +413,7 @@ test("an informal comparison draws the attitude question by preferences mentione
   );
 });
 
-test("all survey chart families, regression, filters, comparison controls and figure outputs", async ({
+test("curated survey figures, regression, filters, comparison controls and figure outputs", async ({
   page,
   context,
 }) => {
@@ -418,6 +433,7 @@ test("all survey chart families, regression, filters, comparison controls and fi
   const click = (name) =>
     page.getByRole("button", { name, exact: true }).click();
   await click("Confirm and explore");
+  await selectSurveyQuestions(page);
   const key = (k) => page.locator('[data-panel="0"] [data-key="' + k + '"]');
   const svg = page.locator("#graphic0 svg");
   const shown = async (chart) => {
@@ -425,11 +441,16 @@ test("all survey chart families, regression, filters, comparison controls and fi
     await page.locator('[data-panel="0"] [data-chart="' + chart + '"]').click();
     await expect(svg).toBeVisible();
   };
-  for (const type of ["hist", "dots", "bars", "table"]) await shown(type);
+  await key("task").selectOption("one");
+  await key("x").selectOption("c2");
+  for (const type of ["hist", "box", "table"]) await shown(type);
+  await expect(
+    page.locator('[data-panel="0"] [data-chart="stack"]'),
+  ).toHaveCount(0);
   await key("task").selectOption("group");
   await key("x").selectOption("c5");
   await key("y").selectOption("c4");
-  for (const type of ["bars", "dots", "grid", "stack", "small", "table"])
+  for (const type of ["dots", "grid", "stack", "gap", "table"])
     await shown(type);
   await shown("grid");
   await svg.locator('[data-code="Yes"][data-source="First"]').click();
@@ -438,8 +459,10 @@ test("all survey chart families, regression, filters, comparison controls and fi
   await key("task").selectOption("two");
   await key("x").selectOption("c2");
   await key("y").selectOption("c3");
-  await shown("scatter");
-  await shown("line");
+  await expect(svg).toContainText("paired observations");
+  await expect(
+    page.locator('[data-panel="0"] [data-chart="line"]'),
+  ).toHaveCount(0);
   await page.getByText("Chart settings", { exact: true }).click();
   await key("z").selectOption("c4");
   await page.getByText("Filters and appearance", { exact: true }).click();
@@ -515,6 +538,7 @@ test("tutor proposals fit a regression through the normal chart controls", async
     "StartDate,EndDate,Q1,Q2\nStart Date,End Date,Age,Score\n2026,2026,20,5\n2026,2026,21,7\n2026,2026,22,8\n2026,2026,23,11",
   );
   await page.getByRole("button", { name: "Confirm and explore" }).click();
+  await selectSurveyQuestions(page);
   await page.getByRole("button", { name: "Data bot", exact: true }).click();
   await page
     .locator("#question")
@@ -555,13 +579,11 @@ test("Check edits, exclusions and transforming open answers retain the right res
   await button("tocorpus").click();
   await page.locator("#textcol").selectOption("c3");
   await page.locator("#modalform button[type=submit]").click();
-  await expect(page.locator("main .scroll")).toContainText("Record 2");
-  await expect(page.locator("main .scroll")).not.toContainText("Test wording");
-  await button("sources").click();
-  await page.locator("#sourceList").fill("Record 2\nRecord 3\nEmpty");
-  await page.locator("#modalform button[type=submit]").click();
   await button("confirm").click();
-  await button("passages").click();
+  await selectSurveyQuestions(page);
+  await button("openanswers").click();
+  await expect(page.locator("#passlist")).toContainText("Record 2");
+  await expect(page.locator("#passlist")).not.toContainText("Test wording");
   await page.locator("[name=pickp]").first().check();
   await page.locator("#applycode").fill("Planning");
   await page.locator("#modalform button[type=submit]").click();
@@ -671,6 +693,7 @@ test("an explicitly requested heatmap takes precedence over a different model ch
     "StartDate,EndDate,Q1,Q2\nStart Date,End Date,Turnout,Study year\n2026,2026,Yes,First\n2026,2026,No,Second",
   );
   await page.getByRole("button", { name: "Confirm and explore" }).click();
+  await selectSurveyQuestions(page);
   await page.getByRole("button", { name: "Data bot", exact: true }).click();
   await page
     .locator("#question")
@@ -705,6 +728,7 @@ test("a student can request a grouped heatmap from a single-question view even w
     "StartDate,EndDate,Q1,Q2\nStart Date,End Date,Turnout,Study year\n2026,2026,Yes,First\n2026,2026,Yes,First\n2026,2026,No,Second\n2026,2026,Yes,Second",
   );
   await page.getByRole("button", { name: "Confirm and explore" }).click();
+  await selectSurveyQuestions(page);
   await page.getByRole("button", { name: "Data bot", exact: true }).click();
   await page
     .locator("#question")
@@ -766,6 +790,7 @@ test("portable download reopens from the start screen with optional bot memory",
   );
   const btn = (name) => page.getByRole("button", { name, exact: true });
   await btn("Confirm and explore").click();
+  await selectSurveyQuestions(page);
   await btn("Data bot").click();
   await page
     .locator("#question")
@@ -840,6 +865,7 @@ test("figure styles preview the current data and survive comparison, export and 
   const btn = (name) => page.getByRole("button", { name, exact: true });
   await btn("Continue").click();
   await btn("Confirm and explore").click();
+  await selectSurveyQuestions(page);
   const chart = page.locator("#graphic0 svg");
   await expect(chart).toHaveAttribute("data-style", "workshop");
   const labels = await chart.locator("text").allTextContents();
@@ -1074,6 +1100,7 @@ test("the bot works on the selected panel, drafts a caption and compares both wi
   const btn = (name) => page.getByRole("button", { name, exact: true });
   await btn("Continue").click();
   await btn("Confirm and explore").click();
+  await selectSurveyQuestions(page);
   await btn("Compare").click();
   await expect(page.getByRole("heading", { name: "Left view" })).toBeVisible();
   await page.getByText("Change right view", { exact: true }).click();
@@ -1201,9 +1228,11 @@ test("a student can follow a multi-question pattern to its responses and redraw 
   const btn = (name) => page.getByRole("button", { name, exact: true });
   await btn("Continue").click();
   await btn("Confirm and explore").click();
+  await selectSurveyQuestions(page);
   await page
     .getByLabel("What would you like to find out?")
     .selectOption({ label: "Look across several questions" });
+  await page.getByLabel("What would you like to see?").selectOption("together");
   await page.getByLabel("Trust", { exact: true }).check();
   await page.getByLabel("Duty", { exact: true }).check();
   const svg = page.locator("#graphic0");
@@ -1272,9 +1301,11 @@ test("split the current three survey questions by study year using the bot and i
   const btn = (name) => page.getByRole("button", { name, exact: true });
   await btn("Continue").click();
   await btn("Confirm and explore").click();
+  await selectSurveyQuestions(page);
   await page
     .getByLabel("What would you like to find out?")
     .selectOption({ label: "Look across several questions" });
+  await page.getByLabel("What would you like to see?").selectOption("together");
   await page.getByLabel("Trust", { exact: true }).check();
   await page.getByLabel("Duty", { exact: true }).check();
   await btn("Ask about this visual").click();
@@ -1340,9 +1371,12 @@ test("a group suggestion explains the comparison, keeps the figure until consent
   const btn = (name) => page.getByRole("button", { name, exact: true });
   await btn("Continue").click();
   await btn("Confirm and explore").click();
+  await selectSurveyQuestions(page);
   await page
     .getByLabel("What would you like to find out?")
     .selectOption({ label: "Look across several questions" });
+  await page.getByLabel("Study year", { exact: true }).uncheck();
+  await page.getByLabel("What would you like to see?").selectOption("together");
   await page.getByLabel("Trust", { exact: true }).check();
   const original = await page.locator("#graphic0").innerText();
   await btn("Ask about this visual").click();
@@ -1385,6 +1419,7 @@ test("spreadsheet interviews apply only marker values confirmed for each project
   await page.getByLabel("PENDING", { exact: true }).check();
   await page.getByLabel("FOUND", { exact: true }).check();
   await btn("Continue").click();
+  await enterResearchGoal(page);
   const rows = page.locator("main table tr");
   await expect(rows.filter({ hasText: "Order pending" })).toContainText(
     "Supply delay",
@@ -1442,6 +1477,7 @@ for (const text of [false, true]) {
       if (text) await btn("Continue").click();
       if (text) await finishInterviews(page);
       else await btn("Confirm and explore").click();
+      if (!text) await selectSurveyQuestions(page);
       if (text) {
         await page
           .getByLabel("What would you like to find out?")
@@ -1507,6 +1543,7 @@ test("students can preview, pin and dismiss an explanation using their own surve
   );
   await page.getByRole("button", { name: "Continue", exact: true }).click();
   await page.getByRole("button", { name: "Confirm and explore" }).click();
+  await selectSurveyQuestions(page);
   await page
     .getByLabel("What would you like to find out?")
     .selectOption({ label: "Compare groups" });
@@ -1639,6 +1676,7 @@ test("a partial Word highlight preserves surrounding text and repeated unmarked 
   await page.getByLabel("colour: yellow").fill("Timing");
   await btn("Continue").click();
   const cells = page.locator("main table tbody tr");
+  await enterResearchGoal(page);
   await expect(cells).toHaveCount(2);
   expect(await cells.locator("td:nth-child(2)").allTextContents()).toEqual([
     "Before delayed after.",
@@ -1683,6 +1721,7 @@ test("an Excel worksheet with a title, blank cells and zero opens via its chosen
   await page.getByLabel("Header row number").fill("2");
   await page.getByRole("button", { name: "Continue", exact: true }).click();
   await page.getByRole("button", { name: "Confirm and explore" }).click();
+  await selectSurveyQuestions(page);
   await expect(page.locator("#graphic0")).toContainText(
     "2 valid numerical answers of 3 selected records",
   );
@@ -1725,7 +1764,9 @@ test("review question roles, apply selections and reopen a saved visual", async 
   );
   await page.getByRole("button", { name: "Continue", exact: true }).click();
   await page.evaluate(() => sessionStorage.setItem("dv-session", "test"));
-  await page.getByRole("button", { name: "Choose question roles" }).click();
+  await page.getByRole("button", { name: "Confirm and explore" }).click();
+  await enterResearchGoal(page);
+  await page.getByRole("button", { name: "Set question roles" }).click();
   await page
     .getByLabel("What do you want to find out?")
     .fill("Does trust differ by year and frequency of contact?");
@@ -1748,7 +1789,7 @@ test("review question roles, apply selections and reopen a saved visual", async 
     .getByLabel("Explanatory")
     .check();
   await page.getByRole("button", { name: "Confirm question roles" }).click();
-  await page.getByRole("button", { name: "Confirm and explore" }).click();
+  await chooseAllSurveyQuestions(page);
   const field = page.getByLabel("Choose a question or column");
   const original = await page.locator("#graphic0").textContent();
   await expand(page, "Chart settings");
@@ -1764,7 +1805,7 @@ test("review question roles, apply selections and reopen a saved visual", async 
   await page.getByRole("button", { name: "Save to project" }).click();
   expect((await download).suggestedFilename()).toBe("Contact distribution.svg");
   await page
-    .getByRole("button", { name: "Change selection", exact: true })
+    .getByRole("button", { name: "Adjust this view", exact: true })
     .click();
   await field.selectOption({ label: "Year · Grouping" });
   await page.getByRole("button", { name: "Apply selection to visual" }).click();
@@ -1795,7 +1836,9 @@ test("open survey questions keep their research role and reopen reviewed written
     "Study year,What makes travel difficult?,Arrival time\nFirst,Cost,Early\nSecond,Time and cost,Late\nFirst,,Late",
   );
   await page.getByRole("button", { name: "Continue", exact: true }).click();
-  await page.getByRole("button", { name: "Choose question roles" }).click();
+  await page.getByRole("button", { name: "Confirm and explore" }).click();
+  await enterResearchGoal(page);
+  await page.getByRole("button", { name: "Set question roles" }).click();
   await expand(
     page,
     "What makes travel difficult?",
@@ -1808,7 +1851,7 @@ test("open survey questions keep their research role and reopen reviewed written
   await question.getByLabel("Explanatory").check();
   await question.getByLabel("Open question").check();
   await page.getByRole("button", { name: "Confirm question roles" }).click();
-  await page.getByRole("button", { name: "Confirm and explore" }).click();
+  await chooseAllSurveyQuestions(page);
   const sourceSurvey = await page
     .getByLabel("Choose a question or column")
     .locator("option")
@@ -1966,6 +2009,7 @@ test("two interviews share an approved inductive codebook, resume a bot draft an
     "First.txt",
     "My fare doubled.\nMy ticket is expensive.",
   );
+  await enterResearchGoal(page);
   await expect(btn("Explore themes")).toBeDisabled();
   await btn("Data bot").click();
   await page.locator("#question").fill("Could you code my transcript?");
@@ -2074,6 +2118,7 @@ test("deductive interview codebook upload, review, whole-transcript matching and
     "travel.txt",
     "The train fare is high.\nI walk in the sunshine.",
   );
+  await enterResearchGoal(page);
   await page
     .getByRole("button", { name: "Extract labels from a codebook" })
     .click();
@@ -2126,8 +2171,9 @@ test("reclassifying the visible survey question as open keeps its answers out of
   const btn = (name) => page.getByRole("button", { name, exact: true });
   await btn("Continue").click();
   await btn("Confirm and explore").click();
-  await btn("Check").click();
-  await btn("Choose question roles").click();
+  await selectSurveyQuestions(page);
+  await btn("Change questions").click();
+  await btn("Set question roles").click();
   await page
     .locator(".role-list summary")
     .filter({ hasText: "Reason" })
@@ -2137,7 +2183,7 @@ test("reclassifying the visible survey question as open keeps its answers out of
     .getByLabel("Open question")
     .check();
   await btn("Confirm question roles").click();
-  await btn("Confirm and explore").click();
+  await btn("Visualise selected questions").click();
   await expect(page.locator("#graphic0")).toContainText(
     "Synthetic statement north",
   );
@@ -2172,6 +2218,7 @@ test("a focus statement followed by a plotting request uses the new focus and dr
   await upload(page, /Upload Qualtrics export/, "commute.csv", csv);
   const btn = (name) => page.getByRole("button", { name, exact: true });
   await btn("Confirm and explore").click();
+  await selectSurveyQuestions(page);
   await btn("Data bot").click();
   await page
     .locator("#question")
@@ -2179,9 +2226,9 @@ test("a focus statement followed by a plotting request uses the new focus and dr
       "My project is about commuting. Could you plot Distance cycled on the horizontal axis and Minutes cycling on the vertical axis as a scatterplot?",
     );
   await btn("Send").click();
-  await expect(
-    page.locator('[data-chart][aria-pressed="true"]'),
-  ).toHaveAttribute("data-chart", "scatter");
+  await expect(page.locator(".chatlog .msg-assistant").last()).toContainText(
+    /created scatterplot/i,
+  );
   expect(requests).toHaveLength(0);
   await expect(page.locator("#graphic0 svg")).toContainText(
     "15 paired observations",
@@ -2215,6 +2262,7 @@ test("choosing among similar survey questions draws exactly the confirmed pair",
   await upload(page, /Upload Qualtrics export/, "trust.csv", csv);
   const btn = (name) => page.getByRole("button", { name, exact: true });
   await btn("Confirm and explore").click();
+  await selectSurveyQuestions(page);
   await btn("Data bot").click();
   await page
     .locator("#question")
