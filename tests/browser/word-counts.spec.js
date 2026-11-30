@@ -54,7 +54,6 @@ test("students explore the words in a coded interview, read passages, compare co
   await page.getByLabel("Which passages should count?").selectOption("Access");
   await expect(word("park")).toHaveCount(0);
   await page.getByText("Chart settings", { exact: true }).click();
-  await page.getByText("Filters and appearance", { exact: true }).click();
   await page.getByLabel("Keep a subset").selectOption("source");
   await page.getByLabel("Keep this value").selectOption("Hill");
   await expect(word("stoep")).toHaveAttribute("aria-label", /2 occurrences/);

@@ -54,3 +54,51 @@ test("an edited line controls the series legend and leaves numerical points in t
   assert.deepEqual(presentation.order("series", ["A", "B"]), ["B", "A"]);
   assert.deepEqual(analysis.points, points);
 });
+
+test("theme maps share one set of theme names across axes and keep the order of passages", () => {
+  for (const chart of ["overlap", "sequence"]) {
+    const view = {
+      task: "patterns",
+      chart,
+      patternMode: "passages",
+      items: ["Access", "Time"],
+      filter: "source",
+      value: "A",
+    };
+    const columns = chart === "overlap" ? view.items : ["First", "Second"];
+    const records = view.items.flatMap((group) =>
+      columns.map((label) => ({ group, label, n: 1, den: 2, value: 1 })),
+    );
+    const analysis = { interviewMap: chart, records };
+    view.figureEdits = {
+      scope: figureScope(view),
+      dimensions: {
+        groups: { names: [["Time", "Timing"]], order: ["Time", "Access"] },
+      },
+    };
+    const result = figurePresentation(analysis, view, true);
+    assert.deepEqual(
+      result.dimensions.map((d) => [d.title, d.keys]),
+      [["Theme names", view.items]],
+    );
+    assert.equal(result.named("groups", "Time"), "Timing");
+    assert.deepEqual(result.order("groups", view.items), ["Time", "Access"]);
+    assert.deepEqual(
+      result.records.filter((r) => r.group === "Time").map((r) => r.label),
+      columns,
+    );
+    for (const changed of [
+      { chart: "bars" },
+      { chart: chart === "sequence" ? "overlap" : "sequence" },
+      { filter: "Role" },
+      { value: "B" },
+    ]) {
+      const changedView = { ...view, ...changed };
+      assert.notEqual(figureScope(changedView), figureScope(view));
+      assert.equal(
+        figurePresentation(analysis, changedView).named("groups", "Time"),
+        "Time",
+      );
+    }
+  }
+});

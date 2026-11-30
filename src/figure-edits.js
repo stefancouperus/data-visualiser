@@ -16,6 +16,9 @@ export function figureScope(v) {
       v.patternMode,
       v.outcome,
       v.predictors,
+      ...(["overlap", "sequence"].includes(v.chart)
+        ? [v.chart, v.filter, v.value]
+        : []),
       ...(themeProfile && measure === "themeShare" ? ["themeShare"] : []),
       ...(themeProfile && withinPassages ? ["passageShare"] : []),
       ...(v.groupBy &&
@@ -40,7 +43,13 @@ export function figureParts(a, v) {
         reorder: reorder && keys.length > 1,
       });
   }
-  if (["line", "scatter"].includes(v.chart))
+  if (a.interviewMap)
+    add(
+      "groups",
+      "Theme names",
+      rows.map((r) => r.group),
+    );
+  else if (["line", "scatter"].includes(v.chart))
     add(
       "series",
       "Lines and legend",
@@ -84,26 +93,32 @@ export function figureParts(a, v) {
         add("questions", "Question headings", a.selectedLabels || [], false);
       add(
         "groups",
-        a.surveyDistribution
-          ? "Answer rows (question · answer)"
-          : "Row headings",
+        a.themeComparison
+          ? "Theme names"
+          : a.surveyDistribution
+            ? "Answer rows (question · answer)"
+            : "Row headings",
         rows.map((r) => r.group),
       );
       add(
         "subgroups",
-        "Subgroups",
+        a.themeComparison ? "Interview groups" : "Subgroups",
         rows.map((r) => r.groupValue),
       );
     } else {
       add(
         "labels",
-        v.chart === "box" ? "Group labels" : "Category labels",
+        a.themeComparison
+          ? "Theme names"
+          : v.chart === "box"
+            ? "Group labels"
+            : "Category labels",
         rows.map((r) => r.label),
       );
       if (v.chart !== "box")
         add(
           "groups",
-          "Group or series names",
+          a.themeComparison ? "Interview names" : "Group or series names",
           rows.map((r) => r.group),
         );
     }

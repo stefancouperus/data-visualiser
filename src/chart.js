@@ -1,3 +1,4 @@
+import { drawInterviewMap } from "./interview-map-chart.js";
 import {
   figureStyles,
   styleFor,
@@ -186,9 +187,10 @@ export function figure(a, v, { width = 700, interactive = false } = {}) {
       .attr("font-weight", bold ? 650 : 400)
       .text(t);
   }
-  const wrapText = a.themeComparison
-    ? themeTextWrapper(root.node().ownerDocument)
-    : null;
+  const wrapText =
+    a.themeComparison || a.interviewMap
+      ? themeTextWrapper(root.node().ownerDocument)
+      : null;
   function block(s, n, size = 14, bold = false) {
     const lines = wrapText
       ? wrapText(
@@ -307,7 +309,24 @@ export function figure(a, v, { width = 700, interactive = false } = {}) {
       pos += theme.row;
     }
   }
-  if (a.themeComparison) {
+  if (a.interviewMap) {
+    pos = drawInterviewMap({
+      root,
+      analysis: a,
+      width: w,
+      margin,
+      pos,
+      theme,
+      scheme,
+      named,
+      order,
+      field,
+      wrapText,
+      interactive: inspectable,
+      readableText,
+      paper,
+    });
+  } else if (a.themeComparison) {
     pos = drawThemeComparison({
       root,
       analysis: a,

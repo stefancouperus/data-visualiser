@@ -1277,12 +1277,14 @@ test("students switch from interview coverage to exact co-coding and open the ma
   await page.getByLabel("Planning", { exact: true }).check();
   const mode = page.locator('select[data-key="patternMode"]');
   await mode.selectOption("interviews");
+  await page.locator('[data-chart="bars"]').click();
   await page.locator("#graphic0 [data-pattern-row]").first().click();
   await expect(page.locator("dialog")).toContainText(
     "Matching interviews: A, B",
   );
   await btn("Close").click();
   await mode.selectOption("passages");
+  await page.locator('[data-chart="bars"]').click();
   await page
     .getByRole("button", {
       name: "Read evidence: Time · Planning",
@@ -1601,6 +1603,7 @@ test("touch users can read how interview groups are formed and what each theme c
     await btn("Continue").click();
     await btn("Continue").click();
     await finishInterviews(page);
+    await expand(page, "Themes for this preview");
     await page
       .getByLabel("What would you like to find out?")
       .selectOption({ label: "Look across several themes" });
@@ -1644,8 +1647,8 @@ test("interview heatmaps use the chosen colour ramp and pattern dots use the sty
     .getByLabel("What would you like to find out?")
     .selectOption({ label: "Look across several themes" });
   await page.getByLabel("Repair", { exact: true }).check();
-  await expand(page, "Chart settings");
-  await btn("Figure style · Workshop").click();
+  await btn("Fine-tune this figure").click();
+  await btn("Style and colours").click();
   await page.getByRole("radio", { name: /Presentation/ }).check();
   await page.locator("#style-palette").selectOption("archive");
   await btn("Apply style").click();
@@ -1659,8 +1662,8 @@ test("interview heatmaps use the chosen colour ramp and pattern dots use the sty
   await expect(
     chart.locator('[data-code="Delay"][data-source="A"] text'),
   ).toHaveAttribute("fill", "#ffffff");
+  await btn("Back to previews").click();
   await page.locator('select[data-key="patternMode"]').selectOption("passages");
-  await expand(page, "Chart type");
   await btn("Dot plot").click();
   await expect(chart.locator('path[fill="#823447"]').first()).toBeVisible();
   await expect(chart.locator("[data-pattern-row]").first()).toBeVisible();

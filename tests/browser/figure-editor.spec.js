@@ -278,6 +278,7 @@ test("reordered interview pattern rows still open the passages selected by their
     items: ["Enjoyment", "Access"],
     patternMode: "passages",
   });
+  await button(page, "Fine-tune this figure").click();
   await button(page, "Edit visual").click();
   const dialog = page.getByRole("dialog");
   await dialog.getByText("Edit labels and order").click();

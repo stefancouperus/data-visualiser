@@ -32,6 +32,8 @@ export const kinds = {
   line: "Line chart",
   small: "Small multiples",
   presence: "Presence grid",
+  overlap: "Label overlap map",
+  sequence: "Labels through an interview",
   excerpts: "Read excerpts",
   model: "Fitted model",
 };

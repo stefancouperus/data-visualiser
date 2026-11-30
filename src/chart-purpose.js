@@ -10,6 +10,18 @@ const purpose = (id, question) => ({ id, label: labels[id], question });
 
 export function chartPurpose(d, v, chart = v.chart) {
   if (chart === "excerpts") return null;
+  if (chart === "overlap")
+    return purpose(
+      "amounts",
+      v.patternMode === "interviews"
+        ? "How many interviews contain both labels, even in separate passages?"
+        : "How many original passages carry both labels?",
+    );
+  if (chart === "sequence")
+    return purpose(
+      "distributions",
+      "Where in this interview do the selected labels occur?",
+    );
   if (chart === "cumulative")
     return purpose(
       "distributions",

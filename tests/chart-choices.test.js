@@ -68,13 +68,46 @@ test("100% bars appear only where the plotted segments divide the whole", () => 
     patternMode: "sources",
     items: ["Cost", "Access"],
   };
-  assert.deepEqual(chartChoices(interviews, themes), ["grid", "dots", "table"]);
+  assert.deepEqual(chartChoices(interviews, themes), [
+    "grid",
+    "dots",
+    "bars",
+    "table",
+  ]);
   assert.deepEqual(
     chartChoices(interviews, { ...themes, filter: "source", value: "B" }),
-    ["bars", "table"],
+    ["bars", "dots", "table"],
   );
   assert.equal(
     chartChoices(interviews, { ...themes, sourceMeasure: "themeShare" })[0],
     "stack",
   );
+});
+
+test("interview maps follow the number of themes and interviews in the current selection", () => {
+  const d = {
+    kind: "text",
+    sources: ["Lee", "Robin"],
+    metadata: { Lee: { School: "West" }, Robin: { School: "East" } },
+  };
+  const v = {
+    task: "patterns",
+    patternMode: "passages",
+    items: ["Teaching", "Library"],
+  };
+  const maps = (view) =>
+    chartChoices(d, view).filter((key) =>
+      ["overlap", "sequence"].includes(key),
+    );
+  assert.deepEqual(maps(v), ["overlap"]);
+  assert.deepEqual(maps({ ...v, filter: "School", value: "West" }), [
+    "overlap",
+    "sequence",
+  ]);
+  assert.deepEqual(
+    maps({ ...v, items: ["Teaching"], filter: "source", value: "Lee" }),
+    ["sequence"],
+  );
+  assert.deepEqual(maps({ ...v, groupBy: "School" }), []);
+  assert.deepEqual(maps({ ...v, patternMode: "interviews" }), ["overlap"]);
 });

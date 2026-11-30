@@ -83,6 +83,155 @@ const cell = (figure, theme, comparison) =>
     `[data-pattern-row][data-theme="${theme}"][data-comparison="${comparison}"]`,
   );
 
+test("legacy interview comparisons reopen as individual figures and preserve the second figure in a backup", async ({
+  page,
+}) => {
+  const p = project();
+  const [left, right] = p.views;
+  left.title = "Fares by interview";
+  right.title = "Waiting in interviews";
+  right.x = "Wachttijd";
+  p.figurePanels = "both";
+  p.comparisonStarted = true;
+  p.saved = [
+    {
+      name: "Transport evidence",
+      note: "Compare waiting and fares",
+      dataset: p.active,
+      linked: false,
+      views: structuredClone(p.views),
+    },
+  ];
+  await open(page, p);
+  const plot = page.locator("#graphic0");
+  await expect(plot).toContainText(left.title);
+  await expect(button(page, "Edit visual")).toBeVisible();
+  await expect(page.locator("#graphic1")).toHaveCount(0);
+  for (const [side, title] of [left.title, right.title].entries()) {
+    await button(page, "Save and export").click();
+    await expect(
+      page.getByText("Compare waiting and fares", { exact: true }),
+    ).toBeVisible();
+    await page
+      .locator(`[data-act="loadcompfigure"][data-side="${side}"]`)
+      .click();
+    await expect(plot).toContainText(title);
+    await expect(button(page, "Compare two views")).toHaveCount(0);
+  }
+  await button(page, "Save and export").click();
+  const ready = page.waitForEvent("download");
+  await button(page, "Download project with data").click();
+  const saved = backupContents(await readFile(await (await ready).path()));
+  expect(saved.saved[0].views.map((v) => v.title)).toEqual([
+    left.title,
+    right.title,
+  ]);
+  expect(
+    saved.savedVisuals.filter((s) => s.view.title === right.title),
+  ).toHaveLength(1);
+});
+
+test("labels in separate answers of the same interview count for interview overlap only", async ({
+  page,
+}) => {
+  await open(page);
+  await button(page, "Compare themes").click();
+  for (const label of ["Kosten", "Wachttijd"])
+    await page.getByRole("checkbox", { name: label, exact: true }).check();
+  const mode = page.locator('select[data-key="patternMode"]');
+  const gallery = page.getByRole("group", { name: "Chart previews" });
+  const cross = page.locator(
+    '#graphic0 [data-map-theme="Kosten"][data-map-column="Wachttijd"]',
+  );
+  const dialog = page.getByRole("dialog");
+  await mode.selectOption("passages");
+  await gallery.locator('[data-chart="overlap"]').click();
+  await expect(cross).toHaveAttribute("aria-label", /0 of 6 passages/);
+  await cross.click();
+  await expect(dialog).toContainText("No matching coded passages");
+  await button(dialog, "Close").click();
+  await mode.selectOption("interviews");
+  await gallery.locator('[data-chart="overlap"]').click();
+  await expect(cross).toHaveAttribute("aria-label", /1 of 4 interviews/);
+  await cross.click();
+  await expect(dialog).toContainText("De kaart werd duur");
+  await expect(dialog).toContainText("De wachttijd liep op.");
+  await expect(dialog).not.toContainText("De wachtrij was lang.");
+  await expect(dialog).not.toContainText("Onderzoeker:");
+});
+
+test("overlap and transcript-order previews link to their original answers throughout fine-tuning", async ({
+  page,
+}) => {
+  const p = project();
+  const d = p.datasets[0];
+  d.passages.find((answer) => answer.id === "a1").codes = ["Wachttijd"];
+  // The excluded interviewer turn and a coded quotation in a1 must not count as extra answers.
+  d.passages.find((answer) => answer.id === "a0").codes.push("Wachttijd");
+  await open(page, p);
+  const nav = page.getByRole("navigation", { name: "Workflow" });
+  await expect(button(nav, "Compare")).toHaveCount(0);
+  await expect(button(page, "Compare two views")).toHaveCount(0);
+  await button(page, "Compare themes").click();
+  await page.getByRole("checkbox", { name: "Wachttijd", exact: true }).check();
+  await page.getByRole("checkbox", { name: "Kosten", exact: true }).check();
+
+  await page.locator('select[data-key="patternMode"]').selectOption("passages");
+  const gallery = page.getByRole("group", { name: "Chart previews" });
+  const chart = page.locator("#graphic0");
+  const mapCell = (theme, column) =>
+    chart.locator(
+      `[data-pattern-row][data-map-theme="${theme}"][data-map-column="${column}"]`,
+    );
+  const dialog = page.getByRole("dialog");
+  await button(gallery, "Label overlap map").click();
+  await expect(mapCell("Kosten", "Kosten")).toHaveAttribute(
+    "aria-label",
+    /3 of 6 passages/,
+  );
+  await expect(mapCell("Kosten", "Wachttijd")).toHaveAttribute(
+    "aria-label",
+    /1 of 6 passages/,
+  );
+  await mapCell("Kosten", "Wachttijd").focus();
+  await mapCell("Kosten", "Wachttijd").press("Enter");
+  await expect(dialog).toContainText("De kaart werd duur, vooral in de zomer.");
+  await expect(dialog).not.toContainText("De tweede rit was ook duur.");
+  await expect(dialog).not.toContainText("Onderzoeker:");
+  await button(dialog, "Close").click();
+
+  await button(page, "Fine-tune this figure").click();
+  await expect(button(page, "Edit visual")).toBeVisible();
+  await expect(button(page, "Compare two views")).toHaveCount(0);
+  await expect(page.locator("#graphic1")).toHaveCount(0);
+  await mapCell("Kosten", "Wachttijd").click();
+  await expect(dialog).toContainText("De kaart werd duur, vooral in de zomer.");
+  await button(dialog, "Close").click();
+  await page.goBack();
+  await expect(button(gallery, "Label overlap map")).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  await page.goForward();
+  await expect(button(page, "Edit visual")).toBeVisible();
+  await button(page, "Back to previews").click();
+
+  await page.locator("[data-interview-focus]").selectOption("Klei");
+  await button(gallery, "Labels through an interview").click();
+  await expect(mapCell("Wachttijd", "2")).toHaveAttribute(
+    "aria-label",
+    /1 of 1 passages/,
+  );
+  await mapCell("Wachttijd", "2").click();
+  await expect(dialog).toContainText("De wachttijd liep op.");
+  await expect(dialog).not.toContainText("De kaart werd duur");
+  await expect(dialog).not.toContainText("De wachtrij was lang.");
+  await button(dialog, "Open passage 3 in Klei").click();
+  await expect(page.locator(".iv-passage.iv-selected")).toContainText(
+    "De wachttijd liep op.",
+  );
+});
+
 test("coding a highlight from a figure sends only that quotation under its parent's confirmed category", async ({
   page,
 }) => {

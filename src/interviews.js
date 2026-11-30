@@ -14,6 +14,17 @@ import {
 
 export const isInterview = (d) =>
   d?.kind === "text" && !d.openAnswers && d.textPurpose !== "documents";
+export function canSpotInterviewPatterns(d, view) {
+  return Boolean(
+    isInterview(d) &&
+    view?.task === "patterns" &&
+    ((view.patternMode || "sources") === "sources" ||
+      (["passages", "interviews"].includes(view.patternMode) &&
+        view.chart === "overlap") ||
+      (view.patternMode === "passages" && view.chart === "sequence")) &&
+    view.items?.length,
+  );
+}
 export function interviewReviewComplete(d) {
   const state = d.interviews;
   return Boolean(

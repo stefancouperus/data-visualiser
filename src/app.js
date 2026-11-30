@@ -54,6 +54,7 @@ import { requestInterviewCoding } from "./interview-coding-request.js";
 import {
   isInterview,
   interviewReviewComplete,
+  canSpotInterviewPatterns,
   interviews,
   appendInterviews,
   sharedBook,
@@ -78,7 +79,11 @@ import {
   interviewActivity,
 } from "./interview-workspace.js";
 import { transcriptEndpoint } from "./interview-manual.js";
-import { showSharedPassages, showThemePassages } from "./theme-passages.js";
+import {
+  showMapPassages,
+  showSharedPassages,
+  showThemePassages,
+} from "./theme-passages.js";
 import {
   matchesExcerpt,
   originalPassages,
@@ -113,10 +118,13 @@ import {
 import { confirmedRoles, editRoles } from "./variable-roles.js";
 import { termHelp, bindTermHelp, termMeaning } from "./term-help.js";
 import "./style.css";
-import "./survey-figure-studio.css";
+import "./figure-studio.css";
 import "./survey-previews.css";
 import { matchesNumericCell } from "./survey-numeric-grid.js";
-import { surveyFigureStudio } from "./survey-figure-studio.js";
+import { selectedInterviewMapRequest } from "./interview-maps.js";
+import { chooseInterviewMap, interviewPreviews } from "./interview-previews.js";
+import { restoreInterviewFigures } from "./interview-figures.js";
+import { figureStudio } from "./figure-studio.js";
 import { surveyPreviews, drawChartThumbnails } from "./survey-previews.js";
 import {
   indicatorColumns,
@@ -299,12 +307,24 @@ function surveyFigureWorkspace() {
   const d = sourceData();
   return d?.kind === "table" ? d.surveyWorkspace : undefined;
 }
+function hasFigureStudio() {
+  return Boolean(surveyFigureWorkspace() || isInterview(sourceData()));
+}
+function savedFigureScreen(d) {
+  return isInterview(d)
+    ? d.interviews?.figureScreen
+    : d?.surveyWorkspace?.figureScreen;
+}
 function comparing(screen = step) {
   const workspace = surveyFigureWorkspace();
-  return screen === 3 && (!workspace || workspace.figureScreen === "pair");
+  return (
+    screen === 3 &&
+    !isInterview(sourceData()) &&
+    (!workspace || workspace.figureScreen === "pair")
+  );
 }
 const screenName = () =>
-  surveyFigureWorkspace() && step === 3 && !comparing()
+  hasFigureStudio() && step === 3 && !comparing()
     ? "Fine-tune figure"
     : steps[step];
 const focusIndex = () => (comparing() && botFocus === "right" ? 1 : 0);
@@ -441,11 +461,14 @@ const selectionKeys = [
   "predictors",
   "interaction",
   "items",
+  "chart",
   "patternMode",
   "groupBy",
   "percentBase",
   "themeUnit",
   "sourceMeasure",
+  "filter",
+  "value",
 ];
 function showPatternComparison(i, settings, logTitle) {
   const draft = pendingSelections.get(i);
@@ -479,7 +502,7 @@ function commitSelection(i) {
   );
   if (changed.length) {
     const next = { ...current };
-    for (const k of [...changed, "chart"]) next[k] = draft.view[k];
+    for (const k of changed) next[k] = draft.view[k];
     next.title = next.annotation = "";
     delete next.highlight;
     const change = adaptChart(getData(), next);
@@ -721,8 +744,8 @@ function workspacePosition(p) {
   const position = {
     step,
     ...(step === 3 &&
-      surveyFigureWorkspace() && {
-        figureScreen: surveyFigureWorkspace().figureScreen,
+      hasFigureStudio() && {
+        figureScreen: savedFigureScreen(sourceData()),
       }),
     ...(selections.length ? { selections } : {}),
     ...(selectionConfirmed ? { selectionConfirmed: true } : {}),
@@ -736,8 +759,8 @@ function historyEntry() {
     id: project.datasets.length ? recoveryId(project) : "",
     step,
     ...(step === 3 &&
-      surveyFigureWorkspace() && {
-        figureScreen: surveyFigureWorkspace().figureScreen,
+      hasFigureStudio() && {
+        figureScreen: savedFigureScreen(sourceData()),
       }),
     ...([2, 3].includes(step) &&
       sourceData()?.surveyWorkspace && {
@@ -1157,7 +1180,7 @@ function render(figureLog) {
           "Upload",
           "Code interviews",
           "Explore themes",
-          "Compare",
+          "Fine-tune figure",
           "Save and export",
         ]
       : surveyFigureWorkspace()
@@ -1171,7 +1194,7 @@ function render(figureLog) {
           : "Code your interviews"
         : "Check your upload",
       interview ? "Explore interview themes" : "Explore your data",
-      surveyFigureWorkspace() && !comparing()
+      hasFigureStudio() && !comparing()
         ? "Fine-tune your figure"
         : "Compare two views",
       "Save and export",
@@ -1193,6 +1216,12 @@ function render(figureLog) {
   const undoAction = undoViews.length
     ? b("undo", "Undo view change", "plain")
     : "";
+  const previewOptions = {
+    draft: pendingSelections.get(0)?.view,
+    controlsOpen:
+      get("preview-controls")?.open ??
+      (matchMedia("(min-width: 1000px)").matches && !(bot && isDocked())),
+  };
   let content = step === 0 ? landing(!method && hasDeviceCopy(), method) : "";
   if (!step && !method && unsavedDepartures.size) {
     content +=
@@ -1228,21 +1257,25 @@ function render(figureLog) {
       content += isSurveyGoalStage(project, d)
         ? goalIntroScreen()
         : surveySelection(d, project.researchFocus, !!botURL);
+    else if (step === 2 && interview)
+      content +=
+        interviewPreviews(d, project.views[0], previewOptions) +
+        undoAction +
+        '<div id="hint"></div>';
     else if (step === 2 && surveyFigureWorkspace())
       content +=
         surveyPreviews(
           d,
           project.views[0],
           openRoute,
-          pendingSelections.get(0)?.view,
-          get("preview-controls")?.open ??
-            (matchMedia("(min-width: 1000px)").matches && !(bot && isDocked())),
+          previewOptions.draft,
+          previewOptions.controlsOpen,
         ) +
         undoAction +
         '<div id="hint"></div>';
     else if (step === 3 && !comparing())
       content +=
-        surveyFigureStudio(project.views[0], 0, d) +
+        figureStudio(project.views[0], 0, d) +
         undoAction +
         '<div id="hint"></div>';
     else if (step === 2 || step === 3)
@@ -1282,11 +1315,11 @@ function render(figureLog) {
     "Upload",
     interview ? "Code" : "Check",
     interview ? "Themes" : "Explore",
-    surveyFigureWorkspace() ? "Fine-tune" : "Compare",
+    hasFigureStudio() ? "Fine-tune" : "Compare",
     "Save",
   ];
   get("app").innerHTML =
-    `<div class="shell ${compact ? "compact" : ""}"><aside class="rail">${b("home", mark + "<span>Data<br>visualiser</span>", "brand", 'aria-label="Data visualiser home" title="Home"')}<nav class="nav" aria-label="Workflow">${labels.map((s, i) => `<button title="${s}" aria-label="${s}" data-short="${shortSteps[i]}" data-act="nav" data-i="${i}" ${step === i ? 'aria-current="step"' : ""} ${(i > 0 && !d) || (i === 3 && d?.surveyWorkspace && d.surveyWorkspace.stage !== "visual") || (i > 1 && !confirmed && !(interview && i === 4)) ? "disabled" : ""}>${icon(i === 3 && surveyFigureWorkspace() ? "edit" : icons[i])}<span>${s}</span></button>${i === 0 && method ? '<div class="workflow-method">' + methodLabels[method] + "<span> project</span></div>" : ""}`).join("")}${b("bot", icon("bot") + "<span>Data bot</span>", "botnav", 'aria-label="Data bot" title="Data bot" data-short="Data bot" aria-expanded="' + bot + '"')}</nav><div class="rail-bottom">${b("compact", icon("menu") + "<span>Collapse sidebar</span>", "plain", 'aria-label="Toggle sidebar"')}<small class="app-version">0.2 beta</small></div></aside><main class="main" id="workspace"><header class="top"><div class="project-path">${d ? b("home", "Home", "plain") + " / " : ""}<span>${esc(project.name)} &nbsp; / &nbsp; ${labels[step]}</span></div>${d ? '<small id="autosave-status" role="status">' + esc(codingSaveStatus.get(project)?.short || "Saving…") + "</small>" : ""}</header><div class="content"><div class="${asideBot ? "withbot" : ""}"><div>${content}</div>${bot ? botBox() : ""}</div></div></main></div>`;
+    `<div class="shell ${compact ? "compact" : ""}"><aside class="rail">${b("home", mark + "<span>Data<br>visualiser</span>", "brand", 'aria-label="Data visualiser home" title="Home"')}<nav class="nav" aria-label="Workflow">${labels.map((s, i) => `<button title="${s}" aria-label="${s}" data-short="${shortSteps[i]}" data-act="nav" data-i="${i}" ${step === i ? 'aria-current="step"' : ""} ${(i > 0 && !d) || (i === 3 && d?.surveyWorkspace && d.surveyWorkspace.stage !== "visual") || (i > 1 && !confirmed && !(interview && i === 4)) ? "disabled" : ""}>${icon(i === 3 && hasFigureStudio() ? "edit" : icons[i])}<span>${s}</span></button>${i === 0 && method ? '<div class="workflow-method">' + methodLabels[method] + "<span> project</span></div>" : ""}`).join("")}${b("bot", icon("bot") + "<span>Data bot</span>", "botnav", 'aria-label="Data bot" title="Data bot" data-short="Data bot" aria-expanded="' + bot + '"')}</nav><div class="rail-bottom">${b("compact", icon("menu") + "<span>Collapse sidebar</span>", "plain", 'aria-label="Toggle sidebar"')}<small class="app-version">0.2 beta</small></div></aside><main class="main" id="workspace"><header class="top"><div class="project-path">${d ? b("home", "Home", "plain") + " / " : ""}<span>${esc(project.name)} &nbsp; / &nbsp; ${labels[step]}</span></div>${d ? '<small id="autosave-status" role="status">' + esc(codingSaveStatus.get(project)?.short || "Saving…") + "</small>" : ""}</header><div class="content"><div class="${asideBot ? "withbot" : ""}"><div>${content}</div>${bot ? botBox() : ""}</div></div></main></div>`;
   if (
     previousSource &&
     previousSource === document.querySelector(".iv-paper h2")?.textContent
@@ -1316,7 +1349,7 @@ function render(figureLog) {
       } catch (e) {
         get("graphic" + i).textContent = e.message;
         const finish = document.querySelector(
-          '[data-act="finish-survey-figure"]',
+          '[data-act="finish-survey-figure"], [data-act="finish-interview-figure"]',
         );
         if (finish) {
           finish.disabled = true;
@@ -1324,7 +1357,7 @@ function render(figureLog) {
         }
       }
     }
-    if (step === 2 && surveyFigureWorkspace())
+    if (step === 2 && hasFigureStudio())
       drawChartThumbnails(project.views[0], (v) => summary(0, v, d, []));
     if (comparing()) {
       const [l, r] = project.views;
@@ -1657,7 +1690,7 @@ function tidy(v, key) {
     if (key === "task" || !choices.includes(v.chart)) v.chart = choices[0];
   }
 }
-function openSurveyStudio() {
+function openFigureStudio() {
   const draft = pendingSelections.get(0);
   if (
     draft &&
@@ -1667,7 +1700,7 @@ function openSurveyStudio() {
     )
   )
     throw Error(
-      "Apply or discard your question changes before fine-tuning the preview.",
+      "Apply or discard your selection changes before fine-tuning the preview.",
     );
   summary(0);
   goto(3, undefined, "studio");
@@ -1691,6 +1724,8 @@ function goto(i, restorePosition, figureScreen) {
       workspace.figureScreen = "studio";
     if (workspace && i === 2 && workspace.stage === "visual")
       workspace.figureScreen = "preview";
+    if (isInterview(d) && [2, 3].includes(i))
+      interviews(d).figureScreen = i === 3 ? "studio" : "preview";
     const pair = comparing(i);
     if (i === 2 || i === 3) project.figurePanels = pair ? "both" : "left";
     if (pair && !project.comparisonStarted) {
@@ -1785,6 +1820,7 @@ function setProject(p, saved, target, selectedMethod) {
     saved = undefined;
     target = undefined;
   } else project = checked;
+  restoreInterviewFigures(project);
   for (const survey of project.datasets.filter((d) => d.kind === "table"))
     refreshWrittenAnswers(project, survey);
   projectSession.abort();
@@ -1830,7 +1866,7 @@ function setProject(p, saved, target, selectedMethod) {
       (getData()
         ? project.confirmed.includes(project.active)
           ? project.figurePanels === "both" ||
-            surveyFigureWorkspace()?.figureScreen === "studio"
+            savedFigureScreen(sourceData()) === "studio"
             ? 3
             : 2
           : 1
@@ -2064,7 +2100,7 @@ function botContext(question = "") {
         : {}),
     };
   const indices =
-    step === 2 || (step === 3 && !comparing())
+    step === 2 || (step === 3 && !comparing()) || (step === 4 && isInterview(d))
       ? [0]
       : comparing() && botFocus !== "both"
         ? [focusIndex()]
@@ -2117,7 +2153,11 @@ function botContext(question = "") {
   });
   return {
     ...basic,
-    focus: comparing() ? botFocus : [2, 3].includes(step) ? "left" : "both",
+    focus: comparing()
+      ? botFocus
+      : [2, 3].includes(step) || isInterview(d)
+        ? "left"
+        : "both",
     pendingChart: proposal ? tutorViewSettings(proposal.view) : undefined,
     views,
     fields: d.fields ? chartFields(d.fields, question) : undefined,
@@ -2149,6 +2189,14 @@ function botContext(question = "") {
         : undefined,
     ...(d.kind === "text"
       ? {
+          ...(isInterview(d) && {
+            interviewMaps: {
+              overlap:
+                "patterns, no grouping, at least two exact selected themes. Mode passages counts original passages carrying both. Mode interviews counts distinct interviews carrying both, even in separate passages.",
+              sequence:
+                "patterns, passages, no grouping, one interview in scope: counts selected labels in consecutive included passages, in imported order.",
+            },
+          }),
           presenceGrid: {
             task: "group",
             chart: "presence",
@@ -2208,6 +2256,8 @@ function proposedChart(pick, question = "") {
     )
       return null;
     const view = { ...current, chart: pick.chart };
+    if (isInterview(d) && figureScope(view) !== figureScope(current))
+      view.title = view.annotation = "";
     summary(panel, view);
     return candidate(view);
   }
@@ -2699,13 +2749,7 @@ async function checkGroupSuggestion() {
   }
 }
 function canSpotPatterns(d, view) {
-  return (
-    canSpotSurveyPatterns(d, view) ||
-    (isInterview(d) &&
-      view?.task === "patterns" &&
-      (view.patternMode || "sources") === "sources" &&
-      !!view.items?.length)
-  );
+  return canSpotSurveyPatterns(d, view) || canSpotInterviewPatterns(d, view);
 }
 function suggestCurrentPatterns() {
   proposal = captionDraft = null;
@@ -3089,7 +3133,12 @@ async function ask(question, skill, intent = "") {
       dataset.sources,
     ) ||
       (isInterview(dataset) &&
-        (contribution ||
+        (selectedInterviewMapRequest(
+          question,
+          includedInterview(dataset),
+          current,
+        ) ||
+          contribution ||
           namedInterviewThemeComparison(
             question,
             allCodes(dataset),
@@ -4041,6 +4090,10 @@ function patternEvidence(i, index) {
     analysis = summary(i),
     cell = analysis.records[index];
   if (!cell) return;
+  if (analysis.interviewMap)
+    return showMapPassages(dataset, d, v, cell, (passage) =>
+      openOriginalPassage(dataset, passage),
+    );
   if (analysis.themeComparison && isInterview(dataset)) {
     return showThemePassages(dataset, d, v, analysis, cell, (passage) =>
       openOriginalPassage(dataset, passage),
@@ -5059,8 +5112,22 @@ async function action(act, el) {
       );
       return;
     }
+    case "loadcompfigure":
     case "loadvisual": {
-      const saved = project.savedVisuals[i];
+      let saved = project.savedVisuals[i];
+      if (act === "loadcompfigure") {
+        const pair = project.saved[i],
+          side = Number(el.dataset.side);
+        if (
+          !pair ||
+          ![0, 1].includes(side) ||
+          !isInterview(
+            project.datasets.find((dataset) => dataset.id === pair.dataset),
+          )
+        )
+          return;
+        saved = { dataset: pair.dataset, view: pair.views[side] };
+      }
       if (!(await openSavedQuestions(saved.dataset, [saved.view]))) return;
       if (project.active !== saved.dataset) activate(saved.dataset);
       snapshotViews();
@@ -5068,7 +5135,7 @@ async function action(act, el) {
       selectionConfirmed = false;
       project.views[0] = structuredClone(saved.view);
       proposal = captionDraft = queuedShortcut = null;
-      if (surveyFigureWorkspace()) goto(3, undefined, "studio");
+      if (hasFigureStudio()) goto(3, undefined, "studio");
       else goto(2);
       return;
     }
@@ -5113,13 +5180,9 @@ async function action(act, el) {
       return;
     }
     case "nav":
-      if (i === 3 && surveyFigureWorkspace() && step === 2) openSurveyStudio();
+      if (i === 3 && hasFigureStudio() && step === 2) openFigureStudio();
       else
-        goto(
-          i,
-          undefined,
-          i === 3 && surveyFigureWorkspace() ? "studio" : undefined,
-        );
+        goto(i, undefined, i === 3 && hasFigureStudio() ? "studio" : undefined);
       return;
     case "undo":
       if (!undoViews.length) throw Error("There are no view changes to undo.");
@@ -5213,7 +5276,10 @@ async function action(act, el) {
       snapshotViews();
       if (comparing()) focusBot(i ? "right" : "left");
       proposal = captionDraft = queuedShortcut = null;
+      const oldScope = figureScope(view);
       view.chart = el.dataset.chart;
+      if (isInterview(d) && oldScope !== figureScope(view))
+        view.title = view.annotation = "";
       render({ panel: i, title: "Changed the chart type" });
       document
         .querySelector(
@@ -5398,12 +5464,24 @@ async function action(act, el) {
       }
       goto(2);
       return;
+    case "change-interview-themes": {
+      goto(2);
+      const controls = get("preview-controls");
+      if (controls) {
+        controls.open = true;
+        controls.querySelector("[data-item], select, summary")?.focus();
+        controls.scrollIntoView({ block: "nearest" });
+      }
+      return;
+    }
+    case "interview-back-previews":
     case "survey-back-previews":
       goto(2);
       return;
     case "finish-survey-figure":
-      if (!surveyFigureWorkspace() || surveySetup()) return;
-      openSurveyStudio();
+    case "finish-interview-figure":
+      if (!hasFigureStudio() || surveySetup()) return;
+      openFigureStudio();
       return;
     case "studio-export": {
       const format = val("studio-format-" + i);
@@ -5413,6 +5491,7 @@ async function action(act, el) {
       return;
     }
     case "compare":
+      if (isInterview(d)) return;
       goto(3, undefined, "pair");
       return;
     case "passages":
@@ -5590,7 +5669,11 @@ async function action(act, el) {
       openBot("I would like to show this finding: ");
       return;
     case "caption":
-      openBot("Suggest a concise caption for these figures.");
+      openBot(
+        isInterview(d)
+          ? "Suggest a concise caption for this figure."
+          : "Suggest a concise caption for these figures.",
+      );
       return;
     case "scope": {
       const c = botContext();
@@ -6144,8 +6227,8 @@ async function action(act, el) {
           const p = saved.project;
           const target = p.confirmed.includes(p.active)
             ? p.figurePanels === "both" ||
-              p.datasets.find((d) => d.id === p.active)?.surveyWorkspace
-                ?.figureScreen === "studio"
+              savedFigureScreen(p.datasets.find((d) => d.id === p.active)) ===
+                "studio"
               ? 3
               : 2
             : 1;
@@ -6266,8 +6349,9 @@ async function action(act, el) {
     case "svg":
     case "png":
     case "copyfig": {
-      const indices =
-          val("panels") === "both"
+      const indices = isInterview(d)
+          ? [0]
+          : val("panels") === "both"
             ? [0, 1]
             : [val("panels") === "left" ? 0 : 1],
         out = combinedSVG(
@@ -6276,7 +6360,7 @@ async function action(act, el) {
               width: Number(val("preset")),
             }),
           ),
-          val("layout"),
+          isInterview(d) ? "horizontal" : val("layout"),
         );
       if (act === "previewexport") {
         modal(
@@ -6502,12 +6586,29 @@ document.addEventListener("change", (e) => {
     return;
   }
   const draft = t.closest(".selection-editor") && pendingSelections.get(i);
+  if (
+    t.dataset.key === "task" &&
+    isInterview(getData()) &&
+    ["overlap-map", "sequence-map"].includes(t.value)
+  ) {
+    const view = draft ? draft.view : project.views[i];
+    const chart = t.value === "overlap-map" ? "overlap" : "sequence";
+    // Cancelling the optional chooser should leave the existing figure and menu in sync.
+    t.value = ["overlap", "sequence"].includes(view.chart)
+      ? view.chart + "-map"
+      : view.task;
+    chooseInterviewMap(getData(), view, chart, (settings) =>
+      showPatternComparison(i, settings, "Explored " + kinds[chart]),
+    );
+    return;
+  }
   if (!draft) snapshotViews();
   const v = draft ? draft.view : project.views[i];
   // A custom heading and caption describe the questions the student edited.
   // Keep them when changing presentation or navigating back to the preview.
   const previousScope =
-    getData().kind === "table" && (v.title || v.annotation)
+    (getData().kind === "table" || isInterview(getData())) &&
+    (v.title || v.annotation)
       ? figureScope(v)
       : "";
   const redrawSelection = (log) => {
@@ -6548,6 +6649,11 @@ document.addEventListener("change", (e) => {
     v.predictors = [...box.querySelectorAll("[data-predictor]:checked")].map(
       (el) => el.dataset.predictor,
     );
+  } else if (t.hasAttribute("data-interview-focus") && isInterview(getData())) {
+    if (t.value && !getData().sources.includes(t.value)) return;
+    v.filter = t.value ? "source" : "";
+    v.value = t.value;
+    adaptChart(getData(), v);
   } else if (t.hasAttribute("data-interaction")) v.interaction = t.checked;
   else if (t.dataset.key === "surveyReading") {
     const mode = t.value === "together" ? "together" : "separate";
@@ -6571,6 +6677,13 @@ document.addEventListener("change", (e) => {
       v.items?.includes(t.value)
     )
       v.items = v.items.filter((id) => id !== t.value);
+    if (
+      isInterview(getData()) &&
+      t.dataset.key === "task" &&
+      t.value === "patterns" &&
+      ["overlap", "sequence"].includes(v.chart)
+    )
+      v.patternMode = "sources";
     if (t.dataset.key === "groupBy" && isInterview(getData()))
       changeThemeGrouping(v, t.value);
     else v[t.dataset.key] = t.value;

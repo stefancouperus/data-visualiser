@@ -174,12 +174,14 @@ test("a student compares coded interview counts and shares and checks the origin
   await page.getByRole("checkbox", { name: "Access", exact: true }).check();
   const panel = page.locator('[data-panel="0"]');
   const figure = panel.locator("#graphic0");
-  const amounts = panel.locator('[data-chart-purpose="amounts"]');
-  await amounts.locator('[data-chart="dots"]').click();
+  await panel
+    .locator('[data-chart="dots"][data-chart-purpose="amounts"]')
+    .click();
   await expect(figure.locator('[data-theme-view="dots"]')).toBeVisible();
   await page.getByLabel("Show for each interview").selectOption("themeShare");
-  const proportions = panel.locator('[data-chart-purpose="proportions"]');
-  await proportions.locator('[data-chart="stack"]').click();
+  await panel
+    .locator('[data-chart="stack"][data-chart-purpose="proportions"]')
+    .click();
   const cell = figure.locator(
     '[data-theme-view="stack"] [data-theme="Cost"][data-comparison="North"]',
   );

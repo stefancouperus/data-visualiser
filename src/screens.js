@@ -1,3 +1,4 @@
+import { mapSources } from "./interview-maps.js";
 import { chartPurpose, chartUnitOptions } from "./chart-purpose.js";
 import { qualtricsPreviews } from "./qualtrics-previews.js";
 import { canImport, workingDatasets, methodLabels } from "./project-method.js";
@@ -133,6 +134,26 @@ export function available(d, v) {
       "bars",
     ];
   }
+  if (
+    isInterview(d) &&
+    v.task === "patterns" &&
+    ["passages", "interviews"].includes(v.patternMode)
+  ) {
+    const items = new Set(v.items || []);
+    const sources = mapSources(includedInterview(d), v);
+    return [
+      ...(!v.groupBy && items.size > 1 ? ["overlap"] : []),
+      ...(!v.groupBy &&
+      v.patternMode === "passages" &&
+      items.size &&
+      sources.length === 1
+        ? ["sequence"]
+        : []),
+      "bars",
+      "dots",
+      "table",
+    ];
+  }
   if (v.task === "patterns")
     return d.kind === "text" && v.patternMode === "sources" && !v.groupBy
       ? ["grid", "bars", "table"]
@@ -187,14 +208,23 @@ export function chartChoices(d, v, compatible = available(d, v)) {
       (v.groupBy ? v.themeUnit : v.sourceMeasure) === "themeShare";
     const single = d.sources.length === 1 || v.filter === "source";
     choices = contribution
-      ? ["stack", "grid", "dots", "table"]
+      ? ["stack", "grid", "dots", "bars", "table"]
       : single
-        ? ["bars", "table"]
-        : ["grid", "dots", "table"];
-  } else if (v.task === "patterns")
+        ? ["bars", "dots", "table"]
+        : ["grid", "dots", "bars", "table"];
+  } else if (
+    isInterview(d) &&
+    v.task === "patterns" &&
+    ["passages", "interviews"].includes(v.patternMode)
+  )
+    choices = compatible;
+  else if (v.task === "patterns")
     choices = ["bars", "dots", ...extraSurveyPatternCharts(d, v), "table"];
   else if (d.kind === "text")
-    choices = v.task === "one" ? ["bars", "excerpts", "table"] : compatible;
+    choices =
+      v.task === "one"
+        ? ["bars", ...(isInterview(d) ? ["dots"] : []), "excerpts", "table"]
+        : compatible;
   else {
     const x = d.fields.find((f) => f.id === v.x);
     const y = d.fields.find((f) => f.id === v.y);
@@ -246,7 +276,7 @@ export function adaptChart(d, view, options = available(d, view)) {
   view.chart = chartChoices(d, view, options)[0];
   return "";
 }
-function themeUnitSelector(d, v, comparingThemes) {
+export function themeUnitSelector(d, v, comparingThemes) {
   const unit = comparingThemes && chartUnitOptions(d, v);
   if (unit)
     return select(
@@ -343,10 +373,25 @@ function patternPicker(d, v, i, staged) {
   if (isInterview(d)) {
     const modes = [
       ["sources", "Compare how often each theme appears"],
-      ["passages", "Which themes occur together in a passage?"],
+      ["passages", "Explore themes within passages"],
       ["interviews", "Which themes occur in the same interview?"],
     ];
-    return `<div class="pattern-setup">${itemPicker}${grouping}${termHelp("group", d, v)}${b("addgroups", "Add interview groups", "plain", 'data-i="' + i + '"')}${units}${select("patternMode", "What would you like the figure to show?", modes, v.patternMode)}</div>`;
+    const focus =
+      v.patternMode === "passages" &&
+      !v.groupBy &&
+      d.sources.length > 1 &&
+      (!v.filter || v.filter === "source")
+        ? "<label>Focus on one interview<select data-interview-focus>" +
+          opts(
+            [
+              ["", "All interviews"],
+              ...d.sources.map((source) => [source, source]),
+            ],
+            v.filter === "source" ? v.value : "",
+          ) +
+          "</select></label><small>Choose one interview to follow its themes in transcript order.</small>"
+        : "";
+    return `<div class="pattern-setup">${itemPicker}${grouping}${termHelp("group", d, v)}${b("addgroups", "Add interview groups", "plain", 'data-i="' + i + '"')}${units}${select("patternMode", "What would you like the figure to show?", modes, v.patternMode)}${focus}</div>`;
   }
   return `<div class="pattern-setup">${itemPicker}${select(
     "patternMode",
@@ -460,7 +505,13 @@ export function chartHint(key, d, v) {
     if (key === "stack")
       return "Read each question as one bar totalling 100% of the people who answered it.";
   }
+  if (key === "overlap" && v.patternMode === "interviews")
+    return "Each cell counts the interviews in which both labels occur. The labels can occur in different passages. The diagonal counts interviews mentioning each label.";
   const hints = {
+    overlap:
+      "Each cell counts original passages carrying both labels. The diagonal counts passages carrying each label.",
+    sequence:
+      "Read from left to right in transcript order. Each cell counts passages carrying the label in that part of the interview.",
     density:
       "See where pairs of numerical answers cluster. Darker cells contain more responses. Click a cell to read the records.",
     bars: "Compare amounts by reading bar lengths from the same starting point.",
@@ -565,7 +616,22 @@ export function selectionControls(d, v, i, staged, preview = false) {
               ],
             ]
           : []),
-        ...(codes.length > 1 ? [["two", "Find overlapping themes"]] : []),
+        ...(isInterview(d) && codes.length > 1
+          ? [["overlap-map", "Where do labels overlap?"]]
+          : []),
+        ...(isInterview(d) && codes.length
+          ? [["sequence-map", "Follow labels through one interview"]]
+          : []),
+        ...(codes.length > 1
+          ? [
+              [
+                "two",
+                isInterview(d)
+                  ? "Compare two themes (alone or together)"
+                  : "Find overlapping themes",
+              ],
+            ]
+          : []),
       ]
     : [
         ["one", "Explore one question"],
@@ -645,7 +711,13 @@ export function selectionControls(d, v, i, staged, preview = false) {
           v.y,
         )
       : "";
-  return `${tasks.length > 1 ? select("task", "What would you like to find out?", tasks, v.task) : ""}
+  const taskValue =
+    isInterview(d) &&
+    v.task === "patterns" &&
+    ["overlap", "sequence"].includes(v.chart)
+      ? v.chart + "-map"
+      : v.task;
+  return `${tasks.length > 1 ? select("task", "What would you like to find out?", tasks, taskValue) : ""}
   <div class="selection-tools"><div class="formgrid">${setup}${second}</div>
   ${!text && v.task === "group" && d.unit === "response" ? "<small>People who gave the same answer to the second question form one group. Compare how those groups answered the first question.</small>" : ""}
   ${["group", "two", "model"].includes(v.task) && (!text || codes.length) ? termHelp("group", d, v) : ""}
@@ -834,8 +906,56 @@ export function readingDownloads(interview) {
     "</div><small>The Word report includes the activity log and saved findings. The printable HTML report also shows the figures.</small>"
   );
 }
+function savedFigures(p, interview) {
+  const single = p.savedVisuals.map((saved, i) => {
+    const dataset = p.datasets.find((d) => d.id === saved.dataset);
+    return `<div class="topline check-item"><div><strong>${esc(saved.name)}</strong><small>${esc(dataset?.name || "")}</small></div>${b("loadvisual", "Open visual", "", `data-i="${i}"`)}</div>`;
+  });
+  if (interview) {
+    for (const [i, prior] of p.saved.entries()) {
+      const buttons = prior.views.map((view, side) =>
+        b(
+          "loadcompfigure",
+          side ? "Open second figure" : "Open first figure",
+          "",
+          `data-i="${i}" data-side="${side}"` +
+            (view.title ? ` title="${esc(view.title)}"` : ""),
+        ),
+      );
+      single.push(
+        `<div class="topline check-item"><div><strong>${esc(prior.name)}</strong><p>${esc(prior.note || "")}</p></div><div class="action-row">${buttons.join("")}</div></div>`,
+      );
+    }
+  }
+  const comparisons =
+    !interview && p.saved.length
+      ? `<div class="card"><h2>Saved comparisons</h2>${p.saved.map((s, i) => `<div class="topline check-item"><div><strong>${esc(s.name)}</strong><p>${esc(s.note)}</p></div><div>${b("loadcomp", "Open", "", `data-i="${i}"`)} ${b("dupcomp", "Duplicate", "", `data-i="${i}"`)}</div></div>`).join("")}</div>`
+      : "";
+  return (
+    (single.length
+      ? `<div class="card"><h2>Saved visuals</h2>${single.join("")}</div>`
+      : "") + comparisons
+  );
+}
 export function saveScreen(p) {
-  const saveProject = `<section class="card save-task" aria-labelledby="save-project-heading"><h2 id="save-project-heading">Save your project</h2><p>The ZIP includes your editable data and a Word report of your work and findings. Choose <strong>Open a saved project</strong> to reopen the ZIP directly.</p><details data-chart-options="save-options"><summary>Other save options</summary><label class="tick"><input id="includeBotChat" type="checkbox" ${p.includeBotChat ? "checked" : ""}>Include full Data bot conversations</label><small>Chat is saved in this browser. Tick this box to include it in the downloaded project too.</small><div class="bar">${b("device", "Save on this device")}${b("settings", "Download settings only")}</div><small>A settings-only file requires matching datasets to be imported first.</small></details><div class="action-row step-actions">${b("download", "Download project with data", "primary")}</div>${readingDownloads(isInterview(p.datasets.find((d) => d.id === p.active)))}</section>`;
+  const interview = isInterview(p.datasets.find((d) => d.id === p.active));
+  const saveProject = `<section class="card save-task" aria-labelledby="save-project-heading"><h2 id="save-project-heading">Save your project</h2><p>The ZIP includes your editable data and a Word report of your work and findings. Choose <strong>Open a saved project</strong> to reopen the ZIP directly.</p><details data-chart-options="save-options"><summary>Other save options</summary><label class="tick"><input id="includeBotChat" type="checkbox" ${p.includeBotChat ? "checked" : ""}>Include full Data bot conversations</label><small>Chat is saved in this browser. Tick this box to include it in the downloaded project too.</small><div class="bar">${b("device", "Save on this device")}${b("settings", "Download settings only")}</div><small>A settings-only file requires matching datasets to be imported first.</small></details><div class="action-row step-actions">${b("download", "Download project with data", "primary")}</div>${readingDownloads(interview)}</section>`;
+  const panelOptions = interview
+    ? ""
+    : form(
+        "panels",
+        "Panels",
+        [
+          ["both", "Both views"],
+          ["left", "Left view"],
+          ["right", "Right view"],
+        ],
+        p.figurePanels || "left",
+      ) +
+      form("layout", "Arrangement", [
+        ["horizontal", "Side by side"],
+        ["vertical", "Stacked"],
+      ]);
   const exportFigure = `<section class="card save-task" aria-labelledby="export-figure-heading"><h2 id="export-figure-heading">Export a figure</h2><div class="export-main">${form(
     "figure-format",
     "Image format",
@@ -843,24 +963,15 @@ export function saveScreen(p) {
       ["png", "PNG image"],
       ["svg", "SVG vector image"],
     ],
-  )}</div><details data-chart-options="export-options"><summary>Export options</summary><div class="formgrid">${form(
-    "panels",
-    "Panels",
+  )}</div><details data-chart-options="export-options"><summary>Export options</summary><div class="formgrid">${panelOptions}${form(
+    "preset",
+    "Figure size",
     [
-      ["both", "Both views"],
-      ["left", "Left view"],
-      ["right", "Right view"],
+      ["700", "Report"],
+      ["940", "Presentation"],
     ],
-    p.figurePanels || "left",
-  )}${form("layout", "Arrangement", [
-    ["horizontal", "Side by side"],
-    ["vertical", "Stacked"],
-  ])}${form("preset", "Figure size", [
-    ["700", "Report"],
-    ["940", "Presentation"],
-  ])}</div><div class="action-row">${b("copyfig", "Copy figure")}${b("caption", "Help me caption this")}</div></details><div class="action-row step-actions">${b("downloadfigure", "Download figure", "primary")}${b("previewexport", "Preview figure")}</div></section>`;
-  return `<div class="save-tasks">${saveProject}${exportFigure}</div>
-  ${p.savedVisuals.length ? `<div class="card"><h2>Saved visuals</h2>${p.savedVisuals.map((s, i) => `<div class="topline check-item"><div><strong>${esc(s.name)}</strong><small>${esc(p.datasets.find((d) => d.id === s.dataset)?.name || "")}</small></div>${b("loadvisual", "Open visual", "", 'data-i="' + i + '"')}</div>`).join("")}</div>` : ""}${p.saved.length ? `<div class="card"><h2>Saved comparisons</h2>${p.saved.map((s, i) => `<div class="topline check-item"><div><strong>${esc(s.name)}</strong><p>${esc(s.note)}</p></div><div>${b("loadcomp", "Open", "", 'data-i="' + i + '"')} ${b("dupcomp", "Duplicate", "", 'data-i="' + i + '"')}</div></div>`).join("")}</div>` : ""}`;
+  )}</div><div class="action-row">${b("copyfig", "Copy figure")}${b("caption", "Help me caption this")}</div></details><div class="action-row step-actions">${b("downloadfigure", "Download figure", "primary")}${b("previewexport", "Preview figure")}</div></section>`;
+  return `<div class="save-tasks">${saveProject}${exportFigure}</div>${savedFigures(p, interview)}`;
 }
 function form(id, title, values, selected = values[0][0]) {
   return `<label>${title}<select id="${id}">${opts(values, selected)}</select></label>`;

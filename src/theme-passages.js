@@ -1,3 +1,4 @@
+import { mapEvidence } from "./interview-maps.js";
 import { esc } from "./chart.js";
 import { quotationRanges } from "./interview-manual.js";
 import { groupValue } from "./patterns.js";
@@ -64,6 +65,40 @@ export function showThemePassages(
     transcriptIndex(dataset.passages),
     matches,
     [theme],
+    cell.den,
+    openTranscript,
+  );
+}
+
+export function showMapPassages(dataset, included, view, cell, openTranscript) {
+  const originals = originalPassages(included.passages);
+  const match = mapEvidence({ ...included, passages: originals }, view, cell);
+  const scope =
+    view.chart === "sequence" ? " · Included passage " + cell.label : "";
+  modal(
+    "Passages behind this pattern",
+    "<p><strong>" +
+      esc(match.themes.join(" + ")) +
+      "</strong>" +
+      esc(scope) +
+      "</p>" +
+      (view.patternMode === "interviews"
+        ? "<p>" +
+          cell.n +
+          " of " +
+          cell.den +
+          " interviews contain the selected label" +
+          (match.themes.length > 1
+            ? "s. The evidence below includes passages carrying either label from those interviews."
+            : ".") +
+          "</p>"
+        : "") +
+      '<div id="theme-evidence"></div>',
+  );
+  renderMatches(
+    transcriptIndex(dataset.passages),
+    match.passages,
+    match.themes,
     cell.den,
     openTranscript,
   );

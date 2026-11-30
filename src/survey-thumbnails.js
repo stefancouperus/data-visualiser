@@ -27,7 +27,7 @@ const short = (text, size) =>
 const fmt = format(".3~g");
 const usable = (r) => r && !r.undefinedShare && Number.isFinite(r.value);
 
-export function surveyThumbnail(analysis, view) {
+export function surveyThumbnail(analysis, view, datasetKind) {
   const root = create("svg")
     .attr("xmlns", "http://www.w3.org/2000/svg")
     .attr("viewBox", `0 0 ${W} ${H}`)
@@ -83,33 +83,36 @@ export function surveyThumbnail(analysis, view) {
   );
   const key = (a, b) => JSON.stringify([a, b]);
   const dist = analysis.surveyDistribution;
-  const groupKey = (r) => (dist ? r.groupValue : r.group);
+  const themes = analysis.themeComparison;
+  const groupKey = (r) => (dist || themes ? r.groupValue : r.group);
   const groups = distinct(records.map(groupKey));
-  const colours = dist
-    ? new Map(
-        analysis.groupSizes.map(({ group, colourIndex }, i) => [
-          group,
-          ink(colourIndex ?? i),
-        ]),
-      )
-    : new Map(groups.map((g, i) => [g, ink(i)]));
+  const colours =
+    dist || themes
+      ? new Map(
+          analysis.groupSizes.map(({ group, colourIndex }, i) => [
+            group,
+            ink(colourIndex ?? i),
+          ]),
+        )
+      : new Map(groups.map((g, i) => [g, ink(i)]));
   const includesGroups = groups.length > 1;
   function empty() {
     text(W / 2, H / 2 + 3, "No data in this view", "middle");
   }
 
   function matrix(asTable) {
-    const rowKey = (r) => (dist ? key(r.fieldId, r.label) : r.group);
-    const colKey = (r) => (dist ? r.groupValue : r.label);
+    const rowKey = (r) =>
+      dist ? key(r.fieldId, r.label) : themes ? r.label : r.group;
+    const colKey = (r) => (dist || themes ? r.groupValue : r.label);
     const grid = group(records, rowKey, colKey);
     const rows = first([...grid.keys()], asTable ? 4 : 8, "rows");
     const cols = first(
       distinct(records.map(colKey)),
-      asTable ? 4 : 10,
+      asTable ? 4 : analysis.interviewMap === "sequence" ? 12 : 10,
       "columns",
     );
     const heat = scaleLinear([0, 0.5, 1], scheme.ramp);
-    const maximum = dist
+    const maximum = percent
       ? 100
       : max(records, (r) => (usable(r) ? r.value : 0)) || 1;
     const h = (H - 4) / rows.length,
@@ -139,7 +142,11 @@ export function surveyThumbnail(analysis, view) {
     );
   }
   function rowsChart() {
-    const shown = first(records, view.chart === "table" ? 4 : 7, "rows");
+    // Theme comparisons draw one block per theme, with the interviews or groups inside it.
+    const series = themes
+      ? [...group(records, (r) => r.label).values()].flat()
+      : records;
+    const shown = first(series, view.chart === "table" ? 4 : 7, "rows");
     const h = Math.min(8, ((H - 6) / shown.length) * 0.7);
     const coloursByLabel = new Map(
       distinct(records.map((r) => r.label)).map((label, i) => [label, ink(i)]),
@@ -161,7 +168,7 @@ export function surveyThumbnail(analysis, view) {
       } else {
         const x = usable(r) && magnitude(r.value);
         const colour =
-          dist || includesGroups
+          dist || themes || includesGroups
             ? colours.get(groupKey(r))
             : ["number", "ordered"].includes(analysis.xType)
               ? ink(0)
@@ -176,17 +183,22 @@ export function surveyThumbnail(analysis, view) {
   function stacks() {
     const byAnswer = dist && analysis.percentBase === "answer";
     const byStrip = group(records, (r) =>
-      dist ? key(r.fieldId, byAnswer ? r.label : r.groupValue) : r.group,
+      dist
+        ? key(r.fieldId, byAnswer ? r.label : r.groupValue)
+        : themes
+          ? r.label
+          : r.group,
     );
     const strips = first([...byStrip.values()], 5, "bars");
-    const part = (r) => (byAnswer ? r.groupValue : r.label);
-    const shades = byAnswer
-      ? colours
-      : new Map(
-          distinct((dist ? analysis.records : records).map(part)).map(
-            (k, i) => [k, ink(i)],
-          ),
-        );
+    const part = (r) => (byAnswer || themes ? r.groupValue : r.label);
+    const shades =
+      byAnswer || themes
+        ? colours
+        : new Map(
+            distinct((dist ? analysis.records : records).map(part)).map(
+              (k, i) => [k, ink(i)],
+            ),
+          );
     strips.forEach((strip, i) => {
       const y = yAt(i, strips.length),
         h = Math.min(14, ((H - 6) / strips.length) * 0.72);
@@ -380,15 +392,27 @@ export function surveyThumbnail(analysis, view) {
 
   if (["model", "line", "scatter"].includes(view.chart)) pointsChart();
   else if (view.chart === "excerpts" && analysis.excerpt?.length) {
-    const shown = first(analysis.excerpt, 2, "answers");
-    shown.forEach((r, i) =>
-      text(left, yAt(i, shown.length) + 2, short(r.text, 27)),
-    );
+    if (datasetKind === "text") {
+      const count = analysis.excerpt.length;
+      text(
+        W / 2,
+        H / 2 + 3,
+        count + (count === 1 ? " matching passage" : " matching passages"),
+        "middle",
+      );
+    } else {
+      const shown = first(analysis.excerpt, 2, "answers");
+      shown.forEach((r, i) =>
+        text(left, yAt(i, shown.length) + 2, short(r.text, 27)),
+      );
+    }
   } else if (!records.length) empty();
   else if (["hist", "cumulative", "box"].includes(view.chart)) numerical();
   else if (
-    ["grid", "density"].includes(view.chart) ||
-    (view.chart === "table" && dist)
+    ["grid", "density", "presence", "overlap", "sequence"].includes(
+      view.chart,
+    ) ||
+    (view.chart === "table" && (dist || themes))
   )
     matrix(view.chart === "table");
   else if (view.chart === "stack") stacks();

@@ -1,3 +1,5 @@
+import { interviewMapInsights } from "./interview-map-reading.js";
+
 const format = new Intl.NumberFormat("en-GB", { maximumFractionDigits: 1 });
 const pct = (n, den) => format.format((100 * n) / den) + "%";
 const quoted = (s) => "“" + s + "”";
@@ -235,6 +237,7 @@ function withinInterviewInsights({ withinInterview, themeComparison }) {
 // Use the cells behind the figure, including those beyond the chat preview.
 // A group may be on the source list even though it supplied no passages.
 export function interviewInsights(summary) {
+  if (summary?.interviewMap) return interviewMapInsights(summary);
   const comparison = summary?.themeComparison;
   if (!comparison || comparison.written) return;
   if (summary.withinInterview) return withinInterviewInsights(summary);
@@ -356,6 +359,24 @@ export function interviewInsights(summary) {
 export function interviewPatternSuggestion(summary, currentChart, charts) {
   const evidence = interviewInsights(summary);
   if (!evidence) return;
+  if (summary.interviewMap) {
+    const hint =
+      summary.interviewMap === "overlap"
+        ? summary.mapUnit === "interviews"
+          ? "Select a cell away from the diagonal to read the passages behind each label in the matching interviews."
+          : "Select a cell away from the diagonal to read the passages carrying both labels."
+        : "Select a cell to read the passages carrying that label at those positions.";
+    return {
+      evidence,
+      message: [
+        ...evidence.facts,
+        ...evidence.caveats,
+        summary.records.some((r) => r.n > 0) && hint,
+      ]
+        .filter(Boolean)
+        .join("\n\n"),
+    };
+  }
   if (summary.withinInterview) {
     const usable =
       summary.themeComparison.passages > 0 &&

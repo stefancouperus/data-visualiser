@@ -5,6 +5,7 @@ import { allCodes } from "./coding.js";
 import { originalPassages } from "./transcript-index.js";
 import { filteredRows } from "./import.js";
 import { isInterview } from "./interviews.js";
+import { interviewMap } from "./interview-maps.js";
 import { themeComparison } from "./theme-comparison.js";
 import {
   numberBands,
@@ -124,9 +125,16 @@ export function patternSummary(d, v) {
     isInterview(d) && (v.patternMode || "sources") === "sources";
   // Use the project vocabulary even when a code's only quotation is excluded.
   // Inclusion controls which original passages can contribute to a result.
-  const knownThemes = sourceView ? new Set(allCodes(d)) : null;
+  const map = isInterview(d) && ["overlap", "sequence"].includes(v.chart);
+  const knownThemes = sourceView || map ? new Set(allCodes(d)) : null;
   d = includedInterview(d);
   if (d.kind === "text") d = { ...d, passages: originalPassages(d.passages) };
+  if (map) {
+    const themes = [...new Set(v.items || [])]
+      .filter((t) => knownThemes.has(t))
+      .slice(0, selectionLimit);
+    return interviewMap(d, v, themes);
+  }
   if (sourceView) {
     if (v.groupBy && !groupChoices(d).some(([id]) => id === v.groupBy))
       throw Error("Choose a recorded interview detail to compare groups.");

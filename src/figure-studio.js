@@ -1,12 +1,17 @@
 import { esc } from "./chart.js";
 import { figureStyles, paletteFor, styleFor } from "./figure-styles.js";
 import { canSpotSurveyPatterns } from "./survey-insights.js";
+import { isInterview, canSpotInterviewPatterns } from "./interviews.js";
 import { button, formselect, icon } from "./ui.js";
 
 // draw() fills the same chart and evidence targets used by Explore, so the
 // finished figure, its downloads and the underlying answers use the same view.
-export function surveyFigureStudio(view, i = 0, dataset) {
+export function figureStudio(view, i = 0, dataset) {
   const panel = `data-i="${i}"`;
+  const interview = isInterview(dataset);
+  const patterns =
+    canSpotInterviewPatterns(dataset, view) ||
+    canSpotSurveyPatterns(dataset, view);
   const style = styleFor(view.style);
   const palette = paletteFor(style, view.palette);
   const swatch = `<span class="studio-swatch" aria-hidden="true">${palette.series
@@ -22,7 +27,7 @@ export function surveyFigureStudio(view, i = 0, dataset) {
       `${panel} aria-labelledby="${id}" aria-describedby="${id}-detail"`,
     );
   };
-  return `<div class="studio-navigation action-row">${button("survey-back-previews", '<span aria-hidden="true">← </span>Back to previews', "", panel)}${button("choose-survey-fields", "Change questions", "", panel)}</div>
+  return `<div class="studio-navigation action-row">${button(interview ? "interview-back-previews" : "survey-back-previews", '<span aria-hidden="true">← </span>Back to previews', "", panel)}${interview ? button("change-interview-themes", "Change themes", "", panel) : button("choose-survey-fields", "Change questions", "", panel)}</div>
     <section class="survey-figure-studio plotcard" data-panel="${i}" aria-label="Figure editor">
       <div class="studio-tools" role="group" aria-label="Figure appearance">
         ${tool("editfigure", "Edit visual", "Title, caption, labels and order", icon("edit"))}
@@ -33,11 +38,11 @@ export function surveyFigureStudio(view, i = 0, dataset) {
       <div id="modeldetails${i}"></div>
       <div class="studio-evidence">
         <details data-chart-options="studio-evidence-${i}"><summary>Check the evidence</summary><div class="figure-evidence action-row">
-          ${button("answers", "Read underlying responses", "", panel)}
+          ${interview ? button("passages", "Read and code passages", "", panel) : button("answers", "Read underlying responses", "", panel)}
           ${button("describechart", icon("bot") + " Ask about this visual", "", panel)}
-          ${canSpotSurveyPatterns(dataset, view) ? button("botpatterns", "Spot patterns", "", panel) : ""}
+          ${patterns ? button("botpatterns", "Spot patterns", "", panel) : ""}
         </div></details>
-        ${button("compare", icon("compare") + " Compare two views", "plain", panel)}
+        ${interview ? "" : button("compare", icon("compare") + " Compare two views", "plain", panel)}
       </div>
       <div class="studio-output">
         ${button("savevisual", icon("save") + " Save visual", "primary", panel + ' title="Save an editable copy in this project"')}

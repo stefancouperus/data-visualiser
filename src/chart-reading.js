@@ -1,4 +1,8 @@
 import { themeCellReading } from "./interview-insights.js";
+import {
+  interviewMapCounts,
+  interviewMapInsights,
+} from "./interview-map-reading.js";
 
 // Send the choices that actually define the displayed chart. A saved view can
 // retain inactive model settings, edit dictionaries and earlier filter values.
@@ -38,7 +42,7 @@ export function tutorViewSettings(v) {
 export function chartReadingIntent(request) {
   const text = request.trim().replace(/[.!?]+$/u, "");
   if (
-    /^(?:how many (?:of|people|respondents?|participants?|students?|interviewees?|interviews?|sources?|passages?|answers?|responses?|records?|said|answered|chose|selected)|what (?:percentage|proportion|share|fraction) of)\b/i.test(
+    /^(?:how many (?:included (?:original )?passages?|original passages?|of|people|respondents?|participants?|students?|interviewees?|interviews?|sources?|passages?|answers?|responses?|records?|said|answered|chose|selected)|what (?:percentage|proportion|share|fraction) of)\b/i.test(
       text,
     ) &&
     !/\b(?:should|can|could|allowed|recommend)\b/i.test(text)
@@ -68,6 +72,8 @@ const label = (value) => "“" + value + "”";
 // Each option can stand on its own. The model may choose a relevant verified
 // sentence, but neither its prose nor an unknown option enters a figure.
 function observations(v) {
+  if (v.interviewMap)
+    return (v.interviewInsights || interviewMapInsights(v))?.facts || [];
   if (v.surveyInsights?.facts?.length) return v.surveyInsights.facts;
   if (v.interviewInsights?.facts?.length) return v.interviewInsights.facts;
   const facts = [];
@@ -177,6 +183,7 @@ function countReadings(view, question) {
   const prompt = normalise(question);
   const named = (s) =>
     s && normalise(s).trim() && prompt.includes(normalise(s));
+  if (view.interviewMap) return interviewMapCounts(view, question, normalise);
   if (view.themeComparison && !view.themeComparison.written) {
     if (view.recordsTotal > view.records.length) return [];
     const themes = view.records.filter((r) => named(r.label));
