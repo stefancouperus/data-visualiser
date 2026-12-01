@@ -36,10 +36,9 @@ test("review goal-based survey suggestions, edit roles and restrict charts, evid
       "Support,Year,Unrelated,Instructions for this survey\nYes,First,Pomelo,\nNo,Second,Melon,\nYes,First,Kiwi,",
     ),
   });
-  await button(page, "Continue").click();
-  await button(page, "Confirm and explore").click();
   await expect(page.locator("#graphic0")).toHaveCount(0);
   await expect(button(page, "Fine-tune figure")).toBeDisabled();
+  await button(page, "Add a goal").click();
   await page
     .locator("#workflow-goal")
     .fill("Does support differ by study year?");
@@ -121,9 +120,7 @@ test("changing a role on the previous shortlist redraws the figure by group", as
     mimeType: "text/csv",
     buffer: Buffer.from("Transport,Campus\nBus,North\nBike,South\nBus,South"),
   });
-  await button(page, "Continue").click();
-  await button(page, "Confirm and explore").click();
-  await page.locator('[data-act="continue-goal"]').click();
+  await page.locator("[data-survey-field]").first().waitFor();
   for (const box of await page.locator("[data-survey-field]").all())
     await box.check();
   await button(page, "Preview charts").click();
@@ -157,9 +154,7 @@ test("a named grouping question can move out of the plotted outcomes", async ({
       "Vote,Trust,Duty,Study year\nYes,High,Often,First\nNo,Low,Rarely,Final\nYes,Low,Often,Final",
     ),
   });
-  await button(page, "Continue").click();
-  await button(page, "Confirm and explore").click();
-  await page.locator('[data-act="continue-goal"]').click();
+  await page.locator("[data-survey-field]").first().waitFor();
   for (const box of await page.locator("[data-survey-field]").all())
     await box.check();
   await button(page, "Preview charts").click();
@@ -214,8 +209,7 @@ test("a late list of suggested questions cannot reopen over a different project"
       mimeType: "text/csv",
       buffer: Buffer.from(name + ",Group\nYes,First\nNo,Second"),
     });
-    await button(page, "Continue").click();
-    await button(page, "Confirm and explore").click();
+    await button(page, "Add a goal").click();
     await page.locator("#workflow-goal").fill("How do the groups differ?");
     await page.locator('[data-act="continue-goal"]').click();
   }
@@ -263,8 +257,7 @@ test("a late suggestion keeps the open role editor and can be reviewed without a
     mimeType: "text/csv",
     buffer: Buffer.from("Access,Place\nEasy,North\nHard,South"),
   });
-  await button(page, "Continue").click();
-  await button(page, "Confirm and explore").click();
+  await button(page, "Add a goal").click();
   await page.locator("#workflow-goal").fill("How easy is access?");
   await page.locator('[data-act="continue-goal"]').click();
   await page.locator('[data-survey-field="c0"]').check();

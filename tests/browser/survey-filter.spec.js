@@ -1,4 +1,7 @@
-import { selectSurveyQuestions } from "./exploration-helpers.js";
+import {
+  openSurveyImportSettings,
+  selectSurveyQuestions,
+} from "./exploration-helpers.js";
 import { test, expect } from "@playwright/test";
 import { makeTable } from "../../src/import.js";
 import { fresh } from "../../src/project.js";
@@ -102,7 +105,6 @@ test("the bot filters an existing grouped chart using its displayed cohort, with
   });
   const click = (name) =>
     page.getByRole("button", { name, exact: true }).click();
-  await click("Confirm and explore");
   await selectSurveyQuestions(page);
   await click("Data bot");
   async function ask(s) {
@@ -127,7 +129,7 @@ test("the bot filters an existing grouped chart using its displayed cohort, with
   await expect(page.locator('#graphic0 [data-source="Second"]')).toHaveCount(2);
 });
 
-test("applying a QSF after exclusions creates a labelled copy of the same respondents", async ({
+test("applying a QSF during initial setup keeps the same survey and respondent exclusions", async ({
   page,
 }) => {
   await page.goto("/");
@@ -148,6 +150,7 @@ test("applying a QSF after exclusions creates a labelled copy of the same respon
       "StartDate,EndDate,Status,Q1\nStart Date,End Date,Response Type,Q1\n2026,2026,Preview,2\n2026,2026,Live,1\n2026,2026,Live,2",
     ),
   });
+  await openSurveyImportSettings(page);
   await openDetails("Review fields and import settings");
   await click("Exclude records by value");
   await page.locator("#excludeField").selectOption("c2");
@@ -177,7 +180,10 @@ test("applying a QSF after exclusions creates a labelled copy of the same respon
     "2 of 3 records remain selected",
   );
   await click("Use these labels");
-  await click("Confirm and explore");
+  await expect(
+    page.getByRole("checkbox", { name: "Feeling heard", exact: true }),
+  ).toBeVisible();
+  await expect(page.getByLabel("Current dataset")).toHaveCount(0);
   await selectSurveyQuestions(page);
   await expect(page.locator("#graphic0")).toContainText("2 valid of 2");
 });

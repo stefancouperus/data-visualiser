@@ -38,7 +38,7 @@ export function fitModel(
     logistic = yField.type !== "number";
   if (logistic && (yLevels.length !== 2 || !yLevels.includes(positive)))
     throw Error(
-      "For logistic regression select a binary outcome and the event to model. For a numerical outcome confirm its type in Check.",
+      "For logistic regression select a binary outcome and the event to model. For a numerical outcome, check its column type under Questions and roles → Import settings.",
     );
   const specs = predictors.map((k) => {
     const f = field(k),

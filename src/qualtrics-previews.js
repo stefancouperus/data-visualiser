@@ -38,6 +38,14 @@ export function qualtricsPreviews(d) {
   return { field: field.id, values, count, decision };
 }
 
+// A recorded choice remains settled. Advanced row filters can still be edited
+// independently without reopening the shortcut or silently reinstating a rule.
+export function pendingQualtricsPreviews(d) {
+  if (d?.previewDecision === "keep" || d?.previewDecision === "exclude") return;
+  const preview = qualtricsPreviews(d);
+  return preview && !preview.decision ? preview : undefined;
+}
+
 export function setPreviewDecision(d, decision) {
   const preview = qualtricsPreviews(d);
   if (!preview || !["keep", "exclude"].includes(decision)) return;

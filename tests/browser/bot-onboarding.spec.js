@@ -19,7 +19,6 @@ async function openSurveyChat(page) {
       "StartDate,EndDate,Q1,Q2\nStart Date,End Date,Do you feel heard?,Optional contact\n2026,2026,Yes,first@example.invalid\n2026,2026,No,second@example.invalid",
     ),
   });
-  await page.getByRole("button", { name: "Confirm and explore" }).click();
   await selectSurveyQuestions(page);
   await page.getByRole("button", { name: "Data bot", exact: true }).click();
   return page.locator("#data-bot");
@@ -72,9 +71,6 @@ test("a new student unlocks the panel before seeing the optional focus prompt an
   await panel.getByRole("button", { name: /unlock/i }).click();
 
   await expect(panel.locator("#course")).toBeHidden();
-  await panel
-    .getByRole("button", { name: "Add research question or puzzle" })
-    .click();
   const puzzle = panel.getByLabel(/research question or puzzle/i);
   await expect(puzzle).toBeVisible();
   await expect(panel.locator("#question")).toBeVisible();
@@ -87,6 +83,9 @@ test("a new student unlocks the panel before seeing the optional focus prompt an
     ),
   ).toBe(true);
   await panel.getByRole("button", { name: /skip for now/i }).click();
+  await expect(
+    panel.getByRole("button", { name: "Add research question or puzzle" }),
+  ).toBeVisible();
   await expect(panel.locator("#question")).toBeVisible();
   await expect(panel.getByText("Help settings", { exact: true })).toBeVisible();
   expect(requests).toHaveLength(0);
@@ -139,9 +138,6 @@ test("students can add their research question and inspect help modes with mouse
   await panel.getByRole("button", { name: /unlock/i }).click();
   const focus =
     "Does access to student representatives affect whether students feel heard?";
-  await panel
-    .getByRole("button", { name: "Add research question or puzzle" })
-    .click();
   await panel.getByLabel(/research question or puzzle/i).fill(focus);
   await panel.getByRole("button", { name: "Save", exact: true }).click();
 

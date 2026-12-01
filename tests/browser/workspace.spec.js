@@ -1,7 +1,7 @@
 import {
   enterResearchGoal,
   selectSurveyQuestions,
-  chooseAllSurveyQuestions,
+  openSurveyImportSettings,
 } from "./exploration-helpers.js";
 import { backupContents } from "./backup-helpers.js";
 import { test, expect } from "@playwright/test";
@@ -63,8 +63,6 @@ test("survey review, comparison, project save and figure export", async ({
     "survey.csv",
     "Vote,Age,Group\nYes,19,A\nNo,21,A\nYes,23,B\nNo,20,B\n",
   );
-  await page.getByRole("button", { name: "Continue", exact: true }).click();
-  await page.getByRole("button", { name: "Confirm and explore" }).click();
   await selectSurveyQuestions(page);
   await expect(page.locator("#graphic0 svg")).toBeVisible();
   await fineTune(page);
@@ -268,8 +266,9 @@ test("a recognised two-header survey opens immediately and the tutor draws sugge
     "test.csv",
     "StartDate,EndDate,Q1,Q2\nStart Date,End Date,Turnout,Group\n2026,2026,Yes,A\n2026,2026,No,B\n",
   );
-  await expect(page.getByText(/2 response records/)).toBeVisible();
-  await page.getByRole("button", { name: "Confirm and explore" }).click();
+  await expect(
+    page.getByRole("checkbox", { name: "Turnout", exact: true }),
+  ).toBeVisible();
   await selectSurveyQuestions(page);
   await page.getByRole("button", { name: "Data bot", exact: true }).click();
   const prompt = page.locator("#question");
@@ -314,6 +313,7 @@ test("questionnaire labels reach charts and the bot can move, resize and dock", 
     "example.csv",
     "StartDate,EndDate,Q1,Q2\nStart Date,End Date,Q1,Age\n2026,2026,7,20\n2026,2026,9,23\n",
   );
+  await openSurveyImportSettings(page);
   await page
     .getByText("Seeing question codes or numbers", { exact: false })
     .click();
@@ -340,7 +340,6 @@ test("questionnaire labels reach charts and the bot can move, resize and dock", 
     ),
   });
   await page.getByRole("button", { name: "Use these labels" }).click();
-  await page.getByRole("button", { name: "Confirm and explore" }).click();
   await selectSurveyQuestions(page);
   await expect(page.locator("#graphic0")).toContainText("Definitely");
   await expect(page.locator("#graphic0")).toContainText("Would you vote?");
@@ -405,7 +404,6 @@ test("an informal comparison draws the attitude question by preferences mentione
     "choices.csv",
     "StartDate,EndDate,Q1,Q2\nStart Date,End Date,I prefer...,Should specialists decide?\n2026,2026,Cats,Agree\n2026,2026,Dogs,Strongly agree\n2026,2026,Both,Disagree\n2026,2026,Neither,Agree\n",
   );
-  await page.getByRole("button", { name: "Confirm and explore" }).click();
   await selectSurveyQuestions(page);
   await page.getByRole("button", { name: "Data bot", exact: true }).click();
   await page
@@ -444,9 +442,6 @@ test("a student can plot a binary outcome against calendar years without recodin
       ...rows,
     ].join("\n"),
   );
-  await page
-    .getByRole("button", { name: "Confirm and explore", exact: true })
-    .click();
   await selectSurveyQuestions(page);
   const panel = page.locator('[data-panel="0"]');
   await panel.locator('[data-key="task"]').selectOption("model");
@@ -493,7 +488,6 @@ test("curated survey figures, regression, filters, comparison controls and figur
   );
   const click = (name) =>
     page.getByRole("button", { name, exact: true }).click();
-  await click("Confirm and explore");
   await selectSurveyQuestions(page);
   const key = (k) => page.locator('[data-panel="0"] [data-key="' + k + '"]');
   const svg = page.locator("#graphic0 svg");
@@ -598,7 +592,6 @@ test("tutor proposals fit a regression through the normal chart controls", async
     "test.csv",
     "StartDate,EndDate,Q1,Q2\nStart Date,End Date,Age,Score\n2026,2026,20,5\n2026,2026,21,7\n2026,2026,22,8\n2026,2026,23,11",
   );
-  await page.getByRole("button", { name: "Confirm and explore" }).click();
   await selectSurveyQuestions(page);
   await page.getByRole("button", { name: "Data bot", exact: true }).click();
   await page
@@ -620,6 +613,7 @@ test("Check edits, exclusions and transforming open answers retain the right res
   );
   const button = (act) => page.locator('[data-act="' + act + '"]').first();
   const settings = async () => {
+    await openSurveyImportSettings(page);
     const node = page.getByText("Review fields and import settings", {
       exact: true,
     });
@@ -640,7 +634,6 @@ test("Check edits, exclusions and transforming open answers retain the right res
   await button("tocorpus").click();
   await page.locator("#textcol").selectOption("c3");
   await page.locator("#modalform button[type=submit]").click();
-  await button("confirm").click();
   await selectSurveyQuestions(page);
   await button("openanswers").click();
   await expect(page.locator("#passlist")).toContainText("Record 2");
@@ -753,7 +746,6 @@ test("an explicitly requested heatmap takes precedence over a different model ch
     "test.csv",
     "StartDate,EndDate,Q1,Q2\nStart Date,End Date,Turnout,Study year\n2026,2026,Yes,First\n2026,2026,No,Second",
   );
-  await page.getByRole("button", { name: "Confirm and explore" }).click();
   await selectSurveyQuestions(page);
   await page.getByRole("button", { name: "Data bot", exact: true }).click();
   await page
@@ -788,7 +780,6 @@ test("a student can request a grouped heatmap from a single-question view even w
     "class.csv",
     "StartDate,EndDate,Q1,Q2\nStart Date,End Date,Turnout,Study year\n2026,2026,Yes,First\n2026,2026,Yes,First\n2026,2026,No,Second\n2026,2026,Yes,Second",
   );
-  await page.getByRole("button", { name: "Confirm and explore" }).click();
   await selectSurveyQuestions(page);
   await page.getByRole("button", { name: "Data bot", exact: true }).click();
   await page
@@ -850,7 +841,6 @@ test("portable download reopens from the start screen with optional bot memory",
     "StartDate,EndDate,Q1,Q2\nStart Date,End Date,Turnout,Year\n2026,2026,Yes,First\n2026,2026,No,Second",
   );
   const btn = (name) => page.getByRole("button", { name, exact: true });
-  await btn("Confirm and explore").click();
   await selectSurveyQuestions(page);
   await btn("Data bot").click();
   await page
@@ -925,8 +915,6 @@ test("figure styles preview the current data and survive comparison, export and 
     "Vote,Age,Group\nYes,19,A\nNo,21,A\nYes,23,B\nNo,20,B\n",
   );
   const btn = (name) => page.getByRole("button", { name, exact: true });
-  await btn("Continue").click();
-  await btn("Confirm and explore").click();
   await selectSurveyQuestions(page);
   const chart = page.locator("#graphic0 svg");
   await expect(chart).toHaveAttribute("data-style", "workshop");
@@ -1159,8 +1147,6 @@ test("the bot works on the selected panel, drafts a caption and compares both wi
     "Vote,Year\nYes,First\nNo,First\nNo,Second\nYes,Second",
   );
   const btn = (name) => page.getByRole("button", { name, exact: true });
-  await btn("Continue").click();
-  await btn("Confirm and explore").click();
   await selectSurveyQuestions(page);
   await fineTune(page);
   await btn("Compare two views").click();
@@ -1282,8 +1268,6 @@ test("a student can follow a multi-question pattern to its responses and redraw 
     "Vote,Trust,Duty\nYes,High,Often\nYes,High,Often\nNo,Low,Rarely\nYes,,Often",
   );
   const btn = (name) => page.getByRole("button", { name, exact: true });
-  await btn("Continue").click();
-  await btn("Confirm and explore").click();
   await selectSurveyQuestions(page);
   await page
     .getByLabel("What would you like to find out?")
@@ -1357,8 +1341,6 @@ test("split the current three survey questions by study year using the bot and i
     "Vote,Trust,Duty,Study year\nYes,High,Often,First\nYes,High,Often,First\nNo,Low,Rarely,Final\nYes,,Often,Final",
   );
   const btn = (name) => page.getByRole("button", { name, exact: true });
-  await btn("Continue").click();
-  await btn("Confirm and explore").click();
   await selectSurveyQuestions(page);
   await page
     .getByLabel("What would you like to find out?")
@@ -1427,8 +1409,6 @@ test("a group suggestion explains the comparison, keeps the figure until consent
     "Vote,Trust,Study year\nYes,High,First\nYes,High,First\nNo,Low,Final\nNo,Low,Final",
   );
   const btn = (name) => page.getByRole("button", { name, exact: true });
-  await btn("Continue").click();
-  await btn("Confirm and explore").click();
   await selectSurveyQuestions(page);
   await page
     .getByLabel("What would you like to find out?")
@@ -1531,11 +1511,13 @@ for (const text of [false, true]) {
           ? "Interview\tPassage\tCodes\nA\tPrivate passage A\tLate bus\nB\tPrivate passage B\tReliable bus"
           : "Lunch,Bus punctuality,Shift\nSoup,Late,Day\nSalad,On time,Night\nSoup,On time,Day\nSalad,Late,Night",
       );
-      await btn("Continue").click();
-      if (text) await btn("Continue").click();
-      if (text) await finishInterviews(page);
-      else await btn("Confirm and explore").click();
-      if (!text) await selectSurveyQuestions(page);
+      if (text) {
+        await btn("Continue").click();
+        await btn("Continue").click();
+        await finishInterviews(page);
+      } else {
+        await selectSurveyQuestions(page);
+      }
       if (text) {
         await page
           .getByLabel("What would you like to find out?")
@@ -1599,8 +1581,6 @@ test("students can preview, pin and dismiss an explanation using their own surve
     "service.csv",
     "Bus reliability,Work shift\nLate,Day\nEarly,Night\nEarly,Day\nLate,Night",
   );
-  await page.getByRole("button", { name: "Continue", exact: true }).click();
-  await page.getByRole("button", { name: "Confirm and explore" }).click();
   await selectSurveyQuestions(page);
   await page
     .getByLabel("What would you like to find out?")
@@ -1779,7 +1759,6 @@ test("an Excel worksheet with a title, blank cells and zero opens via its chosen
   await page.getByRole("combobox", { name: "Worksheet" }).selectOption("1");
   await page.getByLabel("Header row number").fill("2");
   await page.getByRole("button", { name: "Continue", exact: true }).click();
-  await page.getByRole("button", { name: "Confirm and explore" }).click();
   await selectSurveyQuestions(page);
   await expect(page.locator("#graphic0")).toContainText(
     "2 valid numerical answers of 3 selected records",
@@ -1821,10 +1800,7 @@ test("review question roles, apply selections and reopen a saved visual", async 
     "cohorts.csv",
     "Trust,Year,Contact\nHigh,First,Often\nLow,Second,Rarely\nHigh,Second,Often\nLow,First,Rarely",
   );
-  await page.getByRole("button", { name: "Continue", exact: true }).click();
   await page.evaluate(() => sessionStorage.setItem("dv-session", "test"));
-  await page.getByRole("button", { name: "Confirm and explore" }).click();
-  await enterResearchGoal(page);
   await page.getByRole("button", { name: "Set question roles" }).click();
   await page
     .getByLabel("What do you want to find out?")
@@ -1848,7 +1824,7 @@ test("review question roles, apply selections and reopen a saved visual", async 
     .getByLabel("Explanatory")
     .check();
   await page.getByRole("button", { name: "Confirm question roles" }).click();
-  await chooseAllSurveyQuestions(page);
+  await selectSurveyQuestions(page);
   const field = page.getByLabel("Choose a question or column");
   const original = await page.locator("#graphic0").textContent();
   await expand(page, "Filters and chart options");
@@ -1896,9 +1872,6 @@ test("open survey questions keep their research role and reopen reviewed written
     "transport.csv",
     "Study year,What makes travel difficult?,Arrival time\nFirst,Cost,Early\nSecond,Time and cost,Late\nFirst,,Late",
   );
-  await page.getByRole("button", { name: "Continue", exact: true }).click();
-  await page.getByRole("button", { name: "Confirm and explore" }).click();
-  await enterResearchGoal(page);
   await page.getByRole("button", { name: "Set question roles" }).click();
   await expand(
     page,
@@ -1912,7 +1885,7 @@ test("open survey questions keep their research role and reopen reviewed written
   await question.getByLabel("Explanatory").check();
   await question.getByLabel("Open question").check();
   await page.getByRole("button", { name: "Confirm question roles" }).click();
-  await chooseAllSurveyQuestions(page);
+  await selectSurveyQuestions(page);
   const sourceSurvey = await page
     .getByLabel("Choose a question or column")
     .locator("option")
@@ -2230,8 +2203,6 @@ test("reclassifying the visible survey question as open keeps its answers out of
     "Reason,Location\nSynthetic statement north,East\nSynthetic statement south,West",
   );
   const btn = (name) => page.getByRole("button", { name, exact: true });
-  await btn("Continue").click();
-  await btn("Confirm and explore").click();
   await selectSurveyQuestions(page);
   await btn("Change questions").click();
   await btn("Set question roles").click();
@@ -2278,7 +2249,6 @@ test("a focus statement followed by a plotting request uses the new focus and dr
     ).join("\n");
   await upload(page, /Upload Qualtrics export/, "commute.csv", csv);
   const btn = (name) => page.getByRole("button", { name, exact: true });
-  await btn("Confirm and explore").click();
   await selectSurveyQuestions(page);
   await btn("Data bot").click();
   await page
@@ -2322,7 +2292,6 @@ test("choosing among similar survey questions draws exactly the confirmed pair",
     "StartDate,EndDate,Q1,Q2,Q3,Q4\nStart Date,End Date,Trust in council,Trust in courts,Current year,Year joined\n2026,2026,High,Low,First,2023\n2026,2026,Low,High,Second,2024";
   await upload(page, /Upload Qualtrics export/, "trust.csv", csv);
   const btn = (name) => page.getByRole("button", { name, exact: true });
-  await btn("Confirm and explore").click();
   await selectSurveyQuestions(page);
   await btn("Data bot").click();
   await page

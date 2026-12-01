@@ -28,7 +28,6 @@ async function upload(page) {
       ].join("\n"),
     ),
   });
-  await button(page, "Confirm and explore").click();
   await selectSurveyQuestions(page);
 }
 

@@ -23,11 +23,6 @@ test("a student can identify and edit a question's role before choosing it, with
     mimeType: "text/csv",
     buffer: Buffer.from(csv),
   });
-  await page.getByRole("button", { name: "Continue", exact: true }).click();
-  await page
-    .getByRole("button", { name: "Confirm and explore", exact: true })
-    .click();
-  await page.locator('[data-act="continue-goal"]').click();
 
   const search = page.getByLabel("Find a question");
   const checkbox = page.getByRole("checkbox", { name: question });

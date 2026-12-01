@@ -1,5 +1,5 @@
 // The working selection belongs to the survey, independent of its two figures.
-// Keep the original table intact for Check, project exports and historical figures.
+// Keep the original table intact for import settings, project exports and historical figures.
 import { supportsBoxPlot } from "./box-plot.js";
 import { newView } from "./analysis.js";
 import { markSurveyHistory } from "./tutor-history.js";
@@ -36,7 +36,11 @@ export const viewQuestions = (v) =>
   ].filter(Boolean);
 
 export function startSurveyWorkspace(d) {
-  return (d.surveyWorkspace ||= { stage: "goal", fields: [], draftFields: [] });
+  return (d.surveyWorkspace ||= {
+    stage: "questions",
+    fields: [],
+    draftFields: [],
+  });
 }
 export const isSurveyGoalStage = (project, dataset) =>
   dataset?.kind === "table" && dataset.surveyWorkspace?.stage === "goal";
@@ -52,7 +56,7 @@ export function restoreSurveyWorkspace(p, d) {
     const views = p.active === d.id ? p.views : p.workingViews?.[d.id]?.views;
     const fields = validIds(d, (views || []).flatMap(viewQuestions));
     d.surveyWorkspace = {
-      stage: fields.length ? "visual" : "goal",
+      stage: fields.length ? "visual" : "questions",
       fields,
       draftFields: [...fields],
       questionSettings: questionSettings(d, fields),
@@ -68,6 +72,10 @@ export function restoreSurveyWorkspace(p, d) {
     throw Error(
       "This saved survey has an unreadable question selection. Open another project copy.",
     );
+  // Older uploads opened the goal screen by default. Keep explicitly started
+  // or drafted goals, but let untouched imports resume at their questions.
+  if (state.stage === "goal" && !p.manualGoalEntry && !p.goalDraft)
+    state.stage = "questions";
   state.fields = validIds(d, state.fields);
   state.draftFields = validIds(d, state.draftFields ?? state.fields);
   state.questionSettings ??= questionSettings(d, state.fields);
@@ -93,7 +101,7 @@ export function scopedSurvey(d) {
     scoped = { ids, original: d.fields, table: { ...d, fields } };
     scopedTables.set(d, scoped);
   }
-  // Exclusions agreed in Check continue to apply even when that field is hidden.
+  // Import exclusions continue to apply even when that field is hidden.
   Object.assign(scoped.table, d, {
     fields: scoped.table.fields,
     eligibilityFields: d.fields,
@@ -169,6 +177,17 @@ function initialView(d) {
   return single;
 }
 
+export function matchesSurveySelection(d, fields) {
+  const state = d.surveyWorkspace;
+  return (
+    !!state?.fields.length &&
+    fields.length === state.fields.length &&
+    fields.every((id) => state.fields.includes(id)) &&
+    (state.questionSettings == null ||
+      state.questionSettings === questionSettings(d, fields))
+  );
+}
+
 export function confirmSurveyFields(
   p,
   d,
@@ -180,11 +199,7 @@ export function confirmSurveyFields(
     throw Error("Choose at least one survey question to visualise.");
   const state = startSurveyWorkspace(d);
   const settings = questionSettings(d, fields);
-  const changed =
-    fields.length !== state.fields.length ||
-    fields.some((id) => !state.fields.includes(id)) ||
-    (state.questionSettings != null && settings !== state.questionSettings);
-  const old = state.fields.length;
+  const changed = !matchesSurveySelection(d, fields);
   Object.assign(state, {
     stage: "visual",
     fields,
@@ -196,7 +211,7 @@ export function confirmSurveyFields(
     markSurveyHistory(record, fields);
   }
   const scoped = scopedSurvey(d);
-  if (!keepViews && (changed || !old)) {
+  if (!keepViews && changed) {
     const first = initialView(scoped);
     // The first plot should reflect the new choice. Keep saved figures as snapshots.
     p.views = [first, structuredClone(first)];

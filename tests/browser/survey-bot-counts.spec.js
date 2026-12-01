@@ -53,7 +53,6 @@ for (const extra of [[], ["Port", "Plains"]])
         mimeType: "text/csv",
         buffer: Buffer.from(contents.join("\n")),
       });
-      await button(page, "Confirm and explore").click();
       await selectSurveyQuestions(page);
       await button(page, "Compare questions by group").click();
       for (const name of headers)

@@ -27,7 +27,6 @@ test("rating axes stay whole through previews and export, while measured decimal
       ].join("\n"),
     ),
   });
-  await button("Confirm and explore").click();
   await selectSurveyQuestions(page);
   const panel = page.locator('[data-panel="0"]');
   const key = (name) => panel.locator('[data-key="' + name + '"]');

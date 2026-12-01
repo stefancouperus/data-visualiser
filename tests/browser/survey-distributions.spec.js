@@ -28,9 +28,6 @@ async function uploadSurvey(page) {
       ].join("\n"),
     ),
   });
-  await page
-    .getByRole("button", { name: "Confirm and explore", exact: true })
-    .click();
   await selectSurveyQuestions(page);
 }
 

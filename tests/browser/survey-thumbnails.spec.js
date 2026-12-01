@@ -18,10 +18,6 @@ async function openQuestion(page, values, { grouped = false } = {}) {
       ].join("\n"),
     ),
   });
-  await page.getByRole("button", { name: "Continue", exact: true }).click();
-  await page.getByRole("button", { name: "Confirm and explore" }).click();
-  await page.getByRole("button", { name: "Continue without the bot" }).click();
-  await page.locator('[data-act="continue-goal"]').click();
   await page
     .getByRole("checkbox", { name: "Recorded answer", exact: true })
     .check();

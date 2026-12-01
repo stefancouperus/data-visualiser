@@ -16,8 +16,6 @@ test("the same two survey questions show within-person pairs or separate answer 
     "2026,2026,Rarely,Often,Hidden value",
     "2026,2026,Often,,Hidden value",
   ]);
-  await button(page, "Confirm and explore").click();
-  await enterResearchGoal(page);
   for (const q of ["Bus use", "Train use"])
     await page.getByRole("checkbox", { name: q, exact: true }).check();
   await button(page, "Preview charts").click();
@@ -99,8 +97,6 @@ test("a student chooses a distribution chart for a numerical survey question", a
     "2026,2026,20,Bus",
     "2026,2026,30,Train",
   ]);
-  await button(page, "Confirm and explore").click();
-  await enterResearchGoal(page);
   await page
     .getByRole("checkbox", { name: "Journey time in minutes", exact: true })
     .check();
@@ -142,8 +138,6 @@ test("a student switches a single survey answer from counts to its share of vali
     "2026,2026,Market",
     "2026,2026,",
   ]);
-  await button(page, "Confirm and explore").click();
-  await enterResearchGoal(page);
   await page.getByRole("checkbox", { name: "Preferred route" }).check();
   await button(page, "Preview charts").click();
   const panel = page.locator('[data-panel="0"]');
@@ -216,8 +210,6 @@ test("selecting two numerical survey questions surfaces their relationship", asy
     "2026,2026,4,11",
     "2026,2026,3,7",
   ]);
-  await button(page, "Confirm and explore").click();
-  await enterResearchGoal(page);
   await page.getByRole("checkbox", { name: "Weekly journeys" }).check();
   await page.getByRole("checkbox", { name: "Travel spending" }).check();
   await button(page, "Preview charts").click();

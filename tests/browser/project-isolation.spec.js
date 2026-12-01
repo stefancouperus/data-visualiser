@@ -1,3 +1,4 @@
+import { openSurveyImportSettings } from "./exploration-helpers.js";
 import { expect, test } from "@playwright/test";
 import { newView } from "../../src/analysis.js";
 import { makeTable } from "../../src/import.js";
@@ -88,7 +89,7 @@ test("a questionnaire that finishes after switching projects cannot offer to cop
   const a = survey("Survey A"),
     b = survey("Survey B");
   await open(page, a);
-  await button(page, "Check").click();
+  await openSurveyImportSettings(page);
   await page
     .getByText("Seeing question codes or numbers instead of answer text?")
     .click();
@@ -197,7 +198,7 @@ test("an old confirmation cannot apply file contents after a project switch", as
   const a = survey("First survey"),
     b = survey("Selected survey");
   await open(page, a);
-  await button(page, "Check").click();
+  await openSurveyImportSettings(page);
   await page
     .getByText("Seeing question codes or numbers instead of answer text?")
     .click();

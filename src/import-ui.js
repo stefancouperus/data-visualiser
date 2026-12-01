@@ -82,7 +82,19 @@ function suggestInterviewColumns(fields) {
   return { pid, source, passage, codes };
 }
 async function sheet(doc, route, current) {
-  const auto = doc.sheets.length === 1 && qualtricsHeaders(doc.sheets[0].grid);
+  const grid = doc.sheets[0].grid;
+  // Survey files with ordinary headings can go directly to question selection.
+  // Keep the worksheet/header chooser for ambiguous files and the manual table route.
+  const header = grid[0] || [];
+  const namedHeader =
+    route === "survey" &&
+    header.length > 0 &&
+    Array.from(header).every(
+      (v) => typeof v === "string" && /\p{L}/u.test(v),
+    ) &&
+    grid.slice(1).every((row) => row.length <= header.length);
+  const auto =
+    doc.sheets.length === 1 && (qualtricsHeaders(grid) || namedHeader);
   const choice = auto
     ? makeTable(doc.sheets[0].grid, doc.name)
     : await askForm(

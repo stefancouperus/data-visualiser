@@ -24,7 +24,8 @@ export function surveySelection(d, goal, hasBot = false) {
     const roleState = roles.map(([id]) => id).join(" ") || "unassigned";
     const id = esc(f.id);
     return `<div class="survey-question-row" data-survey-row data-roles="${roleState}">
-      <label class="survey-question-choice"><input type="checkbox" data-survey-field="${id}" ${selected.has(f.id) ? "checked" : ""}><span class="survey-question-text">${esc(f.label)}</span></label>
+      <div class="survey-question-main"><label class="survey-question-choice"><input type="checkbox" data-survey-field="${id}" ${selected.has(f.id) ? "checked" : ""}><span class="survey-question-text">${esc(f.label)}</span></label>
+        <button type="button" class="survey-question-info" data-question-details="${id}" aria-label="Question details for ${esc(f.label)}" aria-controls="survey-question-preview" aria-expanded="false"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" aria-hidden="true"><circle cx="10" cy="10" r="7.5"/><path d="M10 9v5"/><circle cx="10" cy="6.5" r=".7" fill="currentColor"/></svg></button></div>
       <button type="button" class="survey-role-button" data-act="set-survey-role" data-id="${id}" aria-label="Set role for ${esc(f.label)}" aria-haspopup="dialog" ${roles.length ? `aria-describedby="role-state-${id}"` : ""}>
         <span class="survey-role-chips" id="role-state-${id}">${roles.length ? roles.map(roleChip).join("") : "Choose role"}</span><span class="role-chevron" aria-hidden="true"></span>
       </button></div>`;
@@ -41,13 +42,14 @@ export function surveySelection(d, goal, hasBot = false) {
     ? `<label>Filter by role<select id="survey-role-filter">${opts([["", "All roles"], ...surveyRoles, ["unassigned", "Without a role"]], "")}</select></label>`
     : "";
   return `<section class="card survey-question-selection"><h2>Choose your survey questions</h2>
-    <p>Tick the questions you want to explore. Your chart previews and bot suggestions will use only these questions. You can change your selection later.</p>
-    <p class="survey-goal-summary">${goal ? `<strong>Your goal</strong> · ${esc(goal)} ` : ""}${editGoal}</p>
-    <div class="action-row survey-setup-actions">${hasBot && goal ? b("suggest-survey-fields", "Suggest questions for my goal") : ""}${b("variables", "Set question roles")}</div>
+    <p>Tick the questions you want to explore. Use <strong>Choose role</strong> to say how a question fits your project. Your chart previews and bot suggestions will use the questions you tick.</p>
+    ${goal ? `<p class="survey-goal-summary"><strong>Your goal</strong> · ${esc(goal)} ${editGoal}</p>` : ""}
+    <div class="action-row survey-setup-actions">${goal ? "" : editGoal}${hasBot && goal ? b("suggest-survey-fields", "Suggest questions for my goal") : ""}${b("variables", "Set question roles", "plain")}</div>
     ${hasBot && goal ? '<div id="bot-task-status" role="status"></div>' : ""}
     <details class="survey-role-guide"><summary>What do the question roles mean?</summary><dl>${surveyRoles.map((role) => `<dt>${roleChip(role)}</dt><dd>${role[2]}</dd>`).join("")}</dl><p>You can give a question more than one role or leave it unassigned.</p></details>
     <div class="survey-question-tools">${fields.length > 8 ? '<label>Find a question<input type="search" id="survey-question-search" placeholder="Type part of a question"></label>' : ""}${roleFilter}</div>
-    <div class="survey-question-list" role="group" aria-label="Questions available to visualise">${fields.length ? '<div class="survey-list-head" aria-hidden="true"><span>Question</span><span>Question role <small>(optional)</small></span></div>' : ""}${answered.map(renderRow).join("")}${empty.length ? `<details class="survey-empty-fields"><summary>Fields without recorded answers (${empty.length})</summary>${empty.map(renderRow).join("")}</details>` : ""}${fields.length ? "" : "<p>No survey questions are available. Return to Check to review the column types.</p>"}</div>
+    <div class="survey-question-list" role="group" aria-label="Questions available to visualise">${fields.length ? '<div class="survey-list-head" aria-hidden="true"><span>Question</span><span>Question role <small>(optional)</small></span></div>' : ""}${answered.map(renderRow).join("")}${empty.length ? `<details class="survey-empty-fields"><summary>Fields without recorded answers (${empty.length})</summary>${empty.map(renderRow).join("")}</details>` : ""}${fields.length ? "" : "<p>No survey questions are available. Open Import settings below to review the column types.</p>"}</div>
+    <section id="survey-question-preview" class="survey-question-preview" tabindex="-1" aria-labelledby="question-preview-title" hidden></section>
     <p id="survey-no-matches" hidden>No questions match. Try another search or role.</p>
     <div class="action-row step-actions">${b("start-survey-visuals", "Preview charts", "primary", selected.size ? "" : "disabled")}<span id="survey-selection-count" role="status">${selected.size} selected</span>${d.surveyWorkspace.fields.length ? b("cancel-survey-fields", "Keep previous selection", "plain") : ""}</div>
   </section>`;

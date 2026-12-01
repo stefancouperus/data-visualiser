@@ -996,6 +996,17 @@ label.tick, label.iv-match { cursor: pointer; }
 .survey-goal-summary { overflow-wrap: anywhere; }
 .survey-goal-summary button { padding: 0 .3rem; font-size: .88rem; }
 .survey-setup-actions { margin-bottom: .55rem; }
+.survey-preview-choice {
+  max-inline-size: 58rem;
+  min-inline-size: 0;
+  margin: 0 0 .85rem;
+  padding: .5rem 1rem .85rem;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: #f7f9fc;
+}
+.survey-preview-choice legend { padding-inline: .25rem; font-weight: 650; }
+.survey-preview-choice p { margin: 0 0 .55rem; }
 .survey-role-guide { margin-bottom: .8rem; }
 .survey-role-guide > summary { color: var(--choice-ink); }
 .survey-role-guide p { margin: .45rem 0; }
@@ -1010,6 +1021,57 @@ label.tick, label.iv-match { cursor: pointer; }
   overflow-wrap: anywhere;
 }
 .survey-question-choice { display: flex; align-items: flex-start; gap: .7rem; cursor: pointer; }
+.survey-question-main {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: .45rem;
+}
+.survey-question-text {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+}
+.survey-question-info, .question-preview-close {
+  display: grid;
+  place-items: center;
+  width: 1.8rem;
+  height: 1.8rem;
+  padding: 0;
+  color: var(--choice-ink);
+  border: 0;
+  background: transparent;
+  border-radius: 50%;
+}
+.survey-question-info svg { width: 1.15rem; stroke-width: 1.45; }
+.survey-question-preview {
+  position: fixed;
+  z-index: 20;
+  box-sizing: border-box;
+  width: min(27rem, calc(100vw - 24px));
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: .9rem 1rem 1rem;
+  border: 1px solid var(--line);
+  border-radius: .65rem;
+  background: white;
+  color: var(--ink);
+  box-shadow: 0 .4rem 1.4rem #102a4326;
+  overflow-wrap: anywhere;
+}
+.survey-question-preview[hidden] { display: none; }
+.survey-question-preview strong { display: block; padding-right: 1.7rem; line-height: 1.35; }
+.survey-question-preview p { margin: .55rem 0 0; font-size: .88rem; color: var(--muted); }
+.survey-question-preview .question-preview-close { float: right; margin: -.25rem -.4rem 0 0; font-size: 1.25rem; }
+.question-options { display: flex; flex-wrap: wrap; gap: .35rem; padding: 0; margin: .45rem 0 0; list-style: none; }
+.question-options li {
+  max-width: 100%;
+  padding: .2rem .55rem;
+  border-radius: .4rem;
+  background: var(--soft);
+  font-size: .88rem;
+}
 .survey-list-head, .survey-question-row[data-survey-row] {
   display: grid;
   grid-template-columns: minmax(0, 1fr) var(--role-column);

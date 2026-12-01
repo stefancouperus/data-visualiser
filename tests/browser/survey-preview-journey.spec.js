@@ -16,9 +16,6 @@ test("a student can revisit the variable shortlist, choose a data preview, and f
       "StartDate,EndDate,Q1,Q2,Q3\nStart Date,End Date,Preferred season,Travel method,Additional remark\n2026,2026,Winter,Train,None\n2026,2026,Summer,Bike,Later\n2026,2026,Summer,Bike,None",
     ),
   });
-  await action(page, "Confirm and explore").click();
-  await action(page, "Continue without the bot").click();
-  await page.locator('[data-act="continue-goal"]').click();
   await page
     .getByRole("checkbox", { name: "Preferred season", exact: true })
     .check();

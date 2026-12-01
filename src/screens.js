@@ -1,7 +1,7 @@
 import { sharedSurveyScale } from "./survey-profile.js";
 import { mapSources } from "./interview-maps.js";
 import { chartPurpose, chartUnitOptions } from "./chart-purpose.js";
-import { qualtricsPreviews } from "./qualtrics-previews.js";
+import { pendingQualtricsPreviews } from "./qualtrics-previews.js";
 import { canImport, workingDatasets, methodLabels } from "./project-method.js";
 import { includedInterview } from "./coding-passages.js";
 import { optionLevels, isSingleAnswerField } from "./survey-answers.js";
@@ -83,6 +83,17 @@ export function datasetSelect(p) {
     p.active,
   )}</select></label>`;
 }
+export function previewNotice(d) {
+  const preview = pendingQualtricsPreviews(d);
+  if (!preview) return "";
+  return `<fieldset class="survey-preview-choice"><legend>Qualtrics preview responses</legend><p>${preview.count} of ${d.rows.length} records are practice responses created while testing this survey. Should they count in your analysis?</p><div class="action-row">${b("qualtrics-previews", "Exclude previews", "", 'data-choice="exclude"')}${b("qualtrics-previews", "Keep previews", "", 'data-choice="keep"')}</div></fieldset>`;
+}
+export function surveyMissingNotice(d) {
+  return d.qual &&
+    d.fields.some((f) => f.type !== "metadata" && f.levels.includes("-99"))
+    ? '<p class="check-item">Your export contains −99, which currently counts as an answer. If this means a skipped question, export again with “Recode seen but unanswered questions” switched off.</p>'
+    : "";
+}
 export function check(d) {
   d = includedInterview(d);
   if (d.kind === "text") {
@@ -94,19 +105,7 @@ export function check(d) {
         .map((p) => [p.source, p.text, p.codes.join("; ")]),
     )}<div class="bar">${b("sources", "Check source list")}${d.originals ? b("original", "Read original transcript") : ""}${b("renamecode", "Rename or merge a code")}${b("link", "Link source information")}</div></section>`;
   }
-  const previews = qualtricsPreviews(d);
-  const possibleMissingCode =
-    d.qual &&
-    d.fields.some(
-      (field) => field.type !== "metadata" && field.levels.includes("-99"),
-    );
-  const missingNotice = possibleMissingCode
-    ? '<p class="check-item">Your file contains −99. The app currently counts it as an answer. If your Qualtrics export used −99 for skipped questions, export it again with “Recode seen but unanswered questions” switched off and upload the new file.</p>'
-    : "";
-  const previewNotice = previews
-    ? `<fieldset class="check-item"><legend>Qualtrics preview responses</legend><p>Qualtrics marked ${previews.count} of ${d.rows.length} records as survey previews. ${previews.decision === "exclude" ? "These previews are excluded from your analysis." : previews.decision === "keep" ? "These previews are kept, subject to your other filters." : "Choose whether these practice responses belong in your analysis."}</p><div class="action-row">${b("qualtrics-previews", "Exclude previews", "", 'data-choice="exclude" aria-pressed="' + (previews.decision === "exclude") + '"')}${b("qualtrics-previews", "Keep previews", "", 'data-choice="keep" aria-pressed="' + (previews.decision === "keep") + '"')}</div></fieldset>`
-    : "";
-  return `<section class="card"><div class="topline"><h2>${d.qual ? "Review your questionnaire" : "Review your table"}</h2></div><p>${d.rows.length} ${esc(d.unit)} records · ${d.fields.length} columns. Check a few questions below, then continue.</p>${previewNotice}${missingNotice}${table(
+  return `<section class="card"><div class="topline"><h2>${d.qual ? "Review your questionnaire" : "Review your table"}</h2></div><p>${d.rows.length} ${esc(d.unit)} records · ${d.fields.length} columns. Import details and optional adjustments.</p>${table(
     ["Question", "Sample answers"],
     d.fields
       .filter((f) => f.type !== "metadata" && f.levels.length > 0)

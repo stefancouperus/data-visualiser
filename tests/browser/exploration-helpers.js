@@ -8,16 +8,22 @@ export async function enterResearchGoal(page) {
 }
 
 export async function selectSurveyQuestions(page) {
-  await enterResearchGoal(page);
-  await chooseAllSurveyQuestions(page);
-}
-
-export async function chooseAllSurveyQuestions(page) {
-  for (const box of await page.locator("[data-survey-field]:visible").all())
-    await box.check();
+  const boxes = page.locator("[data-survey-field]:visible");
+  await boxes.first().waitFor();
+  for (const box of await boxes.all()) await box.check();
   await page.locator('[data-act="start-survey-visuals"]').click();
   // Start these downstream feature tests with one question in the live preview.
   const task = page.locator('[data-panel="0"] [data-key="task"]');
   if ((await task.count()) && (await task.inputValue()) !== "one")
     await task.selectOption("one");
+}
+
+export async function openSurveyImportSettings(page) {
+  const summary = page.getByText("Import settings", { exact: true });
+  if (!(await summary.isVisible()))
+    await page
+      .getByRole("button", { name: "Questions and roles", exact: true })
+      .click();
+  if (!(await summary.evaluate((node) => node.closest("details").open)))
+    await summary.click();
 }

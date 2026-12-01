@@ -1,4 +1,7 @@
-import { selectSurveyQuestions } from "./exploration-helpers.js";
+import {
+  openSurveyImportSettings,
+  selectSurveyQuestions,
+} from "./exploration-helpers.js";
 import { test, expect } from "@playwright/test";
 import { fresh } from "../../src/project.js";
 import { makeTable } from "../../src/import.js";
@@ -48,12 +51,9 @@ test("QSF labels, exclusions and restored respondents keep their original writte
     });
   };
   async function explore() {
-    if (await button("Explore").isEnabled()) await button("Explore").click();
-    else {
-      await button("Confirm and explore").click();
-      if (await page.locator(".goal-intro").isVisible())
-        await selectSurveyQuestions(page);
-    }
+    if (await page.locator("[data-survey-field]").first().isVisible())
+      await selectSurveyQuestions(page);
+    else await button("Explore").click();
   }
   async function code(source, label) {
     await explore();
@@ -68,7 +68,7 @@ test("QSF labels, exclusions and restored respondents keep their original writte
   await expect(page.locator("#graphic0")).toBeVisible();
   await code("Record 1", "Libraries");
   await code("Record 2", "Services");
-  await button("Check").click();
+  await openSurveyImportSettings(page);
   await openDetails("Seeing question codes or numbers");
   await load("Add questionnaire labels", "questionnaire.qsf", {
     SurveyElements: [
@@ -107,7 +107,7 @@ test("QSF labels, exclusions and restored respondents keep their original writte
   );
   await filter.selectOption("");
   await page.getByLabel("Current dataset").selectOption(labelledSurvey);
-  await button("Check").click();
+  await openSurveyImportSettings(page);
   await openDetails("Review fields and import settings");
   await button("Exclude records by value").click();
   await page.locator("#excludeField").selectOption({ label: "Study year" });
@@ -142,7 +142,7 @@ test("QSF labels, exclusions and restored respondents keep their original writte
   await page.goto("./");
   await load("Open a saved project", "saved.json", backup);
   await page.getByLabel("Current dataset").selectOption(labelledSurvey);
-  await button("Check").click();
+  await openSurveyImportSettings(page);
   await openDetails("Review fields and import settings");
   await button("Remove").click();
   await explore();

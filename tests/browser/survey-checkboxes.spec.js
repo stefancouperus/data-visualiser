@@ -1,5 +1,4 @@
 import { expect, test } from "@playwright/test";
-import { enterResearchGoal } from "./exploration-helpers.js";
 
 test("short and wrapping questions keep the same square checkbox on desktop and phone", async ({
   page,
@@ -20,8 +19,6 @@ test("short and wrapping questions keep the same square checkbox on desktop and 
         '"\n2026,2026,North,Often\n2026,2026,South,Rarely',
     ),
   });
-  await page.getByRole("button", { name: "Confirm and explore" }).click();
-  await enterResearchGoal(page);
   const boxes = page.locator("[data-survey-field]:visible");
   await expect(boxes).toHaveCount(2);
   for (const width of [1150, 375]) {

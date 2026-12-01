@@ -145,7 +145,7 @@ test("refresh immediately after a survey edit restores the edit from Recent proj
   ).toBeVisible();
 });
 
-test("Back immediately after importing a CSV keeps the data and returns to Check", async ({
+test("Back immediately after importing a CSV keeps the data and returns to its question selection", async ({
   page,
 }) => {
   await page.goto("/");
@@ -158,8 +158,9 @@ test("Back immediately after importing a CSV keeps the data and returns to Check
     mimeType: "text/csv",
     buffer: Buffer.from("Ticket,Campus\nDay,West\nWeek,East"),
   });
-  await button(page, "Continue").click();
-  await expect(button(page, "Confirm and explore")).toBeVisible();
+  await expect(
+    page.getByRole("checkbox", { name: "Ticket", exact: true }),
+  ).toBeVisible();
   await page.goBack();
   const row = page
     .locator(".recent-project")
@@ -168,12 +169,14 @@ test("Back immediately after importing a CSV keeps the data and returns to Check
     .getByRole("button", { name: "Resume project", exact: true })
     .click();
   await expect(
-    page.getByRole("heading", { name: "Check your upload" }),
+    page.getByRole("heading", { name: "Choose your survey questions" }),
   ).toBeVisible();
   await expect(
-    page.getByRole("cell", { name: "Ticket", exact: true }),
+    page.getByRole("checkbox", { name: "Ticket", exact: true }),
   ).toBeVisible();
-  await expect(page.getByText(/2 response records/)).toBeVisible();
+  await expect(
+    page.getByRole("checkbox", { name: "Campus", exact: true }),
+  ).toBeVisible();
 });
 
 test("the explicit device shortcut includes edits made after the manual save", async ({

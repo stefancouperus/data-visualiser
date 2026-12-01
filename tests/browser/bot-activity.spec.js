@@ -49,7 +49,6 @@ test("chat activity stays visible when closed, respects reduced motion and clear
     "survey.csv",
     "StartDate,EndDate,Q1\nStart Date,End Date,Do you feel heard?\n2026,2026,Yes\n2026,2026,No",
   );
-  await button(page, "Confirm and explore").click();
   await selectSurveyQuestions(page);
   const nav = button(page, "Data bot"),
     panel = page.locator("#data-bot");
@@ -105,9 +104,6 @@ test("a failed survey role request clears activity and leaves the form usable", 
     "roles.csv",
     "Trust,Year\nHigh,First\nLow,Second\nHigh,Second",
   );
-  await button(page, "Continue").click();
-  await button(page, "Confirm and explore").click();
-  await enterResearchGoal(page);
   await button(page, "Set question roles").click();
   await page
     .getByLabel("What do you want to find out?")

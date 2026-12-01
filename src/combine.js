@@ -1,5 +1,9 @@
 import { optionLevels, choicesIn } from "./survey-answers.js";
 import { uid, filteredRows } from "./import.js";
+import {
+  pendingQualtricsPreviews,
+  qualtricsPreviews,
+} from "./qualtrics-previews.js";
 export function combineTables(left, right, mode, keyLeft, keyRight) {
   const result = structuredClone(left);
   result.rows = structuredClone(filteredRows(left));
@@ -88,5 +92,16 @@ export function combineTables(left, right, mode, keyLeft, keyRight) {
         ...result.rows.flatMap((row) => choicesIn(row[f.id], f)),
       ]),
     ];
+  // The merged table contains only the rows retained in its sources. An
+  // unresolved preview in an appended file still needs a decision of its own.
+  if (mode === "append" && (left.qual || right.qual)) {
+    delete result.previewDecision;
+    if (
+      qualtricsPreviews(result) &&
+      !pendingQualtricsPreviews(left) &&
+      !pendingQualtricsPreviews(right)
+    )
+      result.previewDecision = "keep";
+  }
   return result;
 }

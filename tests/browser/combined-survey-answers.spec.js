@@ -23,7 +23,6 @@ test("the bot calculates combined survey totals locally and students can choose 
       "StartDate,EndDate,Q1,Q2,Q3\nStart Date,End Date,Lighting,Space,Market\n2026,2026,Agree,Strongly agree,East\n2026,2026,Strongly agree,,West\n2026,2026,Disagree,Agree,East\n2026,2026,Agree,Disagree,West\n2026,2026,Disagree,Agree,",
     ),
   });
-  await btn(page, "Confirm and explore").click();
   await selectSurveyQuestions(page);
   await btn(page, "Compare questions by group").click();
   for (const name of ["Lighting", "Space"])

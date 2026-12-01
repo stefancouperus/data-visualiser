@@ -15,8 +15,6 @@ test("students revisit calculated findings and add their own interpretation to t
     mimeType: "text/csv",
     buffer: Buffer.from("Route,Campus\nWalk,North\nWalk,South\nCycle,South"),
   });
-  await button("Continue").click();
-  await button("Confirm and explore").click();
   await selectSurveyQuestions(page);
   await page.locator('[data-act="finish-survey-figure"]').click();
   await button("Save visual").click();

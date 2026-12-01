@@ -28,7 +28,6 @@ test("equal survey profiles keep their denominators and link to different respon
       ].join("\n"),
     ),
   });
-  await button(page, "Confirm and explore").click();
   await selectSurveyQuestions(page);
 
   await page

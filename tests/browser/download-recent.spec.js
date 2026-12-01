@@ -186,7 +186,7 @@ test("older tabs keep the backup copy available while their next edit becomes se
   await expect(page.locator("#autosave-status")).toHaveText(
     "Saved on this device",
   );
-  await button(other, "Check").click();
+  await button(other, "Questions and roles").click();
   await button(other, "Home").click();
   await expect(recent(other, "Unrelated survey")).toBeVisible();
   await expect(recent(other, name)).toHaveCount(1);
