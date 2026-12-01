@@ -1545,6 +1545,8 @@ function render(figureLog) {
   const previousBody = document.querySelector(".botbody");
   const scroll = previousBody?.scrollTop || 0;
   const previousCode = previousBody?.querySelector("#course")?.value;
+  const editingQuestion = document.activeElement?.id === "question"
+    ? document.activeElement : null;
   const asideBot = bot && isDocked();
   const shortSteps = [
     "Upload",
@@ -1599,6 +1601,15 @@ function render(figureLog) {
   if (bot) {
     layoutBot();
     if (previousCode && get("course")) get("course").value = previousCode;
+    // A reply may arrive while the student is typing their next question.
+    const nextQuestion = get("question");
+    if (editingQuestion && nextQuestion) {
+      if (editingQuestion.value !== nextQuestion.value)
+        editingQuestion.value = nextQuestion.value;
+      editingQuestion.placeholder = nextQuestion.placeholder;
+      nextQuestion.replaceWith(editingQuestion);
+      editingQuestion.focus({ preventScroll: true });
+    }
     document.querySelector(".botbody").scrollTop = scroll;
   }
   for (const i of expanded) {

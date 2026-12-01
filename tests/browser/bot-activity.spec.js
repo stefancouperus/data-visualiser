@@ -84,6 +84,12 @@ test("chat activity stays visible when closed, respects reduced motion and clear
   await nav.click();
   await expect(message).toBeVisible();
   await expect.poll(countAnimations).toBe(0);
+  const nextQuestion = panel.getByRole("textbox", {
+    name: "Ask about your project",
+  });
+  const followup = "How can I change the title of this preview?";
+  await nextQuestion.fill(followup);
+  await nextQuestion.evaluate((input) => input.setSelectionRange(10, 16));
   await reply(route, {
     action: "answer",
     explanation: "One participant answered Yes.",
@@ -93,6 +99,18 @@ test("chat activity stays visible when closed, respects reduced motion and clear
   );
   await expect(message).toBeHidden();
   await expect(sidebarIcon(page)).toBeHidden();
+  await expect(nextQuestion).toBeFocused();
+  await expect(nextQuestion).toHaveValue(followup);
+  expect(
+    await nextQuestion.evaluate((input) => [
+      input.selectionStart,
+      input.selectionEnd,
+    ]),
+  ).toEqual([10, 16]);
+  await button(panel, "Send").click();
+  await expect(panel.locator(".msg-assistant").last()).toContainText(
+    "Fine-tune this figure first",
+  );
 });
 
 test("a failed survey role request clears activity and leaves the form usable", async ({
@@ -137,8 +155,18 @@ test("codebook and coding activity report the current task and stop on pause or 
     ).join("\n"),
   );
   await enterResearchGoal(page);
-  await page.getByRole("button", { name: "Extract labels from a codebook (deductive)", exact: true }).click();
-  await page.getByRole("button", { name: "Data bot extracts labels from an uploaded codebook", exact: true }).click();
+  await page
+    .getByRole("button", {
+      name: "Extract labels from a codebook (deductive)",
+      exact: true,
+    })
+    .click();
+  await page
+    .getByRole("button", {
+      name: "Data bot extracts labels from an uploaded codebook",
+      exact: true,
+    })
+    .click();
   await page.locator("#book-file").setInputFiles({
     name: "book.txt",
     mimeType: "text/plain",
