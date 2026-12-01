@@ -1,3 +1,4 @@
+import { defaultLineAppearance } from "./line-appearance.js";
 import { includedInterview } from "./coding-passages.js";
 import {
   hasAnswer,
@@ -72,6 +73,7 @@ export function newView(d) {
     title: "",
     style: "workshop",
     palette: "colour",
+    lineAppearance: defaultLineAppearance(),
   };
 }
 export function analyse(d, v) {

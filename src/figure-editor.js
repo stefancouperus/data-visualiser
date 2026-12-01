@@ -1,8 +1,10 @@
-import { esc } from "./chart.js";
+import { esc, figure } from "./chart.js";
+import { positionFigureEditor } from "./figure-editor-position.js";
+import "./figure-editor.css";
 import { get, modal } from "./ui.js";
 import { figurePresentation, figureScope } from "./figure-edits.js";
 
-export function editFigure(analysis, view, apply) {
+export function editFigure(analysis, view, { analyse, apply }) {
   const { edits, dimensions, named, field, order } = figurePresentation(
     analysis,
     view,
@@ -64,6 +66,58 @@ export function editFigure(analysis, view, apply) {
     <label>Display this label as<input data-edit-name="${i}" maxlength="250"></label>
     ${d.reorder ? `<div class="action-row"><button type="button" data-move="-1">Move up</button><button type="button" data-move="1">Move down</button><button type="button" class="plain" data-sort>Sort A–Z</button>${d.values ? '<button type="button" class="plain" data-rank>Highest first</button>' : ""}</div><small data-position aria-live="polite"></small>` : ""}
     </fieldset>`;
+  function readDraft() {
+    const next = {
+      scope: figureScope(view),
+      text: reset ? {} : { ...edits.text },
+      dimensions: {},
+    };
+    for (const [key, , fallback] of fields) {
+      if (key === "title" || key === "annotation") continue;
+      const value = get("fig-" + key).value.trim();
+      if (value && value !== fallback) next.text[key] = value;
+      else delete next.text[key];
+    }
+    for (const { key, title, keys, ordered, names, reorder } of drafts) {
+      const previous = (!reset && edits.dimensions?.[key]) || {};
+      const visible = new Set(keys);
+      const labels = new Map(
+        (previous.names || []).filter(([id]) => !visible.has(id)),
+      );
+      const seen = new Set();
+      for (const id of keys) {
+        const name = names.get(id)?.trim() || id;
+        if (seen.has(name))
+          throw Error("Give each label a distinct name in " + title + ".");
+        seen.add(name);
+        if (name !== id) labels.set(id, name);
+      }
+      // Keep names and positions of categories omitted by an active filter.
+      const oldOrder = Array.isArray(previous.order) ? previous.order : [];
+      const requested = [...ordered];
+      const fullOrder = oldOrder
+        .map((id) => (visible.has(id) ? requested.shift() : id))
+        .concat(requested);
+      const hasOrder =
+        reorder &&
+        (oldOrder.length || ordered.some((key, i) => key !== keys[i]));
+      if (labels.size || hasOrder || (!reorder && oldOrder.length))
+        next.dimensions[key] = {
+          names: [...labels],
+          order: hasOrder ? fullOrder : oldOrder,
+        };
+    }
+    for (const [key, value] of Object.entries(
+      (!reset && edits.dimensions) || {},
+    ))
+      if (!dimensions.some((d) => d.key === key)) next.dimensions[key] = value;
+    const title = get("fig-title").value.trim();
+    return {
+      title: title === analysis.title ? "" : title,
+      annotation: get("fig-annotation").value.trim(),
+      figureEdits: next,
+    };
+  }
   modal(
     "Edit visual",
     fields
@@ -79,61 +133,85 @@ export function editFigure(analysis, view, apply) {
         ? "<p><small>Numerical and date axes follow their scale. You can change their titles.</small></p>"
         : "") +
       '<p><small>Counts, quotations and the note about filters and sample size come from your data.</small></p><button type="button" id="fig-reset" class="plain">Restore original text and order</button>',
-    () => {
-      const next = {
-        scope: figureScope(view),
-        text: reset ? {} : { ...edits.text },
-        dimensions: {},
-      };
-      for (const [key, , fallback] of fields) {
-        if (key === "title" || key === "annotation") continue;
-        const value = get("fig-" + key).value.trim();
-        if (value && value !== fallback) next.text[key] = value;
-        else delete next.text[key];
-      }
-      for (const { key, title, keys, ordered, names, reorder } of drafts) {
-        const previous = (!reset && edits.dimensions?.[key]) || {};
-        const visible = new Set(keys);
-        const labels = new Map(
-          (previous.names || []).filter(([id]) => !visible.has(id)),
-        );
-        const seen = new Set();
-        for (const id of keys) {
-          const name = names.get(id)?.trim() || id;
-          if (seen.has(name))
-            throw Error("Give each label a distinct name in " + title + ".");
-          seen.add(name);
-          if (name !== id) labels.set(id, name);
-        }
-        // Keep names and positions of categories omitted by an active filter.
-        const oldOrder = Array.isArray(previous.order) ? previous.order : [];
-        const requested = [...ordered];
-        const fullOrder = oldOrder
-          .map((id) => (visible.has(id) ? requested.shift() : id))
-          .concat(requested);
-        const hasOrder =
-          reorder &&
-          (oldOrder.length || ordered.some((key, i) => key !== keys[i]));
-        if (labels.size || hasOrder || (!reorder && oldOrder.length))
-          next.dimensions[key] = {
-            names: [...labels],
-            order: hasOrder ? fullOrder : oldOrder,
-          };
-      }
-      for (const [key, value] of Object.entries(
-        (!reset && edits.dimensions) || {},
-      ))
-        if (!dimensions.some((d) => d.key === key))
-          next.dimensions[key] = value;
-      const title = get("fig-title").value.trim();
-      apply({
-        title: title === analysis.title ? "" : title,
-        annotation: get("fig-annotation").value.trim(),
-        figureEdits: next,
-      });
-    },
+    () => apply(readDraft()),
     "Apply to visual",
   );
+  const dialog = get("dialog");
+  const form = get("modalform");
+  form.classList.add("figure-edit-controls");
+  const heading = document.createElement("header");
+  heading.className = "figure-edit-handle";
+  form.prepend(heading);
+  const title = get("dialog-title");
+  const move = document.createElement("button");
+  move.type = "button";
+  move.className = "plain figure-move";
+  move.setAttribute("aria-label", "Move editor");
+  move.setAttribute(
+    "aria-description",
+    "Press an arrow key to move the editor or Enter to switch sides.",
+  );
+  move.title =
+    "Drag the heading or use the arrow keys to move. Click to switch sides.";
+  move.innerHTML =
+    '<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M12 2v20M2 12h20m-14-6 4-4 4 4m-8 12 4 4 4-4M6 8l-4 4 4 4m12-8 4 4-4 4"/></svg> Move';
+  heading.append(title, move);
+  get("closeDialog").textContent = "Cancel";
+  const canvas = document.createElement("section");
+  canvas.className = "figure-edit-canvas";
+  canvas.setAttribute("aria-label", "Live figure preview");
+  canvas.tabIndex = 0;
+  canvas.innerHTML = "<h3>Live preview</h3>";
+  dialog.prepend(canvas);
+  const plot = document.createElement("div");
+  plot.className = "figure-edit-plot";
+  canvas.append(plot);
+  const releasePosition = positionFigureEditor(
+    dialog,
+    form,
+    canvas,
+    heading,
+    move,
+  );
+  move.focus({ preventScroll: true });
+
+  // Reuse the calculated observations while typing a title, caption or axis label.
+  // Changing category names can also change the filter note or model reference.
+  let base = analysis;
+  let previousDimensions = JSON.stringify(edits.dimensions || {});
+  let timer;
+  function refresh() {
+    clearTimeout(timer);
+    if (!dialog.open || !form.isConnected) return;
+    try {
+      const draft = readDraft();
+      const next = { ...view, ...draft };
+      const dimensionsKey = JSON.stringify(draft.figureEdits.dimensions);
+      if (dimensionsKey !== previousDimensions) {
+        base = analyse({ ...next, title: "" });
+        previousDimensions = dimensionsKey;
+      }
+      plot.replaceChildren(
+        figure({ ...base, title: draft.title || base.title }, next),
+      );
+      form.querySelector("#formerror").textContent = "";
+    } catch (error) {
+      // Retain the last valid preview while a label is temporarily ambiguous.
+      form.querySelector("#formerror").textContent = error.message;
+    }
+  }
+  function schedulePreview() {
+    clearTimeout(timer);
+    timer = setTimeout(refresh, 80);
+  }
+  form.addEventListener("input", schedulePreview);
+  const finish = () => {
+    if (dialog.open && form.isConnected) return;
+    clearTimeout(timer);
+    releasePosition();
+    dialog.removeEventListener("close", finish);
+  };
+  dialog.addEventListener("close", finish);
   const resetLabels = [];
   for (const [i, d] of drafts.entries()) {
     const select = document.querySelector(`[data-edit-choice="${i}"]`);
@@ -169,6 +247,7 @@ export function editFigure(analysis, view, apply) {
         if (dest < 0 || dest >= d.ordered.length) return;
         d.ordered.splice(dest, 0, d.ordered.splice(at, 1)[0]);
         update();
+        refresh();
       };
     if (d.reorder)
       group.querySelector("[data-sort]").onclick = () => {
@@ -178,12 +257,14 @@ export function editFigure(analysis, view, apply) {
           }),
         );
         update();
+        refresh();
       };
     const rankButton = group.querySelector("[data-rank]");
     if (rankButton)
       rankButton.onclick = () => {
         d.ordered.sort((a, b) => d.values.get(b) - d.values.get(a));
         update();
+        refresh();
       };
     resetLabels.push(() => {
       d.ordered = [...d.keys];
@@ -197,5 +278,7 @@ export function editFigure(analysis, view, apply) {
     reset = true;
     for (const [key, , fallback] of fields) get("fig-" + key).value = fallback;
     for (const restore of resetLabels) restore();
+    refresh();
   };
+  refresh();
 }

@@ -1,3 +1,4 @@
+import { lineMarker } from "./line-appearance.js";
 import {
   axisBottom,
   axisLeft,
@@ -73,6 +74,7 @@ export function cumulativeAnswers(base, rows, v, x, y) {
 // Separate panels share both axes, also when two groups have very different ranges.
 export function drawCumulative({
   root,
+  showPanel,
   integerXExtent,
   records,
   axisName,
@@ -81,7 +83,8 @@ export function drawCumulative({
   margin,
   pos,
   theme,
-  colour,
+  lineLook,
+  paper,
   blockLine,
 }) {
   if (!records.length) return pos;
@@ -105,6 +108,8 @@ export function drawCumulative({
   const yTitle = axisName("axisY");
   let idx = 0;
   for (const [group, steps] of byGroup) {
+    const appearance = lineLook(group, idx++);
+    if (!showPanel(groupName(group) || xTitle, pos)) continue;
     steps.sort((a, b) => a.threshold - b.threshold);
     if (group)
       pos = blockLine(
@@ -137,7 +142,8 @@ export function drawCumulative({
       .append("path")
       .attr("data-cumulative-group", group)
       .attr("fill", "none")
-      .attr("stroke", colour(idx++, group))
+      .attr("stroke", appearance.colour)
+      .attr("stroke-dasharray", appearance.dash)
       .attr("stroke-width", 2.6)
       .attr(
         "d",
@@ -146,6 +152,9 @@ export function drawCumulative({
           .y((d) => y(d.value))
           .curve(curveStepAfter)(coordinates),
       );
+    if (appearance.marker !== "none")
+      for (const r of steps)
+        lineMarker(root, x(r.threshold), y(r.value), 36 * theme.scale, appearance, paper);
     pos = blockLine(xTitle, bottom + 37 * theme.scale, false) + 12;
   }
   return pos;

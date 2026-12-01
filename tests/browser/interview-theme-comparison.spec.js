@@ -473,8 +473,14 @@ test("theme figures follow covered interviews and original passages through to t
   await page.getByLabel("Image format").selectOption("svg");
   const ready = page.waitForEvent("download");
   await button(page, "Download figure").click();
+  const chooser = page.getByRole("dialog", { name: "Choose visuals to download" });
+  await expect(button(chooser, "Download selection")).toBeDisabled();
+  await chooser.getByRole("checkbox", { name: "Wachttijd" }).check();
+  await button(chooser, "Download selection").click();
   const svg = await readFile(await (await ready).path(), "utf8");
   expect(svg).toContain("Wachttijd");
+  expect(svg).not.toContain('data-theme-heading="Kosten"');
+  expect(svg).toContain("Showing 1 of 2 visuals");
   expect(svg).toContain("Pier");
   expect(svg).not.toContain("De kaart werd");
 });

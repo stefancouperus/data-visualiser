@@ -1,3 +1,4 @@
+import { lineEncoding, lineMarker } from "./line-appearance.js";
 import { profileLayout, profileCells } from "./survey-profile-chart.js";
 import {
   create,
@@ -12,6 +13,8 @@ import {
 } from "d3";
 import { figurePresentation } from "./figure-edits.js";
 import {
+  categoryInk,
+  highlightChoices,
   paletteFor,
   paperFor,
   seriesColour,
@@ -42,6 +45,21 @@ export function surveyThumbnail(analysis, view, datasetKind) {
   const { records, named, order } = figurePresentation(analysis, view);
   const scheme = paletteFor(styleFor(view.style), view.palette);
   const ink = (i) => seriesColour(scheme.series, i);
+  const highlighted =
+    view.style === "policy" &&
+    view.highlight &&
+    highlightChoices(analysis, view).includes(view.highlight)
+      ? view.highlight
+      : null;
+  const lineLook = lineEncoding(
+    analysis,
+    view,
+    scheme.series,
+    view.chart === "profile"
+      ? null
+      : categoryInk(scheme.series, highlighted, view.palette === "grey"),
+  );
+  const paper = paperFor(styleFor(view.style), view.palette === "grey");
   const bounds = new Set();
   function first(items, n, noun) {
     if (items.length > n) bounds.add(`First ${n} of ${items.length} ${noun}`);
@@ -120,6 +138,7 @@ export function surveyThumbnail(analysis, view, datasetKind) {
       const y = scaleLinear([0, 100], [2 + (index + 1) * h - 2, 2 + index * h]);
       stroke(left, y(0), right, y(0), "#d2d7de");
       keys.forEach((key, i) => {
+        const look = lineLook(key, i);
         const offset =
           (i - (keys.length - 1) / 2) *
           Math.min(1.7, (0.58 * stride) / keys.length);
@@ -134,9 +153,21 @@ export function surveyThumbnail(analysis, view, datasetKind) {
             .append("path")
             .attr("d", line().defined(Boolean)(points))
             .attr("fill", "none")
-            .attr("stroke", ink(i))
+            .attr("stroke", look.colour)
+            .attr("stroke-dasharray", look.dash)
             .attr("stroke-width", 1.3);
-        for (const pt of points) if (pt) dot(pt[0], pt[1], 1.6, ink(i));
+        points.forEach((pt, j) => {
+          if (pt)
+            lineMarker(
+              root,
+              pt[0],
+              pt[1],
+              11,
+              look,
+              paper,
+              !points[j - 1] && !points[j + 1],
+            );
+        });
       });
     });
   }
@@ -361,6 +392,7 @@ export function surveyThumbnail(analysis, view, datasetKind) {
       );
       const height = (bottom - 2) / panels.length;
       panels.forEach((steps, i) => {
+        const look = lineLook(steps[0].group, i);
         const y = scaleLinear(
           [0, 100],
           [2 + (i + 1) * height - 2, 2 + i * height],
@@ -379,8 +411,12 @@ export function surveyThumbnail(analysis, view, datasetKind) {
           .append("path")
           .attr("d", line().curve(curveStepAfter)(points))
           .attr("fill", "none")
-          .attr("stroke", ink(i))
+          .attr("stroke", look.colour)
+          .attr("stroke-dasharray", look.dash)
           .attr("stroke-width", 1.7);
+        if (look.marker !== "none")
+          for (const [px, py] of pixels)
+            lineMarker(root, px, py, 10, look, paper);
       });
     }
   }
@@ -418,12 +454,18 @@ export function surveyThumbnail(analysis, view, datasetKind) {
       [bottom - 1, 3],
     );
     const shown = first(points, 180, model ? "estimates" : "points");
-    [...group(shown, (p) => p.g).values()].forEach((series, i) => {
+    const grouped = group(shown, (p) => p.g);
+    const allSeries = order("series", distinct(points.map((p) => p.g)));
+    allSeries.forEach((g, i) => {
+      const series = grouped.get(g);
+      if (!series) return;
+      const look = view.chart === "line" ? lineLook(g, i) : null;
       if (view.chart === "line")
         root
           .append("path")
           .attr("fill", "none")
-          .attr("stroke", ink(i))
+          .attr("stroke", look.colour)
+          .attr("stroke-dasharray", look.dash)
           .attr("stroke-width", 1.4)
           .attr(
             "d",
@@ -434,7 +476,17 @@ export function surveyThumbnail(analysis, view, datasetKind) {
       for (const p of series) {
         if (model && Number.isFinite(p.low) && Number.isFinite(p.high))
           stroke(x(p.a), y(p.low), x(p.a), y(p.high), ink(i));
-        dot(x(p.a), y(p.b), model ? 2.7 : 1.65, ink(i));
+        if (look)
+          lineMarker(
+            root,
+            x(p.a),
+            y(p.b),
+            11,
+            look,
+            paper,
+            series.length === 1,
+          );
+        else dot(x(p.a), y(p.b), model ? 2.7 : 1.65, ink(i));
       }
     });
   }

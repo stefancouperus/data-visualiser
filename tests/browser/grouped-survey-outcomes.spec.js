@@ -90,6 +90,8 @@ test("a student can read answers across ages, reverse the denominator and export
   await page.getByLabel("Image format").selectOption("svg");
   const ready = page.waitForEvent("download");
   await button(page, "Download figure").click();
+  await button(page, "Select all").click();
+  await button(page, "Download selection").click();
   const svg = await readFile(await (await ready).path(), "utf8");
   expect(svg).toContain('data-survey-view="table"');
   expect(svg).toContain("Safe crossings");

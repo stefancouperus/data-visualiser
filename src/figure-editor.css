@@ -1,0 +1,59 @@
+/* Only Edit visual uses the roomy preview surface. Other forms keep their
+   usual compact modal layout. */
+#dialog:has(.figure-edit-controls) {
+  width: min(94rem, calc(100vw - 24px));
+  height: calc(var(--edit-vh, 100dvh) - 24px);
+  max-width: none;
+  max-height: none;
+  padding: 0;
+  overflow: hidden;
+  border-radius: .75rem;
+  background: var(--soft);
+}
+#dialog .figure-edit-controls {
+  position: absolute;
+  width: clamp(18rem, 31vw, 25rem);
+  max-height: calc(100% - 20px);
+  background: white;
+  border: 1px solid var(--line);
+  border-radius: .65rem;
+  overflow: hidden;
+  box-shadow: 0 5px 24px #172b4d20;
+}
+.figure-edit-handle {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex: none;
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+  background: white;
+  border-bottom: 1px solid var(--line);
+  padding: .4rem .8rem;
+}
+.figure-edit-handle:active, .figure-edit-handle:active button { cursor: grabbing; }
+#dialog .figure-edit-handle h2 { margin: 0; padding: 0; border: 0; font-size: 1.2rem; }
+.figure-move { display: inline-flex; gap: .35rem; align-items: center; cursor: grab; }
+.figure-move svg { width: 1.05rem; height: 1.05rem; }
+.figure-edit-canvas {
+  position: absolute;
+  overflow: auto;
+  overscroll-behavior: contain;
+  border-radius: .5rem;
+  border: 1px solid var(--line);
+  background: white;
+  padding: .75rem 1rem;
+}
+.figure-edit-canvas h3 { font-size: .9rem; margin: 0 0 .4rem; color: var(--muted); }
+.figure-edit-plot { max-width: 62rem; margin-inline: auto; }
+.figure-edit-plot > svg { display: block; width: 100%; height: auto; }
+#dialog[data-editor-layout="stacked"] .figure-edit-controls {
+  width: calc(100% - 20px);
+  max-height: min(51%, 29rem);
+}
+@media (max-width: 680px), (max-height: 490px) {
+  #dialog:has(.figure-edit-controls) { width: 100vw; height: var(--edit-vh, 100dvh); border-radius: 0; border: 0; }
+  .figure-edit-canvas { padding: .5rem; }
+  #dialog .figure-edit-controls .dialog-body, #dialog .figure-edit-controls .dialog-footer { padding: .55rem .8rem; }
+}

@@ -951,7 +951,7 @@ test("figure styles preview the current data and survive comparison, export and 
   await expect(
     page.locator("#style-preview .bar-mark").first(),
   ).toHaveAttribute("fill", "#00658a");
-  await page.getByRole("radio", { name: /Presentation/ }).check();
+  await page.getByRole("radio", { name: /Rounded bars and dark heading/ }).check();
   await expect(page.locator("#style-palette")).toHaveValue("coast");
   await expect(
     page.locator("#style-preview .bar-mark").first(),
@@ -959,7 +959,7 @@ test("figure styles preview the current data and survive comparison, export and 
   await btn("Close").click();
   await expect(chart).toHaveAttribute("data-style", "workshop");
   await btn("Style and colours").click();
-  await page.getByRole("radio", { name: /Policy brief/ }).check();
+  await page.getByRole("radio", { name: /Capped bars/ }).check();
   await page.getByLabel("Highlight one category or group").selectOption("Yes");
   await page
     .getByRole("dialog")
@@ -971,7 +971,7 @@ test("figure styles preview the current data and survive comparison, export and 
   await btn("Compare two views").click();
   await expand(page, "Chart settings", page.locator('[data-panel="1"]'));
   await page.locator('[data-panel="1"] [data-act="figurestyle"]').click();
-  await page.getByRole("radio", { name: /Presentation/ }).check();
+  await page.getByRole("radio", { name: /Rounded bars and dark heading/ }).check();
   await page.locator("#style-palette").selectOption("coast");
   await btn("Apply style").click();
   await expect(page.locator("#graphic1 svg")).toHaveAttribute(
@@ -1680,7 +1680,7 @@ test("interview heatmaps use the chosen colour ramp and pattern dots use the sty
   await page.getByLabel("Repair", { exact: true }).check();
   await btn("Fine-tune this figure").click();
   await btn("Style and colours").click();
-  await page.getByRole("radio", { name: /Presentation/ }).check();
+  await page.getByRole("radio", { name: /Rounded bars and dark heading/ }).check();
   await page.locator("#style-palette").selectOption("archive");
   await btn("Apply style").click();
   const chart = page.locator("#graphic0 svg");

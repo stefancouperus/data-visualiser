@@ -159,7 +159,7 @@ test("a figure can be renamed, reordered, saved and exported while the heatmap s
   await button(dialog, "Apply style").click();
   await expect(chart).toHaveAttribute("data-style", "report");
   await expect(button(page, "Style and colours")).toHaveAccessibleDescription(
-    "Research report · Ocean blues",
+    "Outlined bars · Ocean blues",
   );
   await page.getByLabel("Image format").selectOption("svg");
   const exported = page.waitForEvent("download");
@@ -295,4 +295,99 @@ test("reordered interview pattern rows still open the passages selected by their
     .click();
   await expect(dialog).toContainText("The pavement is narrow.");
   await expect(dialog).not.toContainText("I enjoy walking.");
+});
+
+test("the movable editor previews text and ordering without committing a cancelled draft", async ({
+  page,
+}) => {
+  const d = makeTable([["Travel"], ["Walk"], ["Cycle"], ["Walk"]], "Commuting");
+  await openView(page, d, {
+    task: "one",
+    chart: "bars",
+    x: "c0",
+    measure: "count",
+  });
+  await page.locator('[data-act="finish-survey-figure"]').click();
+  const actual = page.locator("#graphic0 svg");
+  const originalTitle = await actual.getAttribute("aria-label");
+  await button(page, "Edit visual").click();
+  const panel = page.getByRole("dialog", { name: "Edit visual" });
+  const preview = panel
+    .getByRole("region", { name: "Live figure preview" })
+    .locator("svg");
+  const mover = button(panel, "Move editor");
+  await expect(mover).toBeFocused();
+  await panel.getByLabel("Figure title").fill("Which journeys recur?");
+  await panel
+    .getByLabel("Caption or annotation")
+    .fill("Three people responded.");
+  await expect(preview).toHaveAttribute("aria-label", "Which journeys recur?");
+  await expect(preview).toContainText("Three people responded.");
+  await panel.getByText("Edit labels and order").click();
+  const labels = panel.getByRole("group", { name: "Category labels" });
+  await labels.getByLabel("Choose a label").selectOption("Walk");
+  await labels.getByLabel("Display this label as").fill("On foot");
+  await button(labels, "Move down").click();
+  await expect(preview).toContainText(/Cycle.*On foot/);
+  const handle = await mover.boundingBox();
+  const x = handle.x + handle.width / 2,
+    y = handle.y + handle.height / 2;
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x - 180, y + 60, { steps: 5 });
+  await page.mouse.up();
+  const dragged = await mover.boundingBox();
+  expect(dragged.x).toBeLessThan(handle.x - 120);
+  await mover.press("ArrowRight");
+  expect((await mover.boundingBox()).x).toBeGreaterThan(dragged.x + 10);
+  await expect(actual).toHaveAttribute("aria-label", originalTitle);
+  await mover.press("Escape");
+  await expect(panel).not.toBeVisible();
+  await expect(actual).toHaveAttribute("aria-label", originalTitle);
+  await expect(actual).not.toContainText("On foot");
+  await button(page, "Edit visual").click();
+  await panel.getByLabel("Figure title").fill("Committed");
+  await expect(preview).toHaveAttribute("aria-label", "Committed");
+  await button(panel, "Apply to visual").click();
+  await expect(actual).toHaveAttribute("aria-label", "Committed");
+  await button(page, "Undo view change").click();
+  await expect(actual).toHaveAttribute("aria-label", originalTitle);
+});
+
+test("on a phone the chart and editing controls stay visible when the editor changes sides", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 700 });
+  const d = makeTable([["Activity"], ["Dance"], ["Hike"]], "Leisure");
+  await openView(page, d, {
+    task: "one",
+    chart: "dots",
+    x: "c0",
+    measure: "count",
+  });
+  await page.locator('[data-act="finish-survey-figure"]').click();
+  await button(page, "Edit visual").click();
+  const panel = page.getByRole("dialog"),
+    controls = panel.locator("form");
+  const preview = panel.getByRole("region", { name: "Live figure preview" });
+  let position = await preview.boundingBox();
+  expect(position.width).toBeGreaterThan(300);
+  expect(position.height).toBeGreaterThan(240);
+  expect(position.y + position.height).toBeLessThan(
+    (await controls.boundingBox()).y + 1,
+  );
+  await button(panel, "Move editor").click();
+  position = await preview.boundingBox();
+  const moved = await controls.boundingBox();
+  expect(moved.y + moved.height).toBeLessThan(position.y + 1);
+  await panel.getByLabel("Figure title").fill("Trying a title");
+  await expect(preview.locator("svg")).toHaveAttribute(
+    "aria-label",
+    "Trying a title",
+  );
+  await button(panel, "Cancel").click();
+  await expect(page.locator("#graphic0 svg")).not.toHaveAttribute(
+    "aria-label",
+    "Trying a title",
+  );
 });

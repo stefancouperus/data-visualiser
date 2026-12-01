@@ -1015,8 +1015,8 @@ export function saveScreen(p) {
     "preset",
     "Figure size",
     [
-      ["700", "Report"],
-      ["940", "Presentation"],
+      ["700", "Standard width"],
+      ["940", "Wide"],
     ],
   )}</div><div class="action-row">${b("copyfig", "Copy figure")}${b("caption", "Help me caption this")}</div></details><div class="action-row step-actions">${b("downloadfigure", "Download figure", "primary")}${b("previewexport", "Preview figure")}</div></section>`;
   return `<div class="save-tasks">${saveProject}${exportFigure}</div>${savedFigures(p, interview)}`;

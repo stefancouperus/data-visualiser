@@ -2,7 +2,7 @@ import { interpolateRgb } from "d3";
 
 export const figureStyles = {
   workshop: {
-    label: "Workshop",
+    label: "Solid bars",
     description: "Solid bars and round points on a clean white chart.",
     font: "Arial, sans-serif",
     headingFont: "Arial, sans-serif",
@@ -16,7 +16,7 @@ export const figureStyles = {
     palette: "studio",
   },
   report: {
-    label: "Research report",
+    label: "Outlined bars",
     description:
       "Outlined bars, open squares and serif headings on warm paper.",
     font: "Arial, sans-serif",
@@ -31,7 +31,7 @@ export const figureStyles = {
     palette: "archive",
   },
   policy: {
-    label: "Policy brief",
+    label: "Capped bars",
     description:
       "Slim bars with end caps, ring markers and an optional highlight.",
     font: "Arial, sans-serif",
@@ -46,7 +46,7 @@ export const figureStyles = {
     palette: "forest",
   },
   presentation: {
-    label: "Presentation",
+    label: "Rounded bars and dark heading",
     description: "A dark title band, bold rounded bars and diamond markers.",
     font: "Arial, sans-serif",
     headingFont: "Arial, sans-serif",
@@ -66,6 +66,16 @@ export const figureStyles = {
 export const palettes = {
   studio: {
     label: "Studio blue",
+    colourNames: [
+      "Blue",
+      "Teal",
+      "Ochre",
+      "Purple",
+      "Olive",
+      "Rose",
+      "Steel blue",
+      "Brown",
+    ],
     series: [
       "#2859be",
       "#10837c",
@@ -80,6 +90,16 @@ export const palettes = {
   },
   archive: {
     label: "Burgundy and slate",
+    colourNames: [
+      "Burgundy",
+      "Slate blue",
+      "Ochre",
+      "Sage",
+      "Mauve",
+      "Plum",
+      "Terracotta",
+      "Grey",
+    ],
     series: [
       "#823447",
       "#49627a",
@@ -94,6 +114,16 @@ export const palettes = {
   },
   forest: {
     label: "Forest and ochre",
+    colourNames: [
+      "Forest green",
+      "Ochre",
+      "Steel blue",
+      "Purple",
+      "Olive",
+      "Rust",
+      "Slate",
+      "Brown",
+    ],
     series: [
       "#086858",
       "#bc7716",
@@ -108,6 +138,16 @@ export const palettes = {
   },
   bright: {
     label: "Violet and coral",
+    colourNames: [
+      "Violet",
+      "Coral",
+      "Turquoise",
+      "Amber",
+      "Green",
+      "Magenta",
+      "Blue",
+      "Plum",
+    ],
     series: [
       "#7040ce",
       "#c44b51",
@@ -122,6 +162,16 @@ export const palettes = {
   },
   coast: {
     label: "Ocean blues",
+    colourNames: [
+      "Deep blue",
+      "Sky blue",
+      "Navy",
+      "Teal",
+      "Periwinkle",
+      "Blue grey",
+      "Cobalt",
+      "Slate purple",
+    ],
     series: [
       "#00658a",
       "#3784ad",
@@ -136,6 +186,16 @@ export const palettes = {
   },
   grey: {
     label: "Greyscale",
+    colourNames: [
+      "Charcoal",
+      "Medium grey",
+      "Silver grey",
+      "Dark grey",
+      "Light grey",
+      "Graphite",
+      "Stone grey",
+      "Slate grey",
+    ],
     series: [
       "#303030",
       "#727272",
@@ -192,6 +252,18 @@ export function highlightChoices(a, v) {
     groups.length > 1
     ? groups
     : [...new Set(a.records.map((r) => r.label))];
+}
+
+export function categoryInk(palette, highlighted, mono) {
+  const muted = mono
+    ? ["#858585", "#bcbcbc", "#9b9b9b", "#cecece", "#737373"]
+    : ["#788b91", "#b7c4cb", "#8b9aa8", "#cad4d6", "#74818e"];
+  return (i, key) =>
+    highlighted
+      ? key === highlighted
+        ? palette[0]
+        : muted[i % muted.length]
+      : palette[i % palette.length];
 }
 
 // Extend the chosen palette for longer lists. Strips and legends share the same

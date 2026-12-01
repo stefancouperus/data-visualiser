@@ -77,3 +77,33 @@
     width: 100%;
   }
 }
+
+.line-appearance { margin: 1rem 0; padding: .8rem 1rem; border: 1px solid var(--line); border-radius: 8px; }
+.line-appearance legend { font-weight: 650; padding-inline: .3rem; }
+.line-appearance details { margin-bottom: 0; }
+.line-appearance details[open] summary { margin-bottom: .6rem; }
+
+.export-section-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(12rem, 100%), 1fr));
+  gap: .55rem;
+}
+.export-section-actions { margin-block: .4rem .8rem; }
+.export-section-card {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: .5rem;
+  padding: .5rem;
+  cursor: pointer;
+}
+.export-section-card:has(:checked) {
+  background: var(--choice-tint);
+  border-color: var(--choice-ink);
+}
+.export-section-card:focus-within { outline: 2px solid var(--choice-ink); }
+.export-section-card > svg { display: block; width: 100%; height: 5rem; pointer-events: none; }
+.export-section-card > span { display: flex; align-items: baseline; gap: .4rem; overflow-wrap: anywhere; }
+.export-section-card input { width: 1rem; height: 1rem; flex: none; }

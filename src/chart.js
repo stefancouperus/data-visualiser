@@ -1,9 +1,11 @@
+import { lineEncoding, lineMarker } from "./line-appearance.js";
 import { drawSurveyProfile } from "./survey-profile-chart.js";
 import { drawInterviewMap } from "./interview-map-chart.js";
 import {
   figureStyles,
   styleFor,
   highlightChoices,
+  categoryInk,
   paletteFor,
   paperFor,
 } from "./figure-styles.js";
@@ -120,7 +122,12 @@ export function styleSample(style, palette) {
   pointMark(svg, style, 85, 18, 5, scheme.series[0], paper);
   return svg.node();
 }
-export function figure(a, v, { width = 700, interactive = false } = {}) {
+export function figure(
+  a,
+  v,
+  { width = 700, interactive = false, sections } = {},
+) {
+  const showPanel = sections?.show ?? (() => true);
   const inspectable =
     interactive &&
     (v.task === "patterns" ||
@@ -244,16 +251,7 @@ export function figure(a, v, { width = 700, interactive = false } = {}) {
   const groups = [...new Set(records.map((r) => r.group))],
     labels = [...new Set(records.map((r) => r.label))];
   const labelIndex = new Map(labels.map((key, i) => [key, i]));
-  const ink = (i) => palette[i % palette.length];
-  const muted = mono
-    ? ["#858585", "#bcbcbc", "#9b9b9b", "#cecece", "#737373"]
-    : ["#788b91", "#b7c4cb", "#8b9aa8", "#cad4d6", "#74818e"];
-  const markInk = (i, key) =>
-    highlighted
-      ? key === highlighted
-        ? accent
-        : muted[i % muted.length]
-      : ink(i);
+  const markInk = categoryInk(palette, highlighted, mono);
   function bars(list, mark, rowDimension = "labels") {
     if (!list.length) return;
     const max = Math.max(1, ...records.map((r) => r.value)),
@@ -312,12 +310,13 @@ export function figure(a, v, { width = 700, interactive = false } = {}) {
   if (a.surveyProfile) {
     pos = drawSurveyProfile({
       root,
+      showPanel,
       analysis: a,
       width: w,
       pos,
       margin,
       theme,
-      scheme,
+      lineLook: lineEncoding(a, v, palette),
       named,
       order,
       field,
@@ -345,6 +344,7 @@ export function figure(a, v, { width = 700, interactive = false } = {}) {
   } else if (a.themeComparison) {
     pos = drawThemeComparison({
       root,
+      showPanel,
       analysis: a,
       records,
       chart: v.chart,
@@ -369,6 +369,7 @@ export function figure(a, v, { width = 700, interactive = false } = {}) {
   ) {
     pos = drawSurveyDistribution({
       root,
+      showPanel,
       records,
       analysis: a,
       chart: v.chart,
@@ -405,12 +406,16 @@ export function figure(a, v, { width = 700, interactive = false } = {}) {
         : labels;
     const patternIndex = new Map(patternKeys.map((key, i) => [key, i]));
     let group;
+    let visible = true;
     for (const [index, r] of records.entries()) {
       if (r.group && group !== r.group) {
         group = r.group;
+        visible = showPanel(named("groups", group), pos);
+        if (!visible) continue;
         pos += 8;
         block(named("groups", group), Math.floor((w - 52) / 8), 15, true);
       }
+      if (!visible) continue;
       const rowStart = pos - 16;
       const names = namedQuestions
         ? r.parts.map((p, j) => j + 1 + ". " + p)
@@ -659,13 +664,15 @@ export function figure(a, v, { width = 700, interactive = false } = {}) {
   } else if (v.chart === "cumulative") {
     pos = drawCumulative({
       root,
+      showPanel,
       integerXExtent: a.integerXExtent,
       records,
       width: w,
       margin,
       pos,
       theme,
-      colour: markInk,
+      lineLook: lineEncoding(a, v, palette, markInk),
+      paper,
       axisName: (key) => field(key, key === "axisX" ? a.x : a.unit),
       groupName: (g) => named("groups", g),
       blockLine: (value, y, bold) => {
@@ -751,10 +758,13 @@ export function figure(a, v, { width = 700, interactive = false } = {}) {
     pos = bottom + 38;
     block(field("axisX", a.x), Math.floor((w - 52) / 8), 13);
   } else if (v.chart === "stack") {
+    const legendLabels = new Set();
     for (const g of groups) {
+      if (!showPanel(named("groups", g) || a.x, pos)) continue;
       const series = records
         .filter((r) => r.group === g)
         .sort((a, b) => labelIndex.get(a.label) - labelIndex.get(b.label));
+      for (const r of series) legendLabels.add(r.label);
       const count = series[0]?.den;
       line(
         (named("groups", g) || a.x) +
@@ -797,6 +807,7 @@ export function figure(a, v, { width = 700, interactive = false } = {}) {
       pos += 44;
     }
     labels.forEach((l, i) => {
+      if (!legendLabels.has(l)) return;
       pointMark(root, style, margin + 4, pos - 4, 4, markInk(i, l), paper);
       for (const t of wrap(
         named("labels", l),
@@ -872,7 +883,10 @@ export function figure(a, v, { width = 700, interactive = false } = {}) {
         );
       line(field("axisY", a.y || a.unit), margin, pos - 4, 12);
       const series = order("series", [...new Set(ps.map((p) => p.g))]);
+      const lineLook =
+        v.chart === "line" ? lineEncoding(a, v, palette, markInk) : null;
       for (const [i, g] of series.entries()) {
+        const look = lineLook?.(g, i);
         const points = ps.filter((p) => p.g === g).sort((a, b) => a.a - b.a);
         if (v.chart === "line")
           root
@@ -885,12 +899,10 @@ export function figure(a, v, { width = 700, interactive = false } = {}) {
                 .y((p) => y(p.b))(points),
             )
             .attr("fill", "none")
-            .attr("stroke", markInk(i, g))
+            .attr("stroke", look.colour)
+            .attr("data-series-line", g)
             .attr("stroke-width", style === "presentation" ? 3.5 : 2)
-            .attr(
-              "stroke-dasharray",
-              style === "report" && i % 2 ? "5 3" : null,
-            );
+            .attr("stroke-dasharray", look.dash);
         for (const p of points) {
           if (isModel)
             root
@@ -901,46 +913,50 @@ export function figure(a, v, { width = 700, interactive = false } = {}) {
               .attr("y2", y(p.high))
               .attr("stroke", markInk(i, g))
               .attr("stroke-width", 2);
-          pointMark(
-            root,
-            style,
-            x(p.a),
-            y(p.b),
-            4 * theme.scale,
-            markInk(i, g),
-            paper,
-          )
-            .append("title")
-            .text(
-              [
-                named("series", g),
-                named("predictions", p.label) || p.a,
-                num(p.b),
-              ]
-                .filter((v) => v !== "")
-                .join(" · "),
-            );
+          const mark = look
+            ? lineMarker(
+                root, x(p.a), y(p.b), 56 * theme.scale, look, paper,
+                points.length === 1,
+              )
+            : pointMark(
+                root, style, x(p.a), y(p.b), 4 * theme.scale, markInk(i, g), paper,
+              );
+          mark?.append("title").text(
+            [named("series", g), named("predictions", p.label) || p.a, num(p.b)]
+              .filter((v) => v !== "")
+              .join(" · "),
+          );
         }
       }
       pos = bottom + 43;
       block(field("axisX", a.x || ""), Math.floor((w - 52) / 8), 13);
       for (const [i, g] of series.entries())
         if (g) {
-          pointMark(
-            root,
-            style,
-            margin + 4,
-            pos - 4,
-            4 * theme.scale,
-            markInk(i, g),
-            paper,
+          const look = lineLook?.(g, i);
+          if (look) {
+            root
+              .append("line")
+              .attr("x1", margin)
+              .attr("x2", margin + 25)
+              .attr("y1", pos - 4)
+              .attr("y2", pos - 4)
+              .attr("stroke", look.colour)
+              .attr("stroke-width", 2)
+              .attr("stroke-dasharray", look.dash);
+            lineMarker(root, margin + 12, pos - 4, 48 * theme.scale, look, paper);
+          } else {
+            pointMark(root, style, margin + 4, pos - 4, 4 * theme.scale, markInk(i, g), paper);
+          }
+          line(
+            named("series", g), margin + (look ? 34 : 17), pos, 13,
+            g === highlighted,
           );
-          line(named("series", g), margin + 17, pos, 13, g === highlighted);
           pos += 18;
         }
     }
   } else if (groups.length > 1 && v.chart !== "small") {
     for (const label of labels) {
+      if (!showPanel(named("labels", label), pos)) continue;
       line(named("labels", label), margin, pos, 14, true);
       pos += 22;
       bars(
@@ -954,6 +970,7 @@ export function figure(a, v, { width = 700, interactive = false } = {}) {
     }
   } else {
     for (const g of groups) {
+      if (!showPanel(named("groups", g) || a.title, pos)) continue;
       if (g) {
         line(named("groups", g), margin, pos, 14, true);
         pos += theme.row;
@@ -979,6 +996,7 @@ export function figure(a, v, { width = 700, interactive = false } = {}) {
       65,
     );
   }
+  sections?.finish(pos);
   root
     .selectAll(".tick text")
     .attr("font-size", theme.axis)
@@ -991,6 +1009,8 @@ export function figure(a, v, { width = 700, interactive = false } = {}) {
     rule(pos - 3, w - margin, "#777", 0.8);
     pos += 14;
   }
+  if (sections?.scope)
+    block(sections.scope, Math.floor((w - 52) / 7.3), 12, true);
   block(
     (a.unit ? field("unit", a.unit) + " · " : "") + a.note,
     Math.floor((w - 52) / 7.3),

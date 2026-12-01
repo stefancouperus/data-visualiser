@@ -136,6 +136,7 @@ import { selectedInterviewMapRequest } from "./interview-maps.js";
 import { chooseInterviewMap, interviewPreviews } from "./interview-previews.js";
 import { restoreInterviewFigures } from "./interview-figures.js";
 import { figureStudio } from "./figure-studio.js";
+import { chooseFigureDownload } from "./figure-download.js";
 import { surveyPreviews, drawChartThumbnails } from "./survey-previews.js";
 import {
   indicatorColumns,
@@ -259,6 +260,7 @@ import { asksForGroupSuggestion } from "./group-suggestions.js";
 import { courseAccessControls, goalIntro, goalSummary } from "./goal-intro.js";
 import { chartPurpose, chartUnitOptions } from "./chart-purpose.js";
 import { fitModel } from "./model.js";
+import { lineAppearanceControls } from "./line-appearance-controls.js";
 import {
   figureStyles,
   styleFor,
@@ -1611,6 +1613,7 @@ function chooseFigureStyle(i) {
   const analysis = summary(i);
   const choices = highlightChoices(analysis, view).filter(Boolean);
   const current = styleFor(view.style);
+  const lineControls = lineAppearanceControls(analysis, view);
   const cards = Object.entries(figureStyles)
     .map(
       ([id, style]) =>
@@ -1621,11 +1624,13 @@ function chooseFigureStyle(i) {
     style: get("modalform").elements["figure-style"].value,
     palette: val("style-palette"),
     highlight: val("style-highlight"),
+    ...(lineControls ? { lineAppearance: lineControls.read() } : {}),
   });
   modal(
     "Figure style",
     `<fieldset class="style-choices"><legend>Choose a style for this view</legend>${cards}</fieldset>
     ${formselect("style-palette", "Colour palette", paletteOptions, view.palette || "colour")}<div class="palette-key" id="palette-key" aria-live="polite"></div>
+    ${lineControls?.markup || ""}
     <div id="highlight-control">${formselect("style-highlight", "Highlight one category or group", [["", "No highlight"], ...choices], view.highlight)}</div>
     <div class="style-preview" id="style-preview" aria-label="Figure preview"></div>`,
     () => {
@@ -1635,12 +1640,19 @@ function chooseFigureStyle(i) {
     },
     "Apply style",
   );
-  function preview() {
+  function preview(event) {
+    const scheme = paletteFor(
+      get("modalform").elements["figure-style"].value,
+      val("style-palette"),
+    );
+    lineControls?.update(scheme, event?.target);
     const draft = read();
-    const scheme = paletteFor(draft.style, draft.palette);
     get("palette-key").innerHTML =
       scheme.series
-        .map((c) => `<i aria-hidden="true" style="background:${c}"></i>`)
+        .map(
+          (colour, index) =>
+            `<i aria-hidden="true" title="${esc(scheme.colourNames[index])}" style="background:${colour}"></i>`,
+        )
         .join("") +
       "<small>" +
       esc(scheme.label) +
@@ -2547,6 +2559,7 @@ function proposedChart(pick, question = "") {
       filter: current.filter,
       value: current.value,
       palette: current.palette,
+      lineAppearance: current.lineAppearance,
       style: styleFor(current.style),
     };
     summary(panel, view);
@@ -2595,6 +2608,7 @@ function proposedChart(pick, question = "") {
     filter: current.filter,
     value: current.value,
     palette: current.palette,
+    lineAppearance: current.lineAppearance,
     style: styleFor(current.style),
   };
   if (!available(d, view).includes(view.chart)) return null;
@@ -5303,25 +5317,30 @@ async function action(act, el) {
       modal(
         "Save visual",
         `<label>Visual name<input id="visual-name" required maxlength="180" value="${esc((view.title || viewName(d, view)).slice(0, 180))}"></label><p>Open this visual again under Save and export. Project changes are saved automatically in this browser.</p><label class="tick"><input id="visual-svg" type="checkbox">Also download this visual as an SVG image</label>`,
-        () => {
+        async () => {
           const name = val("visual-name").trim();
           if (!name) throw Error("Give the visual a name.");
-          if (get("visual-svg").checked) {
-            const svg = figure(result, view);
-            const safeName = name.replace(/[<>:"/\\|?*]/g, "-");
-            blobSave(
-              new Blob([new XMLSerializer().serializeToString(svg)], {
-                type: "image/svg+xml;charset=utf-8",
-              }),
-              safeName + ".svg",
-            );
-          }
+          const download = get("visual-svg").checked;
           project.savedVisuals.push({ name, dataset: d.id, view });
           recordFigure(project, d, "Saved a visual", view, result, name);
           render();
           notice(
             "Visual saved in this project. Find it under Save and export.",
           );
+          if (download) {
+            const figures = await chooseFigureDownload([
+              { analysis: result, view },
+            ]);
+            if (figures?.length) {
+              const safeName = name.replace(/[<>:"/\\|?*]/g, "-");
+              blobSave(
+                new Blob([new XMLSerializer().serializeToString(figures[0])], {
+                  type: "image/svg+xml;charset=utf-8",
+                }),
+                safeName + ".svg",
+              );
+            }
+          }
         },
         "Save to project",
       );
@@ -5465,13 +5484,21 @@ async function action(act, el) {
       return;
     case "editfigure": {
       const view = project.views[i];
-      editFigure(summary(i, { ...view, title: "" }), view, (draft) => {
-        snapshotViews();
-        Object.assign(view, draft);
-        render({ panel: i, title: "Edited a visual" });
-        document
-          .querySelector(`[data-panel="${i}"] [data-act="editfigure"]`)
-          ?.focus();
+      editFigure(summary(i, { ...view, title: "" }), view, {
+        analyse: (draft) => summary(i, draft),
+        apply: (draft) => {
+          if (project.views[i] !== view)
+            throw Error("The current figure changed. Reopen Edit visual for that figure.");
+          snapshotViews();
+          Object.assign(view, draft);
+          render({ panel: i, title: "Edited a visual" });
+          // The modal releases focus after this callback and the redraw has
+          // replaced its opening button. Restore focus to the new button.
+          requestAnimationFrame(() => {
+            if (!get("dialog").open)
+              document.querySelector(`[data-panel="${i}"] [data-act="editfigure"]`)?.focus({ preventScroll: true });
+          });
+        },
       });
       return;
     }
@@ -5696,7 +5723,10 @@ async function action(act, el) {
       const format = val("studio-format-" + i);
       if (!["png", "svg"].includes(format))
         throw Error("Choose an image format.");
-      await exportSVG(figure(summary(i), project.views[i]), format);
+      const figures = await chooseFigureDownload([
+        { analysis: summary(i), view: project.views[i] },
+      ]);
+      if (figures?.length) await exportSVG(figures[0], format);
       return;
     }
     case "compare":
@@ -6591,14 +6621,18 @@ async function action(act, el) {
           : val("panels") === "both"
             ? [0, 1]
             : [val("panels") === "left" ? 0 : 1],
-        out = combinedSVG(
-          indices.map((k) =>
-            figure(summary(k), project.views[k], {
-              width: Number(val("preset")),
-            }),
-          ),
-          isInterview(d) ? "horizontal" : val("layout"),
-        );
+        layout = isInterview(d) ? "horizontal" : val("layout"),
+        specs = indices.map((k) => ({
+          analysis: summary(k),
+          view: project.views[k],
+          width: Number(val("preset")),
+        })),
+        figures =
+          act === "previewexport"
+            ? specs.map(({ analysis, view, width }) => figure(analysis, view, { width }))
+            : await chooseFigureDownload(specs, act === "copyfig");
+      if (!figures?.length) return;
+      const out = combinedSVG(figures, layout);
       if (act === "previewexport") {
         modal(
           "Figure preview",

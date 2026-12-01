@@ -12,6 +12,7 @@ const pct = (value) =>
 // Layout also runs for downloaded SVGs, PNGs and saved side-by-side comparisons.
 export function drawSurveyDistribution({
   root,
+  showPanel,
   records,
   analysis,
   chart,
@@ -94,6 +95,10 @@ export function drawSurveyDistribution({
   const cellMin = (chart === "table" ? 102 : 87) * scale;
   const left = Math.min(plotWidth * 0.32, 169 * scale);
   const across = Math.max(1, Math.floor((plotWidth - left) / cellMin));
+  const chooseColumnBlocks =
+    questions.size === 1 &&
+    (chart === "grid" || chart === "table") &&
+    groups.length > across;
 
   const acrossAnswer = analysis.percentBase === "answer";
   const reading = acrossAnswer
@@ -116,10 +121,11 @@ export function drawSurveyDistribution({
   );
 
   for (const [fieldId, answers] of questions) {
-    const panel = layer.append("g").attr("data-survey-question", fieldId);
     const firstAnswer = answers.values().next().value;
     const first = firstAnswer.values().next().value;
     const heading = named("questions", first.question);
+    if (!chooseColumnBlocks && !showPanel(heading, pos)) continue;
+    const panel = layer.append("g").attr("data-survey-question", fieldId);
     const titles = linesIn(heading, plotWidth, 15);
     multiline(panel, titles, margin, pos, 15, 650);
     pos += titles.length * 19 * scale + 4;
@@ -329,6 +335,11 @@ export function drawSurveyDistribution({
     } else {
       for (let offset = 0; offset < groups.length; offset += across) {
         const subset = groups.slice(offset, offset + across);
+        if (
+          chooseColumnBlocks &&
+          !showPanel(subset.map((group) => named("subgroups", group)).join(", "), pos)
+        )
+          continue;
         const cw = (plotWidth - left) / Math.min(across, groups.length);
         const colX = (i) => margin + left + i * cw;
         let headerLines = 1;

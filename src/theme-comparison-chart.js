@@ -48,6 +48,7 @@ export function themeTextWrapper(doc) {
 // The row index belongs to the underlying analysis and survives aliases and reordering.
 export function drawThemeComparison({
   root,
+  showPanel,
   analysis,
   records,
   chart,
@@ -150,6 +151,7 @@ export function drawThemeComparison({
     (reverse ? " (n = " + row.values().next().value.den + ")" : "");
   if (chart === "stack") {
     for (const [code, row] of themes) {
+      if (!showPanel(themeName(code), pos)) continue;
       const block = layer.append("g").attr("data-theme-heading", code);
       const title = lines(heading(code, row), plotWidth, 14);
       write(block, title, margin, pos, 14, 650);
@@ -208,6 +210,7 @@ export function drawThemeComparison({
       ? [...new Set([0, Math.round(max / 2), max])]
       : [0, 25, 50, 75, 100];
     for (const [code, row] of themes) {
+      if (!showPanel(themeName(code), pos)) continue;
       const block = layer.append("g").attr("data-theme-heading", code);
       const title = lines(heading(code, row), plotWidth, 15);
       write(block, title, margin, pos, 15, 650);
@@ -278,6 +281,7 @@ export function drawThemeComparison({
   for (let start = 0; start < groups.length; start += across) {
     const subset = groups.slice(start, start + across),
       cw = (plotWidth - left) / Math.min(across, groups.length);
+    if (!showPanel(subset.map(groupName).join(", "), pos)) continue;
     let headline = 1;
     const subject = grouped ? analysis.groupLabel : "Interview";
     const headers = lines(subject, left - 8, 12);

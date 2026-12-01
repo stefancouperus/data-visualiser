@@ -1,25 +1,5 @@
-import {
-  line,
-  scaleLinear,
-  symbol,
-  symbolCircle,
-  symbolDiamond,
-  symbolSquare,
-  symbolTriangle,
-  symbolCross,
-  symbolStar,
-} from "d3";
-import { seriesColour } from "./figure-styles.js";
-
-const symbols = [
-  symbolCircle,
-  symbolDiamond,
-  symbolSquare,
-  symbolTriangle,
-  symbolCross,
-  symbolStar,
-];
-const dashes = [null, "7 3", "2 3", "9 3 2 3", "5 2", "2 2 5 2"];
+import { line, scaleLinear } from "d3";
+import { lineMarker } from "./line-appearance.js";
 const percentageFormat = new Intl.NumberFormat("en-GB", {
   maximumFractionDigits: 1,
 });
@@ -58,12 +38,13 @@ export function profileCells(records, groupSeries) {
 
 export function drawSurveyProfile({
   root,
+  showPanel,
   analysis,
   width,
   pos,
   margin,
   theme,
-  scheme,
+  lineLook,
   named,
   order,
   field,
@@ -78,8 +59,8 @@ export function drawSurveyProfile({
   const ordered = analysis.surveyProfile.ordered;
   const cells = profileCells(analysis.records, groupSeries);
   const layer = root.append("g").attr("data-survey-view", "profile");
-  const size = theme.scale,
-    ink = (i) => seriesColour(scheme.series, i);
+  const size = theme.scale;
+  const looks = series.map(lineLook);
   const text = (
     parent,
     s,
@@ -113,14 +94,8 @@ export function drawSurveyProfile({
     );
     return parts.length * (fs + 4) * size;
   }
-  const glyph = (parent, i, x, y, area) =>
-    parent
-      .append("path")
-      .attr("transform", `translate(${x},${y})`)
-      .attr("d", symbol(symbols[i % symbols.length], area)())
-      .attr("fill", ink(i))
-      .attr("stroke", paper)
-      .attr("stroke-width", 0.9);
+  const glyph = (parent, i, x, y, area, isolated) =>
+    lineMarker(parent, x, y, area, looks[i], paper, isolated);
   const seriesName = (s) => named(groupSeries ? "subgroups" : "questions", s);
   const panelName = (p) => named(groupSeries ? "questions" : "subgroups", p);
   const avail = width - 2 * margin;
@@ -128,10 +103,6 @@ export function drawSurveyProfile({
     plotRight = width - margin;
   const stride = (plotRight - plotLeft) / levels.length;
   const x = (j) => plotLeft + (j + 0.5) * stride;
-  // Offsetting marks within a category keeps identical percentages individually
-  // clickable. Offset never alters the measured y coordinate.
-  const dash = (i) => dashes[i % dashes.length];
-
   const desc = groupSeries
     ? "One series per group; one panel per question."
     : analysis.groupLabel
@@ -157,9 +128,9 @@ export function drawSurveyProfile({
           .attr("x2", margin + 25)
           .attr("y1", pos - 4)
           .attr("y2", pos - 4)
-          .attr("stroke", ink(i))
+          .attr("stroke", looks[i].colour)
           .attr("stroke-width", 1.8)
-          .attr("stroke-dasharray", dash(i));
+          .attr("stroke-dasharray", looks[i].dash);
       glyph(layer, i, margin + 12, pos - 4, 56 * size);
       pos += lines(
         layer,
@@ -182,7 +153,13 @@ export function drawSurveyProfile({
   const labels = keyed ? levels.map((_, i) => [String(i + 1)]) : labelBlocks;
   for (const panelKey of panels)
     for (const choices of batches) {
+      const panelLabel = [
+        panelKey && panelName(panelKey),
+        batches.length > 1 && choices.map(seriesName).join(", "),
+      ].filter(Boolean).join(" · ");
+      if (!showPanel(panelLabel || analysis.title, pos)) continue;
       const separation = Math.min(11 * size, (0.68 * stride) / choices.length);
+      // Separate overlapping click targets without moving their y values.
       const dx = (seriesIndex) =>
         (choices.indexOf(series[seriesIndex]) - (choices.length - 1) / 2) *
         separation;
@@ -253,16 +230,20 @@ export function drawSurveyProfile({
             .attr("data-profile-line", s)
             .attr("d", path(values))
             .attr("fill", "none")
-            .attr("stroke", ink(i))
+            .attr("stroke", looks[i].colour)
             .attr("stroke-width", 1.7 * size)
-            .attr("stroke-dasharray", dash(i));
+            .attr("stroke-dasharray", looks[i].dash);
         }
         values.forEach((cell, j) => {
-          if (cell && !cell.r.undefinedShare) marks.push({ cell, i, j });
+          if (!cell || cell.r.undefinedShare) return;
+          const neighbours = [values[j - 1], values[j + 1]];
+          const isolated = !neighbours.some((c) => c && !c.r.undefinedShare);
+          marks.push({ cell, i, j, isolated });
         });
       }
       for (const {
         cell: { r, i: rowIndex },
+        isolated,
         i,
         j,
       } of marks) {
@@ -299,6 +280,7 @@ export function drawSurveyProfile({
           x(j) + dx(i),
           y(r.value),
           Math.min(58 * size, separation * separation * 0.48),
+          isolated,
         );
       }
       labels.forEach((parts, i) =>
