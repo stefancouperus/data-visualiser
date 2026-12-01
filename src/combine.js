@@ -1,4 +1,9 @@
-import { optionLevels, choicesIn } from "./survey-answers.js";
+import { recognisedOrdinalScale } from "./survey-ordinal.js";
+import {
+  hasDefinedOptions,
+  optionLevels,
+  choicesIn,
+} from "./survey-answers.js";
 import { uid, filteredRows } from "./import.js";
 import {
   pendingQualtricsPreviews,
@@ -26,13 +31,24 @@ export function combineTables(left, right, mode, keyLeft, keyRight) {
       throw Error(
         "Appending requires the same named columns. Original tables remain available.",
       );
-    for (const field of result.fields.filter((f) => f.type === "multiple")) {
-      field.levels = [
-        ...new Set([
-          ...optionLevels(field),
-          ...optionLevels(byName.get(field.raw)),
-        ]),
+    for (const field of result.fields.filter((f) =>
+      ["ordered", "category", "multiple"].includes(f.type),
+    )) {
+      const other = byName.get(field.raw);
+      const inherit =
+        field.type === "category" &&
+        !hasDefinedOptions(field) &&
+        hasDefinedOptions(other);
+      const first = inherit ? other : field;
+      const second = inherit ? field : other;
+      const options = [
+        ...new Set([...optionLevels(first), ...optionLevels(second)]),
       ];
+      field.levels =
+        field.type === "category" && !hasDefinedOptions(first)
+          ? recognisedOrdinalScale(options) || options
+          : options;
+      if (inherit) field.optionOrderConfirmed = true;
     }
     result.rows.push(
       ...rightRows.map((r) =>
@@ -86,7 +102,8 @@ export function combineTables(left, right, mode, keyLeft, keyRight) {
   for (const f of result.fields)
     f.levels = [
       ...new Set([
-        ...(f.type === "ordered" || f.type === "multiple"
+        ...(["category", "ordered", "multiple"].includes(f.type) ||
+        f.answerLabels?.length
           ? optionLevels(f)
           : []),
         ...result.rows.flatMap((row) => choicesIn(row[f.id], f)),

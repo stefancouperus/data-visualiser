@@ -31,8 +31,6 @@ const left = inset,
   right = W - inset,
   bottom = H - 3;
 const distinct = (values) => [...new Set(values)];
-const short = (text, size) =>
-  text.length > size ? text.slice(0, size - 1) + "…" : text;
 const fmt = format(".3~g");
 const usable = (r) => r && !r.undefinedShare && Number.isFinite(r.value);
 
@@ -225,6 +223,24 @@ export function surveyThumbnail(analysis, view, datasetKind) {
       ? [...group(records, (r) => r.label).values()].flat()
       : records;
     const shown = first(series, view.chart === "table" ? 4 : 7, "rows");
+    const rowName = (r) =>
+      [named("groups", r.group), named("labels", r.label)]
+        .filter(Boolean)
+        .join(" / ");
+    let tableWidth = W;
+    if (view.chart === "table") {
+      const ctx = root
+        .node()
+        .ownerDocument.createElement("canvas")
+        .getContext("2d");
+      ctx.font = "8px system-ui, sans-serif";
+      for (const r of shown)
+        tableWidth = Math.max(
+          tableWidth,
+          45 + Math.ceil(ctx.measureText(rowName(r)).width),
+        );
+      root.attr("viewBox", `0 0 ${tableWidth} ${H}`);
+    }
     const h = Math.min(8, ((H - 6) / shown.length) * 0.7);
     const coloursByLabel = new Map(
       distinct(records.map((r) => r.label)).map((label, i) => [label, ink(i)]),
@@ -232,13 +248,11 @@ export function surveyThumbnail(analysis, view, datasetKind) {
     shown.forEach((r, i) => {
       const y = yAt(i, shown.length);
       if (view.chart === "table") {
-        if (i % 2 === 0) rect(left, y - 5, right - left, 11, "#eaf0f7");
-        const label = [named("groups", r.group), named("labels", r.label)]
-          .filter(Boolean)
-          .join(" / ");
-        text(left + 2, y + 3, short(label, 19));
+        if (i % 2 === 0)
+          rect(left, y - 5, tableWidth - 2 * inset, 11, "#eaf0f7");
+        text(left + 2, y + 3, rowName(r));
         text(
-          right - 2,
+          tableWidth - inset - 2,
           y + 3,
           usable(r) ? fmt(r.value) + (percent ? "%" : "") : "–",
           "end",
@@ -504,7 +518,11 @@ export function surveyThumbnail(analysis, view, datasetKind) {
     } else {
       const shown = first(analysis.excerpt, 2, "answers");
       shown.forEach((r, i) =>
-        text(left, yAt(i, shown.length) + 2, short(r.text, 27)),
+        text(
+          left,
+          yAt(i, shown.length) + 2,
+          r.text.length > 27 ? r.text.slice(0, 26).trimEnd() + "…" : r.text,
+        ),
       );
     }
   } else if (!records.length) empty();

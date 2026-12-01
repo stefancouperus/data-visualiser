@@ -1,3 +1,4 @@
+import { recognisedOrdinalScale } from "./survey-ordinal.js";
 import { matchesValue, recordEligibility } from "./survey-answers.js";
 import Papa from "papaparse";
 import { unzipSync, strFromU8 } from "fflate";
@@ -5,57 +6,6 @@ import { unzipSync, strFromU8 } from "fflate";
 export const uid = () => crypto.randomUUID();
 const str = (x) => (x == null ? "" : String(x));
 const unique = (xs) => [...new Set(xs)];
-// A CSV records answers in respondent order. Recognise only complete matches
-// to a known agreement vocabulary; leave other scales for the student to order.
-const agreementScales = [
-  [
-    ["strongly disagree"],
-    ["disagree"],
-    ["somewhat disagree"],
-    ["neither agree nor disagree", "neutral"],
-    ["somewhat agree"],
-    ["agree"],
-    ["strongly agree"],
-  ],
-  [
-    ["helemaal mee oneens", "helemaal oneens", "zeer mee oneens"],
-    ["mee oneens", "oneens"],
-    ["enigszins mee oneens", "enigszins oneens"],
-    [
-      "niet mee eens en niet mee oneens",
-      "niet eens en niet oneens",
-      "neutraal",
-    ],
-    ["enigszins mee eens", "enigszins eens"],
-    ["mee eens", "eens"],
-    ["helemaal mee eens", "helemaal eens", "zeer mee eens"],
-  ],
-].map(
-  (scale) =>
-    new Map(scale.flatMap((names, rank) => names.map((name) => [name, rank]))),
-);
-export function agreementScale(levels) {
-  if (levels.length < 2 || levels.length > 7) return null;
-  const names = levels.map((s) => s.toLowerCase().replace(/\s+/g, " "));
-  for (const scale of agreementScales) {
-    const ranks = names.map((s) => scale.get(s));
-    // With a partial export, require both extreme responses or the central
-    // disagree/neutral/agree trio before treating this as an agreement scale.
-    const spansScale =
-      (ranks.includes(0) && ranks.includes(6)) ||
-      [1, 3, 5].every((rank) => ranks.includes(rank));
-    if (
-      spansScale &&
-      !ranks.includes(undefined) &&
-      new Set(ranks).size === levels.length
-    )
-      return levels
-        .map((value, i) => ({ value, rank: ranks[i] }))
-        .sort((a, b) => a.rank - b.rank)
-        .map((entry) => entry.value);
-  }
-  return null;
-}
 const meta =
   /^(StartDate|EndDate|Status|IPAddress|Progress|Duration \(in seconds\)|Finished|RecordedDate|ResponseId|Recipient.*|ExternalReference|LocationLatitude|LocationLongitude|DistributionChannel|UserLanguage|Q_Language|LocationFirstSeen|LocationLastSeen|Last Seen Flow Element ID|Last Seen Question IDs|ExternalDataReference)$/i;
 export function qualtricsHeaders(rows) {
@@ -120,7 +70,7 @@ export function makeTable(grid, name) {
         raw,
         label,
         type,
-        levels: type === "category" ? agreementScale(levels) || levels : levels,
+        levels: type === "category" ? recognisedOrdinalScale(levels) || levels : levels,
       };
     },
   );

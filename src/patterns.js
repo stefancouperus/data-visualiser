@@ -11,6 +11,7 @@ import { themeComparison } from "./theme-comparison.js";
 import {
   numberBands,
   orderedGroups,
+  comparisonGroups,
   surveyGroupReader,
 } from "./survey-grouping.js";
 
@@ -53,17 +54,6 @@ export function patternAnswers(row, f) {
   return choicesIn(row[f.id], f).sort();
 }
 
-function recordedScale(field) {
-  return [
-    ...new Set(
-      [
-        ...(field.answerLabels || []).map(([, name]) => name),
-        ...optionLevels(field),
-      ].map(String),
-    ),
-  ];
-}
-
 // Joint answers form a small two-way table. Separate questions form one
 // comparable matrix only when their response options are on the same scale.
 export function extraSurveyPatternCharts(d, v) {
@@ -79,7 +69,7 @@ export function extraSurveyPatternCharts(d, v) {
     )
   )
     return [];
-  const scales = fields.map(recordedScale);
+  const scales = fields.map(f => optionLevels(f));
   if (scales.some((scale) => !scale.length || scale.length > 12)) return [];
   const single = fields.every((f) => f.type !== "multiple");
   if ((v.patternMode || "together") === "together")
@@ -292,14 +282,7 @@ function summarise(d, v, rankLimit = 12, choices = new Map(patternChoices(d))) {
         if (hasAnswer(row, f)) den++;
         for (const pick of picks) tally.set(pick, (tally.get(pick) || 0) + 1);
       }
-      const labels = [
-        ...new Set([
-          ...(f.answerLabels || []).map(([, name]) => name),
-          ...optionLevels(f),
-          ...tally.keys(),
-        ]),
-      ];
-      if (f.type === "number") labels.sort((a, b) => Number(a) - Number(b));
+      const labels = optionLevels(f, tally.keys());
       for (const label of labels) {
         const n = tally.get(label) || 0;
         a.records.push({
@@ -338,7 +321,7 @@ function summarise(d, v, rankLimit = 12, choices = new Map(patternChoices(d))) {
       const [first, second] = fields;
       a.matrixAxes = [first.label, second.label];
       // Retain actual values in older saves whose stored list of options is incomplete.
-      const values = fields.map((f) => new Set(recordedScale(f)));
+      const values = fields.map((f) => new Set(optionLevels(f)));
       for (const { parts } of counts.values())
         parts.forEach(([answer], i) => values[i].add(answer));
       if (values[0].size * values[1].size > 20000)
@@ -459,16 +442,18 @@ function groupedSummary(d, v) {
   };
   if (!v.items?.length) return a;
   const rows = themes ? v.items.map((c) => ({ label: c })) : pooled.records;
-  if (rows.length * buckets.size > 20000)
+  const groupOrder = text
+    ? [...buckets.keys()]
+    : distribution
+      ? comparisonGroups(groupField, new Set(buckets.keys()), d, v, true)
+      : orderedGroups(groupField, new Set(buckets.keys()));
+  if (rows.length * groupOrder.length > 20000)
     throw Error(
       "This figure is too large. Choose fewer items or a grouping with fewer categories.",
     );
   const rowKey = (r) =>
     JSON.stringify(r.keyParts ?? [r.fieldId || "", r.label]);
   const sets = [];
-  const groupOrder = text
-    ? [...buckets.keys()]
-    : orderedGroups(groupField, new Set(buckets.keys()));
   const groupPositions = distribution
     ? new Map(
         [...new Set([...orderedGroups(groupField), ...groupOrder])].map(
@@ -477,7 +462,7 @@ function groupedSummary(d, v) {
       )
     : null;
   for (const group of groupOrder) {
-    const entries = buckets.get(group);
+    const entries = buckets.get(group) || [];
     const ps = passageBuckets.get(group) || [];
     const data = subset(entries, ps),
       part = summarise(data, view, Infinity, choices);

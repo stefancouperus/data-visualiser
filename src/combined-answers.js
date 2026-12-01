@@ -45,12 +45,7 @@ export function combinationFields(d, v) {
 }
 
 export function answerOptions(f) {
-  return [
-    ...new Set([
-      ...optionLevels(f),
-      ...(f.answerLabels || []).map(([, name]) => name),
-    ]),
-  ].map(String);
+  return optionLevels(f).map(String);
 }
 
 // The plotted grouping can use bands in a multiple-question comparison. A

@@ -8,7 +8,6 @@ const format = new Intl.NumberFormat("en-GB", { maximumSignificantDigits: 4 });
 export function themeTextWrapper(doc) {
   const context = doc.createElement("canvas").getContext("2d");
   const cache = new Map();
-  const segmenter = new Intl.Segmenter(undefined, { granularity: "grapheme" });
   return (text, width, size, weight, font) => {
     const key = JSON.stringify([text, width, size, weight, font]);
     if (cache.has(key)) return cache.get(key);
@@ -25,18 +24,7 @@ export function themeTextWrapper(doc) {
         continue;
       }
       if (line) result.push(line);
-      if (fits(word)) {
-        line = word;
-        continue;
-      }
-      line = "";
-      for (const { segment } of segmenter.segment(word)) {
-        if (line && !fits(line + segment)) {
-          result.push(line);
-          line = "";
-        }
-        line += segment;
-      }
+      line = word;
     }
     result.push(line);
     cache.set(key, result);
@@ -48,6 +36,7 @@ export function themeTextWrapper(doc) {
 // The row index belongs to the underlying analysis and survives aliases and reordering.
 export function drawThemeComparison({
   root,
+  wording,
   showPanel,
   analysis,
   records,
@@ -62,6 +51,7 @@ export function drawThemeComparison({
   highlighted,
   named,
   wrapText,
+  textSpace,
   interactive,
   pointMark,
   horizontalMark,
@@ -102,11 +92,43 @@ export function drawThemeComparison({
         : "Each percentage shows the share of included original passages carrying the theme.";
   const max = count ? Math.max(1, ...records.map((r) => r.n)) : 100;
   const colour = scaleLinear([0, max / 2, max], scheme.ramp);
-  const s = theme.scale,
-    plotWidth = width - 2 * margin;
-  const left = Math.min(175 * s, plotWidth * 0.34);
-  const ink = (g, label, x, y, size = 12, weight = 400, anchor = "start") =>
-    g
+  const s = theme.scale;
+  const grid = chart === "table" || chart === "grid";
+  const subject = grid
+    ? wording(
+        "groupHeading",
+        "Column heading",
+        grouped ? analysis.groupLabel : "Interview",
+      )
+    : "";
+  const heading = (code, row) =>
+    themeName(code) +
+    (reverse ? " (n = " + row.values().next().value.den + ")" : "");
+  const left = grid
+    ? Math.max(
+        Math.min(175 * s, (width - 2 * margin) * 0.34),
+        16 +
+          textSpace.widest(
+            [
+              subject,
+              ...Array.from(themes, ([code, row]) => heading(code, row)),
+            ],
+            12,
+            650,
+          ),
+      )
+    : 0;
+  const cellMin = grid
+    ? Math.max(
+        (chart === "table" ? 98 : 79) * s,
+        14 + textSpace.widest(groups.map(groupName), 12, 650),
+      )
+    : 0;
+  const plotWidth = Math.max(width - 2 * margin, left + cellMin);
+  textSpace.edge(margin + plotWidth);
+  const ink = (g, label, x, y, size = 12, weight = 400, anchor = "start") => {
+    textSpace.reserve(label, x, size, weight, anchor);
+    return g
       .append("text")
       .attr("x", x)
       .attr("y", y)
@@ -114,8 +136,7 @@ export function drawThemeComparison({
       .attr("font-weight", weight)
       .attr("text-anchor", anchor)
       .text(label);
-  const lines = (value, space, size, weight = 650) =>
-    wrapText(value, space, size * s, weight, theme.font);
+  };
   const write = (g, list, x, y, size, weight, anchor) =>
     list.forEach((line, i) =>
       ink(g, line, x, y + i * (size + 4) * s, size, weight, anchor),
@@ -137,25 +158,24 @@ export function drawThemeComparison({
     g.append("title").text(name + " — " + amount(r));
     return g;
   };
-  const cue = lines(explain, plotWidth, 13);
-  write(layer, cue, margin, pos, 13);
-  pos += (cue.length * 17 + 10) * s;
+  const intro = wording("intro", "Explanation above the plot", explain);
+  if (intro) {
+    const cue = wrapText(intro, plotWidth, 13 * s, 400, theme.font);
+    write(layer, cue, margin, pos, 13);
+    pos += (cue.length * 17 + 10) * s;
+  }
   const fills = new Map(
     analysis.groupSizes.map(({ group, colourIndex }, i) => [
       group,
       seriesColour(scheme.series, colourIndex ?? i),
     ]),
   );
-  const heading = (code, row) =>
-    themeName(code) +
-    (reverse ? " (n = " + row.values().next().value.den + ")" : "");
   if (chart === "stack") {
     for (const [code, row] of themes) {
       if (!showPanel(themeName(code), pos)) continue;
       const block = layer.append("g").attr("data-theme-heading", code);
-      const title = lines(heading(code, row), plotWidth, 14);
-      write(block, title, margin, pos, 14, 650);
-      pos += ((title.length - 1) * 18 + 7) * s;
+      ink(block, heading(code, row), margin, pos, 14, 650);
+      pos += 7 * s;
       let x = margin;
       for (const group of groups) {
         const r = row.get(group);
@@ -189,16 +209,15 @@ export function drawThemeComparison({
         .attr("height", 10 * s)
         .attr("width", 10 * s)
         .attr("fill", fills.get(group));
-      const label = lines(groupName(group), plotWidth - 17 * s, 12);
-      write(
+      ink(
         layer,
-        label,
+        groupName(group),
         margin + 16 * s,
         pos,
         12,
         group === highlighted ? 700 : 400,
       );
-      pos += label.length * 17 * s;
+      pos += 17 * s;
     }
     return pos + 9 * s;
   }
@@ -212,9 +231,8 @@ export function drawThemeComparison({
     for (const [code, row] of themes) {
       if (!showPanel(themeName(code), pos)) continue;
       const block = layer.append("g").attr("data-theme-heading", code);
-      const title = lines(heading(code, row), plotWidth, 15);
-      write(block, title, margin, pos, 15, 650);
-      pos += (title.length * 19 + 5) * s;
+      ink(block, heading(code, row), margin, pos, 15, 650);
+      pos += 24 * s;
       for (const tick of ticks)
         ink(
           block,
@@ -231,19 +249,15 @@ export function drawThemeComparison({
           g = cell(block, r);
         const marked =
           (grouped || groups.length > 1 ? group : code) === highlighted;
-        const label = lines(
-          groupName(group) + " — " + amount(r),
-          plotWidth,
-          12,
-        );
+        const label = groupName(group) + " — " + amount(r);
         g.append("rect")
           .attr("x", margin)
           .attr("y", pos - 12 * s)
           .attr("width", plotWidth)
-          .attr("height", (label.length * 16 + 16) * s)
+          .attr("height", 32 * s)
           .attr("fill", "transparent");
-        write(g, label, margin, pos, 12, marked ? 700 : 500);
-        pos += ((label.length - 1) * 16 + 10) * s;
+        ink(g, label, margin, pos, 12, marked ? 700 : 500);
+        pos += 10 * s;
         if (!r.undefinedShare) {
           g.append("line")
             .attr("x1", x0)
@@ -274,23 +288,23 @@ export function drawThemeComparison({
   }
   // Keep long interview collections readable in both the browser and a downloaded figure.
   // Repeat theme headings for each horizontal block of interviewees or groups.
-  const across = Math.max(
-    1,
-    Math.floor((plotWidth - left) / ((chart === "table" ? 98 : 79) * s)),
-  );
+  const across = Math.max(1, Math.floor((plotWidth - left) / cellMin));
   for (let start = 0; start < groups.length; start += across) {
     const subset = groups.slice(start, start + across),
       cw = (plotWidth - left) / Math.min(across, groups.length);
     if (!showPanel(subset.map(groupName).join(", "), pos)) continue;
-    let headline = 1;
-    const subject = grouped ? analysis.groupLabel : "Interview";
-    const headers = lines(subject, left - 8, 12);
-    write(layer, headers, margin, pos, 12, 650);
-    headline = Math.max(headline, headers.length);
+    ink(layer, subject, margin, pos, 12, 650);
     for (const [i, group] of subset.entries()) {
-      const names = lines(groupName(group), cw - 8, 12);
       const g = layer.append("g").attr("data-comparison-heading", group);
-      write(g, names, margin + left + (i + 0.5) * cw, pos, 12, 650, "middle");
+      ink(
+        g,
+        groupName(group),
+        margin + left + (i + 0.5) * cw,
+        pos,
+        12,
+        650,
+        "middle",
+      );
       const sample = themes.values().next().value.get(group);
       if (!reverse)
         ink(
@@ -304,22 +318,17 @@ export function drawThemeComparison({
                 ? " passage"
                 : " passages"),
           margin + left + (i + 0.5) * cw,
-          pos + names.length * 16 * s,
+          pos + 16 * s,
           10,
           400,
           "middle",
         );
-      headline = Math.max(headline, names.length + Number(!reverse));
     }
-    pos += ((headline - 1) * 16 + 10) * s;
+    pos += (reverse ? 10 : 26) * s;
     for (const [code, row] of themes) {
       const block = layer.append("g").attr("data-theme-heading", code);
-      const names = lines(heading(code, row), left - 12, 12);
-      const h = Math.max(
-        names.length * 16 * s + 10,
-        (chart === "table" ? 47 : 36) * s,
-      );
-      write(block, names, margin, pos + 16 * s, 12, 550);
+      const h = (chart === "table" ? 47 : 36) * s;
+      ink(block, heading(code, row), margin, pos + 16 * s, 12, 550);
       for (const [i, group] of subset.entries()) {
         const r = row.get(group),
           g = cell(block, r);

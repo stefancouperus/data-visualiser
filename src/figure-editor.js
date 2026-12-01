@@ -2,7 +2,12 @@ import { esc, figure } from "./chart.js";
 import { positionFigureEditor } from "./figure-editor-position.js";
 import "./figure-editor.css";
 import { get, modal } from "./ui.js";
-import { figurePresentation, figureScope } from "./figure-edits.js";
+import {
+  figureNote,
+  figurePresentation,
+  figureScope,
+  selectedPanelsNote,
+} from "./figure-edits.js";
 
 export function editFigure(analysis, view, { analyse, apply }) {
   const { edits, dimensions, named, field, order } = figurePresentation(
@@ -10,12 +15,57 @@ export function editFigure(analysis, view, { analyse, apply }) {
     view,
     true,
   );
+  // Discover the notes the chosen renderer actually prints, including notes
+  // specific to one panel. The same renderer supplies the first live preview.
+  const collected = new Map();
+  let panels = 0;
+  const firstPreview = figure(
+    { ...analysis, title: view.title || analysis.title },
+    view,
+    {
+      collectNote: (entry) => collected.set(entry.key, entry),
+      sections: {
+        show: () => {
+          panels++;
+          return true;
+        },
+      },
+    },
+  );
+  if (panels > 1)
+    collected.set("selectedExport", {
+      key: "selectedExport",
+      label: "Note when exporting selected panels",
+      original: selectedPanelsNote,
+      value: figureNote(edits, "selectedExport", selectedPanelsNote),
+    });
+  const notes = [...collected.values()];
+  const noteControl = ({ key, label, value }, i) => {
+    const hint =
+      key === "selectedExport"
+        ? "<small>Appears on a partial download. Use {selected} and {total} to include the panel counts.</small>"
+        : "";
+    return `<div class="figure-note-edit"><label for="fig-note-${i}">${esc(label)}</label><button type="button" class="plain" data-remove-note="${i}" aria-label="Remove ${esc(label)}">Remove</button>
+      <textarea id="fig-note-${i}" rows="2" placeholder="Leave blank to hide this note">${esc(value)}</textarea>${hint}</div>`;
+  };
+  const primary = new Set(["intro", "footer", "empty", "interval"]);
+  const primaryNotes = notes
+    .map((entry, i) => (primary.has(entry.key) ? noteControl(entry, i) : ""))
+    .join("");
+  const secondaryNotes = notes
+    .map((entry, i) => (primary.has(entry.key) ? "" : noteControl(entry, i)))
+    .join("");
   const axes =
     ["scatter", "line", "model", "hist", "cumulative", "profile"].includes(
       view.chart,
     ) || !!analysis.matrixAxes;
   const fields = [
-    ["title", "Figure title", analysis.title, view.title || analysis.title],
+    [
+      "title",
+      "Figure title",
+      analysis.title,
+      field("title", view.title || analysis.title),
+    ],
     ["annotation", "Caption or annotation", "", view.annotation || ""],
     ...(axes
       ? [
@@ -72,11 +122,21 @@ export function editFigure(analysis, view, { analyse, apply }) {
       text: reset ? {} : { ...edits.text },
       dimensions: {},
     };
+    const nextNotes = reset ? {} : { ...edits.notes };
+    notes.forEach(({ key, original, basis }, i) => {
+      const value = get("fig-note-" + i).value.trim();
+      if (value !== original) nextNotes[key] = { original, value, basis };
+      else delete nextNotes[key];
+    });
+    if (Object.keys(nextNotes).length) next.notes = nextNotes;
     for (const [key, , fallback] of fields) {
       if (key === "title" || key === "annotation") continue;
       const value = get("fig-" + key).value.trim();
-      if (value && value !== fallback) next.text[key] = value;
-      else delete next.text[key];
+      const target =
+        key === "axisY" && view.chart === "profile" ? "profileAxisY" : key;
+      if (target !== key) delete next.text[key];
+      if (value !== fallback) next.text[target] = value;
+      else delete next.text[target];
     }
     for (const { key, title, keys, ordered, names, reorder } of drafts) {
       const previous = (!reset && edits.dimensions?.[key]) || {};
@@ -112,6 +172,8 @@ export function editFigure(analysis, view, { analyse, apply }) {
     ))
       if (!dimensions.some((d) => d.key === key)) next.dimensions[key] = value;
     const title = get("fig-title").value.trim();
+    if (title) delete next.text.title;
+    else next.text.title = "";
     return {
       title: title === analysis.title ? "" : title,
       annotation: get("fig-annotation").value.trim(),
@@ -123,16 +185,20 @@ export function editFigure(analysis, view, { analyse, apply }) {
     fields
       .map(
         ([key, label, fallback, value]) =>
-          `<label>${esc(label)}<input id="fig-${key}" maxlength="${key === "annotation" ? 1000 : 300}" value="${esc(value ?? field(key, fallback))}" placeholder="${esc(fallback)}"></label>`,
+          `<label>${esc(label)}<input id="fig-${key}" maxlength="${key === "annotation" ? 1000 : 300}" value="${esc(value ?? field(key, fallback))}"></label>`,
       )
       .join("") +
+      primaryNotes +
+      (secondaryNotes
+        ? `<details class="figure-labels"><summary>Panel and export notes</summary>${secondaryNotes}</details>`
+        : "") +
       (dimensions.length
         ? `<details class="figure-labels"><summary>Edit labels and order</summary>${drafts.map(section).join("")}</details>`
         : "") +
       (["line", "scatter", "hist", "model", "cumulative"].includes(view.chart)
         ? "<p><small>Numerical and date axes follow their scale. You can change their titles.</small></p>"
         : "") +
-      '<p><small>Counts, quotations and the note about filters and sample size come from your data.</small></p><button type="button" id="fig-reset" class="plain">Restore original text and order</button>',
+      '<p><small>Leave a heading or note blank to hide it. You can still check the original responses and counts under Check the evidence.</small></p><button type="button" id="fig-reset" class="plain">Restore original text and order</button>',
     () => apply(readDraft()),
     "Apply to visual",
   );
@@ -205,6 +271,14 @@ export function editFigure(analysis, view, { analyse, apply }) {
     timer = setTimeout(refresh, 80);
   }
   form.addEventListener("input", schedulePreview);
+  for (const button of form.querySelectorAll("[data-remove-note]")) {
+    button.onclick = () => {
+      const input = get("fig-note-" + button.dataset.removeNote);
+      input.value = "";
+      input.focus();
+      refresh();
+    };
+  }
   const finish = () => {
     if (dialog.open && form.isConnected) return;
     clearTimeout(timer);
@@ -277,8 +351,11 @@ export function editFigure(analysis, view, { analyse, apply }) {
   get("fig-reset").onclick = () => {
     reset = true;
     for (const [key, , fallback] of fields) get("fig-" + key).value = fallback;
+    notes.forEach(({ original }, i) => {
+      get("fig-note-" + i).value = original;
+    });
     for (const restore of resetLabels) restore();
     refresh();
   };
-  refresh();
+  plot.replaceChildren(firstPreview);
 }

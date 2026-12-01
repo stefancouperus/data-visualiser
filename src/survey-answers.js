@@ -34,10 +34,34 @@ export function choicesIn(value, field) {
   ];
 }
 
-export function optionLevels(field) {
-  return field?.type === "multiple"
-    ? [...new Set(field.levels.flatMap((level) => choicesIn(level, field)))]
-    : field?.levels || [];
+export function hasDefinedOptions(field) {
+  return Boolean(
+    field.type === "ordered" ||
+    field.optionOrderConfirmed ||
+    field.answerLabels?.length,
+  );
+}
+
+// A manual scale takes precedence over a questionnaire, which takes precedence
+// over respondent order. Include all known options even after a view is filtered.
+export function optionLevels(field, additional = []) {
+  if (!field) return [];
+  const levels =
+    field.type === "multiple"
+      ? (field.levels || []).flatMap((level) => choicesIn(level, field))
+      : field.levels || [];
+  const declared = (field.answerLabels || []).map(([, label]) => label);
+  const manual = field.type === "ordered" || field.optionOrderConfirmed;
+  const options = [
+    ...new Set([
+      ...(manual ? levels : declared),
+      ...(manual ? declared : levels),
+      ...additional,
+    ]),
+  ];
+  if (field.type === "number" && !manual && !declared.length)
+    options.sort((a, b) => Number(a) - Number(b));
+  return options;
 }
 
 export function matchesValue(row, field, value) {

@@ -23,40 +23,44 @@ export function drawWordTable({
   interactive,
   sourcesLabel,
   named,
+  textSpace,
 }) {
-  const countsX = [w * 0.59, w * 0.76, w - margin];
+  const headers = ["Word", "Occurrences", "Passages", sourcesLabel].map((key) =>
+    named("headers", key),
+  );
+  const em = theme.axis / theme.scale;
+  const words = records.map((r) => named("words", r.label));
+  let end =
+    margin +
+    Math.max(
+      textSpace.widest(words, em),
+      textSpace.measure(headers[0], em, 650),
+    );
+  const countsX = [w * 0.59, w * 0.76, w - margin].map((x, i) => {
+    end = Math.max(x, end + 16 + textSpace.measure(headers[i + 1], em, 650));
+    return end;
+  });
+  textSpace.edge(end);
   function row(values, y, bold) {
     const line = root
       .append("g")
       .attr("font-size", theme.axis)
       .attr("font-weight", bold ? 650 : 400);
     for (const [index, value] of values.entries()) {
-      const cell = line
+      line
         .append("text")
         .attr("x", index ? countsX[index - 1] : margin)
         .attr("y", y)
         .attr("text-anchor", index ? "end" : "start")
         .text(value);
-      if (!index && !bold && value.length > 35) {
-        cell
-          .text(value.slice(0, 34) + "…")
-          .append("title")
-          .text(value);
-      }
     }
     return line;
   }
-  row(
-    ["Word", "Occurrences", "Passages", sourcesLabel].map((k) =>
-      named("headers", k),
-    ),
-    pos,
-    true,
-  );
+  row(headers, pos, true);
   pos += theme.row;
-  for (const r of records) {
+  for (const [i, r] of records.entries()) {
     const group = row(
-      [r.label, r.n, r.passageCount, r.sourceCount],
+      [words[i], r.n, r.passageCount, r.sourceCount],
       pos,
       false,
     );

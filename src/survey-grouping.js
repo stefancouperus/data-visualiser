@@ -1,3 +1,4 @@
+import { optionLevels } from "./survey-answers.js";
 import { bisectRight, extent, ticks } from "d3";
 
 // Use the full field's range so a filter never changes which band a score belongs to.
@@ -43,10 +44,38 @@ export function surveyGroupReader(field) {
 
 export function orderedGroups(field, observed) {
   const bands = numberBands(field);
-  const levels = bands?.labels ?? [
-    ...new Set([...field.levels, ...(observed || [])]),
-  ];
-  if (!bands && field.type === "number")
-    levels.sort((a, b) => Number(a) - Number(b));
+  const levels = bands?.labels ?? optionLevels(field, observed || []);
   return observed ? levels.filter((key) => observed.has(key)) : levels;
+}
+
+// Categorical group axes use all known options, including empty groups. A
+// deliberate filter on that same question still selects just the requested group.
+export function comparisonGroups(
+  field,
+  observed,
+  table,
+  view,
+  bandNumbers = false,
+) {
+  if (
+    field.type === "number" &&
+    bandNumbers &&
+    (numberBands(field) || !field.answerLabels?.length)
+  )
+    return orderedGroups(field, observed);
+  const known = optionLevels(field, observed);
+  if (
+    !["category", "ordered"].includes(field.type) &&
+    !field.answerLabels?.length
+  )
+    return known.filter((key) => observed.has(key));
+  const excluded = new Set(
+    (table?.rules || [])
+      .filter((rule) => rule.field === field.id)
+      .map((rule) => rule.value),
+  );
+  return known.filter(
+    (key) =>
+      !excluded.has(key) && (view.filter !== field.id || key === view.value),
+  );
 }

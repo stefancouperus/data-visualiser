@@ -9,6 +9,7 @@ import {
   groupingQuestionHint,
 } from "./survey-answers.js";
 import { patternSummary } from "./patterns.js";
+import { comparisonGroups } from "./survey-grouping.js";
 import { allCodes } from "./coding.js";
 import { matchesExcerpt, originalPassages } from "./transcript-index.js";
 import { wordCounts } from "./word-counts.js";
@@ -149,11 +150,11 @@ export function analyse(d, v) {
     base.note = base.points.length + " paired observations.";
     return base;
   }
-  if (v.chart === "box") return boxPlotSummary(base, rows, v, x, y);
+  if (v.chart === "box") return boxPlotSummary(base, rows, v, x, y, d);
   if (v.chart === "cumulative") {
     if (!supportsBoxPlot(x, y, v.task))
       throw Error("Choose a numerical answer to see cumulative percentages.");
-    return cumulativeAnswers(base, rows, v, x, y);
+    return cumulativeAnswers(base, rows, v, x, y, d);
   }
   if (v.chart === "hist") {
     const ns = rows.map((r) => numericAnswer(r[x.id])).filter(Number.isFinite);
@@ -242,29 +243,29 @@ export function analyse(d, v) {
       entry.counts.set(label, (entry.counts.get(label) || 0) + 1);
     }
   }
-  const labels = [
-    ...new Set([
-      ...(x.answerLabels || []).map(([, label]) => label),
-      ...optionLevels(x).filter(
-        (s) => multi || x.type === "ordered" || observed.has(s),
-      ),
-      ...observed,
-    ]),
-  ];
-  if (tally.size * labels.length > 20000)
+  const labels = optionLevels(x, observed);
+  const groupOrder = gap
+    ? compare
+    : cross
+      ? comparisonGroups(y, new Set(tally.keys()), d, v)
+      : [""];
+  if (groupOrder.length * labels.length > 20000)
     throw Error(
       "This comparison has over 20,000 cells. Choose a grouping question with fewer distinct answers or narrow the selection.",
     );
   const percentages = v.measure === "percent" || v.chart === "stack" || gap;
-  for (const [group, entry] of tally) {
+  for (const group of groupOrder) {
+    const entry = tally.get(group);
     for (const label of labels) {
-      const n = entry.counts.get(label) || 0;
+      const n = entry?.counts.get(label) || 0;
+      const den = entry?.den || 0;
       base.records.push({
         group,
         label,
         n,
-        den: entry.den,
-        value: percentages && entry.den ? (100 * n) / entry.den : n,
+        den,
+        value: percentages && den ? (100 * n) / den : n,
+        ...(percentages && !den ? { undefinedShare: true } : {}),
       });
     }
   }

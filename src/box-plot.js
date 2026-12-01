@@ -6,8 +6,8 @@ import {
   quantileSorted,
   scaleLinear,
 } from "d3";
-import { orderedGroups, surveyGroupReader } from "./survey-grouping.js";
-import { numericAnswer } from "./survey-answers.js";
+import { comparisonGroups, orderedGroups, surveyGroupReader } from "./survey-grouping.js";
+import { hasDefinedOptions, numericAnswer } from "./survey-answers.js";
 import { numericAxis, wholeNumberExtent } from "./numeric-axis.js";
 
 export function supportsBoxPlot(x, y, task) {
@@ -22,7 +22,7 @@ export function supportsBoxPlot(x, y, task) {
   );
 }
 
-export function boxPlotSummary(base, rows, view, x, y) {
+export function boxPlotSummary(base, rows, view, x, y, table) {
   if (!supportsBoxPlot(x, y, view.task))
     throw Error(
       "Choose a numerical question. To compare groups, choose a second question with categories or numeric values.",
@@ -42,10 +42,12 @@ export function boxPlotSummary(base, rows, view, x, y) {
     }
   }
   const order = split
-    ? orderedGroups(y, new Set(grouped.keys()))
+    ? hasDefinedOptions(y)
+      ? comparisonGroups(y, new Set(grouped.keys()), table, view, true)
+      : orderedGroups(y, new Set(grouped.keys()))
     : [...grouped.keys()];
   const records = order.map((group) => {
-    const sorted = grouped.get(group).sort((a, b) => a - b);
+    const sorted = (grouped.get(group) || []).sort((a, b) => a - b);
     const median = quantileSorted(sorted, 0.5) ?? null;
     return {
       group,
@@ -95,7 +97,6 @@ export function drawBoxPlot({
   markInk,
   paper,
   line,
-  wrap,
 }) {
   const valid = records.filter((r) => r.n);
   const minimum = valid.reduce((v, r) => Math.min(v, r.minimum), Infinity);
@@ -122,13 +123,8 @@ export function drawBoxPlot({
       (r.n
         ? "  ·  n = " + r.n + "  ·  median " + numberLabel(r.median)
         : "  ·  no numerical answers");
-    for (const part of wrap(
-      label,
-      Math.max(12, Math.floor((width - margin * 2) / (7.5 * theme.scale))),
-    )) {
-      line(part, margin, pos, 13, true);
-      pos += 13 * theme.scale + 5;
-    }
+    line(label, margin, pos, 13, true);
+    pos += 13 * theme.scale + 5;
     if (!r.n) continue;
     const mid = pos + 6,
       half = Math.max(7, theme.bar / 2),

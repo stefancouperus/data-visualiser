@@ -37,7 +37,7 @@ export function figurePreviews(
     })
     .join("");
   const explanation = purpose
-    ? `<div class="chart-purpose-current" data-current-purpose="${esc(purpose.id)}"><strong>${esc(purpose.label)}</strong><span>${esc(purpose.question)}</span>${v.chart === "model" ? "<span data-model-uncertainty hidden>Vertical lines show 95% confidence intervals.</span>" : ""}</div>`
+    ? `<div class="chart-purpose-current" data-current-purpose="${esc(purpose.id)}"><strong>${esc(purpose.label)}</strong><span>${esc(purpose.question)}</span></div>`
     : "";
   return `<div class="survey-preview-workspace">${scope}
     <section class="plotcard survey-preview" data-panel="0">

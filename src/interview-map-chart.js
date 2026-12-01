@@ -4,6 +4,7 @@ import { scaleLinear } from "d3";
 // the overlap matrix. A sequence always keeps the original passage order.
 export function drawInterviewMap({
   root,
+  wording,
   analysis,
   width,
   margin,
@@ -14,6 +15,7 @@ export function drawInterviewMap({
   order,
   field,
   wrapText,
+  textSpace,
   interactive,
   readableText,
   paper,
@@ -24,11 +26,19 @@ export function drawInterviewMap({
     ? [...new Set(analysis.records.map((r) => r.label))]
     : rows;
   if (!columns.length) return pos;
-  const names = new Map(
-    rows.map((row, i) => [row, String.fromCharCode(65 + i)]),
+  const rowNames = rows.map((row) => named("groups", row));
+  const headings = columns.map((column) =>
+    sequence ? column : named("groups", column),
   );
-  const left = Math.min(width * 0.34, 230);
-  const cellWidth = (width - margin * 2 - left) / columns.length;
+  const left = Math.max(
+    Math.min(width * 0.34, 230),
+    textSpace.widest(rowNames, 12, 600) + 12,
+  );
+  const cellWidth = Math.max(
+    (width - margin * 2 - left) / columns.length,
+    28 * theme.scale,
+  );
+  textSpace.edge(margin + left + cellWidth * columns.length);
   const frame = root
     .append("g")
     .attr("data-interview-map", analysis.interviewMap);
@@ -63,39 +73,33 @@ export function drawInterviewMap({
       pos += (size + 5) * theme.scale;
     }
   };
-  caption("Rows · " + field("axisY", analysis.matrixAxes[0]));
-  caption("Columns · " + field("axisX", analysis.matrixAxes[1]));
+  const rowAxis = field("axisY", analysis.matrixAxes[0]);
+  const columnAxis = field("axisX", analysis.matrixAxes[1]);
+  if (rowAxis) caption("Rows · " + rowAxis);
+  if (columnAxis) caption("Columns · " + columnAxis);
   const heading = sequence
     ? "Passage numbers run from the beginning to the end of the included material."
-    : "Match each column letter to its row. The diagonal shows the total for that label.";
-  caption(heading, 12);
+    : "Read across a row to see which themes overlap. The diagonal shows the total for that theme.";
+  const intro = wording("intro", "Explanation above the plot", heading);
+  if (intro) caption(intro, 12);
   pos += 7;
-  const headers = columns.map((column) =>
-    wrapText(
-      sequence ? column : names.get(column),
-      cellWidth - 3,
-      11 * theme.scale,
+  const longest = textSpace.widest(headings, 11, 650);
+  const turnLabels = longest + 8 > cellWidth;
+  pos += turnLabels ? longest : 0;
+  headings.forEach((name, i) => {
+    const x = margin + left + (i + 0.5) * cellWidth;
+    const tick = text(
+      frame,
+      name,
+      x,
+      pos,
+      11,
+      turnLabels ? "start" : "middle",
       650,
-      theme.font,
-    ),
-  );
-  for (const [i, lines] of headers.entries())
-    lines.forEach((part, line) =>
-      text(
-        frame,
-        part,
-        margin + left + (i + 0.5) * cellWidth,
-        pos + line * 14 * theme.scale,
-        11,
-        "middle",
-        650,
-      ),
     );
-  pos +=
-    (Math.max(1, ...headers.map((lines) => lines.length)) - 1) *
-      14 *
-      theme.scale +
-    7;
+    if (turnLabels) tick.attr("transform", `rotate(-90 ${x} ${pos})`);
+  });
+  pos += 9 * theme.scale;
   const lookup = new Map(
     analysis.records.map((cell, i) => [
       JSON.stringify([cell.group, cell.label]),
@@ -104,19 +108,15 @@ export function drawInterviewMap({
   );
   for (const row of rows) {
     const rowName = named("groups", row);
-    const rowCaption = (sequence ? "" : names.get(row) + " · ") + rowName;
-    const lines = wrapText(
-      rowCaption,
-      left - 10,
-      12 * theme.scale,
+    const h = 32 * theme.scale;
+    text(
+      frame,
+      rowName,
+      margin,
+      pos + h / 2 + 4 * theme.scale,
+      12,
+      "start",
       600,
-      theme.font,
-    );
-    const lineHeight = 15 * theme.scale;
-    const h = Math.max(32 * theme.scale, lines.length * lineHeight + 10);
-    const y = pos + (h - lines.length * lineHeight) / 2 + 11 * theme.scale;
-    lines.forEach((line, i) =>
-      text(frame, line, margin, y + i * lineHeight, 12, "start", 600),
     );
     columns.forEach((column, j) => {
       const { cell, i } = lookup.get(JSON.stringify([row, column]));

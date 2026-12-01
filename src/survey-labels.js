@@ -35,9 +35,19 @@ export function applyAnswerLabels(table, field, entries) {
   const values = new Set(
     table.rows.map((row) => row[field.id]).filter(Boolean),
   );
-  if (!values.size) return false;
+
   const labels = new Set(lookup.values());
-  if ([...values].every((value) => lookup.has(value))) {
+  const coded = [...values].every((value) => lookup.has(value));
+  const alreadyLabelled = [...values].every((value) => labels.has(value));
+  // Some numerical questionnaires use the same strings for different export
+  // codes and displayed scores. A response file alone cannot resolve those.
+  if (
+    coded &&
+    alreadyLabelled &&
+    [...values].some((value) => lookup.get(value) !== value)
+  )
+    return false;
+  if (coded) {
     for (const rule of table.rules || []) {
       if (rule.field === field.id && lookup.has(rule.value))
         rule.value = lookup.get(rule.value);
@@ -45,11 +55,21 @@ export function applyAnswerLabels(table, field, entries) {
     for (const row of table.rows) {
       if (lookup.has(row[field.id])) row[field.id] = lookup.get(row[field.id]);
     }
-  } else if (![...values].every((value) => labels.has(value))) return false;
-  const observed = new Set(table.rows.map((row) => row[field.id]));
-  field.levels = [...labels].filter((label) => observed.has(label));
+  } else if (!alreadyLabelled) return false;
+  const manual = field.type === "ordered" || field.optionOrderConfirmed;
+  const previous = manual
+    ? field.levels.map((value) =>
+        coded ? (lookup.get(value) ?? value) : value,
+      )
+    : [];
+  field.levels = [...new Set([...previous, ...labels])];
   field.answerLabels = entries;
-  field.type = "category";
+  if (field.type !== "ordered")
+    field.type = [...labels].every((label) =>
+      /^[-+]?(?:\d+(?:\.\d+)?|\.\d+)$/.test(label),
+    )
+      ? "number"
+      : "category";
   return true;
 }
 
@@ -110,7 +130,6 @@ export function labelledSurvey(table, definition) {
         entries.every(([, text]) => text) &&
         new Set(entries.map(([k]) => k)).size === entries.length &&
         new Set(entries.map(([, text]) => text)).size === entries.length &&
-        !entries.some(([, text]) => /^[-+]?\d+(\.\d+)?$/.test(text)) &&
         applyAnswerLabels(copy, field, entries)
       ) {
         decoded++;

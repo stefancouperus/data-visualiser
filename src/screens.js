@@ -111,7 +111,7 @@ export function check(d) {
       .filter((f) => f.type !== "metadata" && f.levels.length > 0)
       .slice(0, 3)
       .map((f) => [f.label, f.levels.slice(0, 3).join(" · ")]),
-  )}${"<details><summary>Seeing question codes or numbers instead of answer text?</summary><p>Use a Qualtrics export with choice text, or add the questionnaire (.qsf) that belongs to this export.</p>" + b("surveylabels", "Add questionnaire labels") + "</details>"}<details><summary>Review fields and import settings</summary>${b("unit", "Change record unit")}${d.fields.map((f) => `<details class="check-item"><summary>${esc(f.label)} <small> · ${esc(f.type)}</small></summary><p>Original column: ${esc(f.raw)}. Example values: ${esc(f.levels.slice(0, 5).join(" · "))}</p>${b("field", "Edit field", "", 'data-field="' + f.id + '"')}</details>`).join("")}<div class="bar">${b("combinetables", "Combine with another table")}${b("exclude", "Exclude records by value")}${b("multi", "Group multiple-answer columns")}${b("tocorpus", "Mark a column as written answers")}</div>${d.rules.map((r, i) => `<p>Exclude ${esc(d.fields.find((f) => f.id === r.field)?.label)} = ${esc(r.value)} ${b("delrule", "Remove", "plain", 'data-i="' + i + '"')}</p>`).join("")}</details></section>`;
+  )}${"<details><summary>Seeing question codes or numbers, or missing answer options?</summary><p>Add the matching Qualtrics questionnaire (.qsf) to show every offered answer in questionnaire order, including choices nobody selected. A response-only file shows the options recorded for each question.</p>" + b("surveylabels", "Add questionnaire labels") + "</details>"}<details><summary>Review fields and import settings</summary>${b("unit", "Change record unit")}${d.fields.map((f) => `<details class="check-item"><summary>${esc(f.label)} <small> · ${esc(f.type)}</small></summary><p>Original column: ${esc(f.raw)}. Example values: ${esc(f.levels.slice(0, 5).join(" · "))}</p>${b("field", "Edit field", "", 'data-field="' + f.id + '"')}</details>`).join("")}<div class="bar">${b("combinetables", "Combine with another table")}${b("exclude", "Exclude records by value")}${b("multi", "Group multiple-answer columns")}${b("tocorpus", "Mark a column as written answers")}</div>${d.rules.map((r, i) => `<p>Exclude ${esc(d.fields.find((f) => f.id === r.field)?.label)} = ${esc(r.value)} ${b("delrule", "Remove", "plain", 'data-i="' + i + '"')}</p>`).join("")}</details></section>`;
 }
 export function available(d, v) {
   if (d.kind === "text" && v.task === "words") return ["table"];
@@ -855,12 +855,8 @@ export function panel(
       ? `<div class="compare-entry">${b("themecompare", icon("grid") + " Compare themes", "", 'data-i="' + i + '"')}<small>${d.sources.length === 1 ? "Choose themes to see which recur or appear together in a passage." : "Choose themes to compare across individual interviews or groups."}</small></div>`
       : "";
   const purpose = chartPurpose(d, v);
-  const uncertainty =
-    v.chart === "model"
-      ? "<span data-model-uncertainty hidden> The vertical lines show uncertainty around each fitted estimate (95% confidence intervals).</span>"
-      : "";
   const currentPurpose = purpose
-    ? `<div class="chart-purpose-current" data-current-purpose="${purpose.id}"><strong>${esc(purpose.label)}</strong><span>${esc(purpose.question)}</span>${uncertainty}</div>`
+    ? `<div class="chart-purpose-current" data-current-purpose="${purpose.id}"><strong>${esc(purpose.label)}</strong><span>${esc(purpose.question)}</span></div>`
     : "";
   const chartPicker =
     !matrix && options.length > 1

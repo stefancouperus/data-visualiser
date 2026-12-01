@@ -1,3 +1,4 @@
+import { referencesFigure } from "./bot-workspace.js";
 import { passageUnits } from "./transcript-index.js";
 
 // Limits apply to bot proposals. Students keep control of their own vocabulary.
@@ -441,7 +442,12 @@ export function acceptsCodingBatch(message) {
 }
 
 export function requestsCoding(message) {
-  if (/\b(?:chart|plot|graph|figure|axis|legend)\b/i.test(message))
+  if (
+    referencesFigure(message) &&
+    !/\b(?:code|label|tag) (?:these|the|my|selected) (?:selected )?(?:passages?|excerpts?|quotations?)\b|\b(?:codes?|labels?) (?:to|on|for) (?:these |the |my )?(?:selected )?(?:passages?|excerpts?|quotations?)\b/i.test(
+      message,
+    )
+  )
     return false;
   return (
     acceptsCodingBatch(message) ||

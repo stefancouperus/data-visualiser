@@ -1,5 +1,5 @@
-import { agreementScale } from "./import.js";
-import { optionLevels } from "./survey-answers.js";
+import { isUnrankedAnswer, recognisedOrdinalScale } from "./survey-ordinal.js";
+import { hasDefinedOptions, optionLevels } from "./survey-answers.js";
 
 // A questionnaire supplies all offered options, while a CSV can contain only
 // the answers people gave. A recognisable agreement vocabulary can align
@@ -28,16 +28,7 @@ export function sharedSurveyScale(d, v) {
   )
     return null;
   if (new Set(fields.map((f) => f.label)).size !== fields.length) return null;
-  const options = fields.map((f) => {
-    const declared = (f.answerLabels || []).map(([, label]) => label);
-    return [
-      ...new Set(
-        f.type === "ordered"
-          ? [...optionLevels(f), ...declared]
-          : [...declared, ...optionLevels(f)],
-      ),
-    ];
-  });
+  const options = fields.map((f) => optionLevels(f));
   const union = [...new Set(options.flat())];
   if (
     union.length < 2 ||
@@ -46,25 +37,34 @@ export function sharedSurveyScale(d, v) {
   )
     return null;
   const sameSet = options.every((choices) => choices.length === union.length);
-  const agree = agreementScale(union);
+  const recognised = recognisedOrdinalScale(union);
   // Known instrument definitions with different answer sets represent different
   // scales, even if they happen to use similar words.
   if (
     !sameSet &&
-    (!agree ||
+    (!recognised ||
       fields.some(
-        (f, i) => f.answerLabels?.length && options[i].length !== union.length,
+        (f, i) => hasDefinedOptions(f) && options[i].length !== union.length,
       ))
   )
     return null;
   const numeric = fields.every((f) => f.type === "number");
   if (fields.some((f) => f.type === "number") && !numeric) return null;
   const explicit = fields.flatMap((f, i) =>
-    f.type === "ordered" ? [options[i]] : [],
+    f.type === "ordered" ||
+    ((numeric || recognised) &&
+      (f.optionOrderConfirmed || f.answerLabels?.length))
+      ? [options[i]]
+      : [],
   );
-  const orderedLevels = numeric
-    ? [...union].sort((a, b) => Number(a) - Number(b))
-    : explicit.find((s) => s.length === union.length) || agree;
+  const orderedLevels =
+    explicit.find((scale) => scale.length === union.length) ||
+    (numeric ? [...union].sort((a, b) => Number(a) - Number(b)) : recognised);
+  // A nominal instrument can specify a display order without implying that
+  // the distances between options, or a connecting line, have a meaning.
+  const sourceOrder = fields.findIndex(
+    (f, i) => options[i].length === union.length && hasDefinedOptions(f),
+  );
   if (
     numeric &&
     (union.some((label) => !Number.isFinite(Number(label))) ||
@@ -85,11 +85,7 @@ export function sharedSurveyScale(d, v) {
     return null;
   // These explicit answer choices belong in valid totals, but have no position
   // on a scale of agreement, frequency or intensity.
-  const unranked = union.some((label) =>
-    /^(?:don['’]t know|do not know|no opinion|not applicable|prefer not to (?:answer|say)|weet (?:ik )?niet|geen mening|niet van toepassing)$/iu.test(
-      label.trim(),
-    ),
-  );
+  const unranked = union.some(isUnrankedAnswer);
   // The horizontal positions represent response categories. Join numerical
   // categories only when that spacing also represents their numerical scale.
   const evenlySpaced =
@@ -102,7 +98,7 @@ export function sharedSurveyScale(d, v) {
       );
     });
   return {
-    levels: orderedLevels || union,
+    levels: orderedLevels || options[sourceOrder] || union,
     ordered: Boolean(orderedLevels) && !unranked && evenlySpaced,
   };
 }
@@ -121,7 +117,7 @@ export function asSurveyProfile(summary, v, scale) {
       (summary.groupLabel ? " by " + summary.groupLabel : "");
   summary.surveyProfile = { ...scale, groupSeries };
   summary.x = "Answer options";
-  summary.y = "Percentage answering";
+  summary.y = "Percentage answering (%)";
   summary.unit =
     "% of valid answers to each question" +
     (v.groupBy ? " within each group" : "");

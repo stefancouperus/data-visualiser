@@ -1,3 +1,4 @@
+import { hasAnswer } from "./survey-answers.js";
 import { esc } from "./chart.js";
 import { button as b, opts } from "./ui.js";
 import { surveyFields } from "./survey-workspace.js";
@@ -30,8 +31,15 @@ export function surveySelection(d, goal, hasBot = false) {
         <span class="survey-role-chips" id="role-state-${id}">${roles.length ? roles.map(roleChip).join("") : "Choose role"}</span><span class="role-chevron" aria-hidden="true"></span>
       </button></div>`;
   };
-  const answered = fields.filter((f) => f.levels.length);
-  const empty = fields.filter((f) => !f.levels.length);
+  const answered = [];
+  const empty = [];
+  for (const field of fields) {
+    const recorded =
+      field.levels.length &&
+      (!field.answerLabels?.length ||
+        d.rows.some((row) => hasAnswer(row, field)));
+    (recorded ? answered : empty).push(field);
+  }
   const editGoal = b(
     "edit-survey-goal",
     goal ? "Edit goal" : "Add a goal",

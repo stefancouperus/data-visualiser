@@ -48,6 +48,11 @@
 .figure-edit-canvas h3 { font-size: .9rem; margin: 0 0 .4rem; color: var(--muted); }
 .figure-edit-plot { max-width: 62rem; margin-inline: auto; }
 .figure-edit-plot > svg { display: block; width: 100%; height: auto; }
+.figure-note-edit { display: grid; grid-template-columns: 1fr auto; align-items: baseline; gap: .15rem .5rem; margin-block: .6rem; }
+.figure-note-edit label { margin: 0; }
+.figure-note-edit button { font-size: .85rem; }
+.figure-note-edit textarea, .figure-note-edit small { grid-column: 1 / -1; }
+.figure-note-edit textarea { width: 100%; resize: vertical; }
 #dialog[data-editor-layout="stacked"] .figure-edit-controls {
   width: calc(100% - 20px);
   max-height: min(51%, 29rem);

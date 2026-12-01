@@ -128,7 +128,9 @@ export function pairedStatistics(points) {
 export function categoricalPattern(records) {
   if (
     !records.length ||
-    !records.every((r) => r.den > 0 && Number.isFinite(r.n))
+    !records.every(
+      (r) => Number.isFinite(r.den) && r.den >= 0 && Number.isFinite(r.n),
+    )
   )
     return;
   const ranges = new Map(),
@@ -136,6 +138,7 @@ export function categoricalPattern(records) {
   let leader = null,
     ties = 0;
   for (const { group, label, n, den } of records) {
+    if (!den) continue;
     const share = n / den,
       row = { group, label, n, den, share };
     groups.add(group);
@@ -148,6 +151,7 @@ export function categoricalPattern(records) {
     else if (share < range.low.share) range.low = row;
     else if (share > range.high.share) range.high = row;
   }
+  if (!leader) return;
   if (groups.size === 1)
     return { highestShare: leader, numberTiedForHighestShare: ties };
   let largest = null,

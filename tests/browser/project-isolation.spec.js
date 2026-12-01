@@ -91,7 +91,7 @@ test("a questionnaire that finishes after switching projects cannot offer to cop
   await open(page, a);
   await openSurveyImportSettings(page);
   await page
-    .getByText("Seeing question codes or numbers instead of answer text?")
+    .getByText("Seeing question codes or numbers, or missing answer options?")
     .click();
   await holdRead(page, "slow.qsf", "text");
   await selectFile(page, "Add questionnaire labels", "slow.qsf", qsf);
@@ -200,7 +200,7 @@ test("an old confirmation cannot apply file contents after a project switch", as
   await open(page, a);
   await openSurveyImportSettings(page);
   await page
-    .getByText("Seeing question codes or numbers instead of answer text?")
+    .getByText("Seeing question codes or numbers, or missing answer options?")
     .click();
   await selectFile(page, "Add questionnaire labels", "questions.qsf", qsf);
   await expect(button(page, "Use these labels")).toBeVisible();

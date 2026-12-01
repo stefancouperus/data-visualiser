@@ -12,6 +12,7 @@ const pct = (value) =>
 // Layout also runs for downloaded SVGs, PNGs and saved side-by-side comparisons.
 export function drawSurveyDistribution({
   root,
+  wording,
   showPanel,
   records,
   analysis,
@@ -25,7 +26,8 @@ export function drawSurveyDistribution({
   scheme,
   highlighted,
   named,
-  wrap,
+  wrapText,
+  textSpace,
   interactive,
   pointMark,
   horizontalMark,
@@ -47,8 +49,17 @@ export function drawSurveyDistribution({
     answers.get(r.label).set(r.groupValue, r);
   }
   const heat = scaleLinear([0, 50, 100], scheme.ramp);
-  const ink = (parent, value, x, y, size = 12, weight = 400, align = "start") =>
-    parent
+  const ink = (
+    parent,
+    value,
+    x,
+    y,
+    size = 12,
+    weight = 400,
+    align = "start",
+  ) => {
+    textSpace.reserve(value, x, size, weight, align);
+    return parent
       .append("text")
       .attr("x", x)
       .attr("y", y)
@@ -56,8 +67,7 @@ export function drawSurveyDistribution({
       .attr("font-weight", weight)
       .attr("text-anchor", align)
       .text(value);
-  const linesIn = (value, space, size) =>
-    wrap(value, Math.max(3, Math.floor(space / (size * scale * 0.61))));
+  };
   function multiline(parent, lines, x, y, size, weight = 400, align = "start") {
     lines.forEach((line, i) =>
       ink(parent, line, x, y + i * (size + 4) * scale, size, weight, align),
@@ -91,22 +101,55 @@ export function drawSurveyDistribution({
     return g;
   };
   const faint = "#d1d6dc";
-  const plotWidth = width - 2 * margin;
-  const cellMin = (chart === "table" ? 102 : 87) * scale;
-  const left = Math.min(plotWidth * 0.32, 169 * scale);
+  const acrossAnswer = analysis.percentBase === "answer";
+  const grid = chart === "table" || chart === "grid";
+  const groupNames = groups.map((g) => named("subgroups", g));
+  const groupHeading =
+    chart === "dots" || chart === "bars"
+      ? wording(
+          "groupHeading",
+          "Grouping question heading",
+          analysis.groupLabel,
+        )
+      : "";
+  const laneNames = new Set([groupHeading]);
+  if (grid || chart === "bars" || chart === "dots") {
+    for (const r of records)
+      laneNames.add(
+        grid
+          ? answerName(r) + (acrossAnswer ? " (n = " + r.den + ")" : "")
+          : named("subgroups", r.groupValue) +
+              (acrossAnswer ? "" : " (n = " + r.den + ")"),
+      );
+  }
+  const left = Math.max(
+    Math.min((width - 2 * margin) * 0.32, 169 * scale),
+    22 * scale + textSpace.widest(laneNames, grid ? 12 : 11, 600),
+  );
+  const cellMin = Math.max(
+    (chart === "table" ? 102 : 87) * scale,
+    grid ? 14 + textSpace.widest(groupNames, 12, 750) : 0,
+  );
+  const plotWidth =
+    chart === "stack"
+      ? width - 2 * margin
+      : Math.max(width - 2 * margin, left + (grid ? cellMin : 240 * scale));
+  textSpace.edge(margin + plotWidth);
   const across = Math.max(1, Math.floor((plotWidth - left) / cellMin));
   const chooseColumnBlocks =
     questions.size === 1 &&
     (chart === "grid" || chart === "table") &&
     groups.length > across;
 
-  const acrossAnswer = analysis.percentBase === "answer";
   const reading = acrossAnswer
     ? "Of the people who chose each answer, what percentage came from each group?"
     : "Of the people who answered in each group, what percentage chose each option?";
-  const cue = linesIn(reading, plotWidth, 13);
-  multiline(layer, cue, margin, pos, 13);
-  pos += cue.length * 17 * scale + 12;
+  const intro = wording("intro", "Explanation above the plot", reading);
+  if (intro) {
+    const cue = wrapText(intro, plotWidth, 13 * scale, 400, theme.font);
+    multiline(layer, cue, margin, pos, 13);
+    pos += cue.length * 17 * scale + 12;
+  }
   const groupColours = new Map(
     analysis.groupSizes.map(({ group, colourIndex }, i) => [
       group,
@@ -126,9 +169,8 @@ export function drawSurveyDistribution({
     const heading = named("questions", first.question);
     if (!chooseColumnBlocks && !showPanel(heading, pos)) continue;
     const panel = layer.append("g").attr("data-survey-question", fieldId);
-    const titles = linesIn(heading, plotWidth, 15);
-    multiline(panel, titles, margin, pos, 15, 650);
-    pos += titles.length * 19 * scale + 4;
+    ink(panel, heading, margin, pos, 15, 650);
+    pos += 19 * scale + 4;
 
     if (chart === "stack") {
       const strips = acrossAnswer
@@ -144,22 +186,22 @@ export function drawSurveyDistribution({
           }));
       for (const { key, name, cells } of strips) {
         const den = cells[0].den;
-        const names = linesIn(name + " (n = " + den + ")", plotWidth, 12);
+        const stripName = name + " (n = " + den + ")";
         const row = panel
           .append("g")
           .attr(
             acrossAnswer ? "data-answer-heading" : "data-group-heading",
             key,
           );
-        multiline(
+        ink(
           row,
-          names,
+          stripName,
           margin,
           pos,
           12,
           !acrossAnswer && key === highlighted ? 700 : 500,
         );
-        pos += (names.length - 1) * 16 * scale + 7;
+        pos += 7;
         let start = margin;
         const h = 21 * scale;
         if (!den) {
@@ -213,7 +255,6 @@ export function drawSurveyDistribution({
           ]);
       for (const [name, colour, group] of legend) {
         const key = panel.append("g").attr("data-group-heading", group ?? null);
-        const lines = linesIn(name, plotWidth - 21, 12);
         key
           .append("rect")
           .attr("x", margin)
@@ -221,41 +262,39 @@ export function drawSurveyDistribution({
           .attr("width", 10 * scale)
           .attr("height", 10 * scale)
           .attr("fill", colour);
-        multiline(
+        ink(
           key,
-          lines,
+          name,
           margin + 16 * scale,
           pos,
           12,
           group && group === highlighted ? 700 : 400,
         );
-        pos += lines.length * 16 * scale;
+        pos += 16 * scale;
       }
     } else if (chart === "dots" || chart === "bars") {
       const x = scaleLinear(
         [0, 100],
         [
           margin + left + 8,
-          width - margin - (chart === "bars" ? 42 * scale : 17),
+          margin + plotWidth - (chart === "bars" ? 42 * scale : 17),
         ],
       );
       const ticks = [0, 25, 50, 75, 100];
       const guides = panel.append("g").attr("aria-hidden", "true");
       const axis = panel.append("g").attr("data-percent-axis", "");
-      const axisLabel = linesIn(analysis.groupLabel, left - 10, 11);
-      multiline(axis, axisLabel, margin, pos, 11, 600);
+      if (groupHeading) ink(axis, groupHeading, margin, pos, 11, 600);
       for (const tick of ticks)
         ink(axis, tick + "%", x(tick), pos, 11, 500, "middle");
-      pos += 15 * scale * axisLabel.length;
+      pos += 15 * scale;
       const top = pos - 10 * scale;
       for (const row of answers.values()) {
         const sample = row.values().next().value;
         const key =
           answerName(sample) +
           (acrossAnswer ? " (n = " + sample.den + ")" : "");
-        const lines = linesIn(key, plotWidth, 13);
-        multiline(panel, lines, margin, pos, 13, 650);
-        pos += lines.length * 17 * scale;
+        ink(panel, key, margin, pos, 13, 650);
+        pos += 17 * scale;
         for (const group of groups) {
           const r = row.get(group);
           const g = cellLayer(panel, r);
@@ -263,8 +302,7 @@ export function drawSurveyDistribution({
           const groupLabel =
             named("subgroups", group) +
             (acrossAnswer ? "" : " (n = " + r.den + ")");
-          const names = linesIn(groupLabel, left - 18 * scale, 11);
-          const h = (names.length * 15 + 4) * scale;
+          const h = 19 * scale;
           const cy = pos + (h - 15 * scale) / 2;
           g.append("rect")
             .attr("x", margin)
@@ -282,9 +320,9 @@ export function drawSurveyDistribution({
             colour,
             paper,
           );
-          multiline(
+          ink(
             key,
-            names,
+            groupLabel,
             margin + 13 * scale,
             pos + 3 * scale,
             11,
@@ -337,18 +375,19 @@ export function drawSurveyDistribution({
         const subset = groups.slice(offset, offset + across);
         if (
           chooseColumnBlocks &&
-          !showPanel(subset.map((group) => named("subgroups", group)).join(", "), pos)
+          !showPanel(
+            subset.map((group) => named("subgroups", group)).join(", "),
+            pos,
+          )
         )
           continue;
         const cw = (plotWidth - left) / Math.min(across, groups.length);
         const colX = (i) => margin + left + i * cw;
-        let headerLines = 1;
         for (const [i, group] of subset.entries()) {
           const g = panel.append("g").attr("data-group-heading", group);
-          const names = linesIn(named("subgroups", group), cw - 8, 12);
-          multiline(
+          ink(
             g,
-            names,
+            named("subgroups", group),
             colX(i) + cw / 2,
             pos,
             12,
@@ -360,28 +399,20 @@ export function drawSurveyDistribution({
               g,
               "n = " + firstAnswer.get(group).den,
               colX(i) + cw / 2,
-              pos + names.length * 16 * scale,
+              pos + 16 * scale,
               11,
               400,
               "middle",
             );
           }
-          headerLines = Math.max(
-            headerLines,
-            names.length + Number(!acrossAnswer),
-          );
         }
-        pos += (headerLines - 1) * 16 * scale + 8 * scale;
+        pos += (acrossAnswer ? 8 : 24) * scale;
         for (const row of answers.values()) {
           const r0 = row.values().next().value;
           const name =
             answerName(r0) + (acrossAnswer ? " (n = " + r0.den + ")" : "");
-          const names = linesIn(name, left - 10, 12);
-          const h = Math.max(
-            names.length * 16 * scale + 8,
-            (chart === "grid" ? 32 : 45) * scale,
-          );
-          multiline(panel, names, margin, pos + 14 * scale, 12);
+          const h = (chart === "grid" ? 32 : 45) * scale;
+          ink(panel, name, margin, pos + 14 * scale, 12);
           for (const [i, group] of subset.entries()) {
             const r = row.get(group);
             const x = colX(i);

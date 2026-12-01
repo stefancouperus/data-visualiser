@@ -21,9 +21,7 @@ function preparedFigure({ analysis, view, width }, selection, total) {
         return !selection || selection.has(index);
       },
       finish,
-      scope: selection
-        ? `Showing ${selection.size} of ${total} visuals. Counts and percentages use the original analysis.`
-        : "",
+      selection: selection && { selected: selection.size, total },
     },
   });
   return { svg, panels };

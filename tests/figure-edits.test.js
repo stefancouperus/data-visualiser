@@ -1,6 +1,69 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { figureScope, figurePresentation } from "../src/figure-edits.js";
+import {
+  figureNote,
+  figureScope,
+  figurePresentation,
+} from "../src/figure-edits.js";
+
+test("overlay axis titles retain legacy units and display new wording verbatim", () => {
+  const v = { task: "patterns", chart: "profile", items: ["c0", "c1"] };
+  function title(text) {
+    const view = { ...v, figureEdits: { scope: figureScope(v), text } };
+    return figurePresentation({ records: [] }, view).field(
+      "axisY",
+      "Percentage answering (%)",
+    );
+  }
+  assert.equal(title({}), "Percentage answering (%)");
+  assert.equal(title({ axisY: "Respondents" }), "Respondents (%)");
+  assert.equal(title({ axisY: "Respondents (%)" }), "Respondents (%)");
+  assert.equal(title({ profileAxisY: "Respondents" }), "Respondents");
+  assert.equal(title({ profileAxisY: "" }), "");
+});
+
+test("rewritten figure notes track the data they described and intentionally cleared text stays cleared", () => {
+  const view = { task: "one", chart: "bars", x: "c1" };
+  const edits = {
+    scope: figureScope(view),
+    text: { title: "", unit: "" },
+    notes: {
+      footer: {
+        original: "3 complete responses.",
+        value: "All three responded.",
+        basis: "East campus",
+      },
+      intro: { original: "Read the columns.", value: "" },
+    },
+  };
+  const fields = figurePresentation(
+    { records: [] },
+    { ...view, figureEdits: edits },
+  );
+  assert.equal(fields.field("title", "An automatic title"), "");
+  assert.equal(fields.field("unit", "Responses"), "");
+  assert.equal(
+    figureNote(fields.edits, "footer", "3 complete responses.", "East campus"),
+    "All three responded.",
+  );
+  assert.equal(
+    figureNote(fields.edits, "footer", "2 complete responses.", "East campus"),
+    "2 complete responses.",
+  );
+  assert.equal(
+    figureNote(fields.edits, "footer", "3 complete responses.", "West campus"),
+    "3 complete responses.",
+  );
+  assert.equal(figureNote(fields.edits, "intro", "Read the rows."), "");
+  const other = figurePresentation(
+    { records: [] },
+    { ...view, x: "c2", figureEdits: edits },
+  );
+  assert.equal(
+    figureNote(other.edits, "intro", "Read the rows."),
+    "Read the rows.",
+  );
+});
 
 test("figure-only names and positions follow each original cell without changing analysis records or another question", () => {
   const view = { task: "group", x: "questionA", y: "cohort", chart: "bars" };

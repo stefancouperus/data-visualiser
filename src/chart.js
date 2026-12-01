@@ -9,7 +9,12 @@ import {
   paletteFor,
   paperFor,
 } from "./figure-styles.js";
-import { figurePresentation } from "./figure-edits.js";
+import {
+  figureNote,
+  figurePresentation,
+  selectedPanelsNote,
+} from "./figure-edits.js";
+import { figureLabels } from "./figure-label-layout.js";
 import * as d3 from "d3";
 import { drawWordTable } from "./word-table.js";
 import { drawGap } from "./survey-gap.js";
@@ -30,19 +35,6 @@ export const esc = (s) =>
       ],
   );
 const num = (v) => d3.format("~g")(Number(v.toPrecision(4)));
-const shorten = (v, n = 28) =>
-  String(v).length > n ? String(v).slice(0, n - 1) + "…" : v;
-function wrap(value, max) {
-  let s = String(value || ""),
-    lines = [];
-  while (s.length > max) {
-    let i = s.lastIndexOf(" ", max);
-    if (i < max / 2) i = max;
-    lines.push(s.slice(0, i));
-    s = s.slice(i).trimStart();
-  }
-  return [...lines, s];
-}
 // Draw every quantity from the same baseline to the same endpoint in every style.
 function horizontalMark(root, style, x, y, length, height, colour, paper) {
   if (!(length > 0)) return;
@@ -125,9 +117,24 @@ export function styleSample(style, palette) {
 export function figure(
   a,
   v,
-  { width = 700, interactive = false, sections } = {},
+  { width = 700, interactive = false, sections, collectNote } = {},
 ) {
   const showPanel = sections?.show ?? (() => true);
+  const { edits, records, named, field, order } = figurePresentation(a, v);
+  const sampleBasis = JSON.stringify([
+    v.filter,
+    v.value,
+    v.query,
+    a.unit,
+    a.note,
+  ]);
+  const wording = (key, label, original, sampleSpecific = false) => {
+    const basis = sampleSpecific ? sampleBasis : undefined;
+    const value = figureNote(edits, key, original, basis);
+    collectNote?.({ key, label, original, value, basis });
+    return value;
+  };
+  const title = field("title", a.title);
   const inspectable =
     interactive &&
     (v.task === "patterns" ||
@@ -149,11 +156,12 @@ export function figure(
     .create("svg")
     .attr("xmlns", "http://www.w3.org/2000/svg")
     .attr("role", inspectable ? "group" : "img")
-    .attr("aria-label", a.title)
+    .attr("aria-label", title || a.title)
     .attr("font-family", theme.font)
     .attr("data-style", style)
     .attr("font-size", 14)
     .attr("fill", mono || style === "report" ? "#252525" : "#253346");
+  const textSpace = figureLabels(root, theme);
   const w = width,
     margin = 22,
     palette = scheme.series;
@@ -185,37 +193,40 @@ export function figure(
             : d3.interpolateRgb(paper, accent)(0.12),
         )
     : null;
-  function line(t, x = margin, y = pos, size = 14, bold = false) {
+  function line(t, x = margin, y = pos, size = 14, bold = false, anchor = "start") {
+    textSpace.reserve(t, x, size, bold ? 650 : 400, anchor);
     return root
       .append("text")
       .attr("x", x)
       .attr("y", y)
       .attr("font-size", size * theme.scale)
       .attr("font-weight", bold ? 650 : 400)
+      .attr("text-anchor", anchor)
       .text(t);
   }
-  const wrapText =
-    a.themeComparison || a.interviewMap || a.surveyProfile
-      ? themeTextWrapper(root.node().ownerDocument)
-      : null;
+  const wrapText = themeTextWrapper(root.node().ownerDocument);
   function block(s, n, size = 14, bold = false) {
-    const lines = wrapText
-      ? wrapText(
-          s,
-          w - 2 * margin,
-          size * theme.scale,
-          bold ? 650 : 400,
-          theme.font,
-        )
-      : wrap(s, Math.max(8, Math.floor(n / theme.scale)));
+    if (!s) return;
+    const lines = wrapText(
+      s,
+      w - 2 * margin,
+      size * theme.scale,
+      bold ? 650 : 400,
+      theme.font,
+    );
     for (const t of lines) {
       line(t, margin, pos, size, bold);
       pos += size * theme.scale + 6;
     }
   }
-  const titleLines = wrapText
-    ? wrapText(a.title, w - 2 * margin, theme.title, 650, theme.headingFont)
-    : wrap(a.title, Math.floor((w - 48) / (theme.title * 0.55)));
+  function labelBlock(name, size = 14, bold = false) {
+    if (!name) return;
+    line(name, margin, pos, size, bold);
+    pos += size * theme.scale + 6;
+  }
+  const titleLines = title
+    ? wrapText(title, w - 2 * margin, theme.title, 650, theme.headingFont)
+    : [];
   for (const t of titleLines) {
     line(t, margin, pos, theme.title / theme.scale, true)
       .attr("font-family", theme.headingFont)
@@ -231,7 +242,7 @@ export function figure(
       );
     pos += theme.title + 6;
   }
-  if (header) {
+  if (header && title) {
     header.attr("height", pos - 8);
     if (style === "policy")
       root
@@ -240,9 +251,8 @@ export function figure(
         .attr("height", pos - 8)
         .attr("fill", accent);
   }
-  if (style === "workshop") rule(pos - 7, w - margin, accent, 1.4);
+  if (style === "workshop" && title) rule(pos - 7, w - margin, accent, 1.4);
   pos += 12;
-  const { records, named, field, order } = figurePresentation(a, v);
   const originalRows =
     v.task === "patterns" &&
     (records !== a.records || ["stack", "grid"].includes(v.chart))
@@ -255,19 +265,21 @@ export function figure(
   function bars(list, mark, rowDimension = "labels") {
     if (!list.length) return;
     const max = Math.max(1, ...records.map((r) => r.value)),
-      left = Math.min(w * 0.36, 215);
-    const scale = d3.scaleLinear([0, max], [0, w - left - 85]);
+      usualLeft = Math.min(w * 0.36, 215),
+      left = Math.max(
+        usualLeft,
+        margin +
+          15 +
+          textSpace.widest(
+            (rowDimension === "groups" ? groups : labels).map((k) =>
+              named(rowDimension, k),
+            ),
+            14,
+          ),
+      );
+    const scale = d3.scaleLinear([0, max], [0, Math.max(165, w - left - 85)]);
     for (const r of list) {
-      line(
-        shorten(
-          named(rowDimension, r.label),
-          Math.floor(left / (8.1 * theme.scale)),
-        ),
-        margin,
-        pos + 5,
-      )
-        .append("title")
-        .text(named(rowDimension, r.label));
+      line(named(rowDimension, r.label), margin, pos + 5);
       const colour = markInk(
         groups.length === 1 &&
           labels.length <= palette.length &&
@@ -277,6 +289,11 @@ export function figure(
           : Math.max(0, groups.indexOf(r.group)),
         groups.length > 1 ? r.group : r.label,
       );
+      if (r.undefinedShare) {
+        line("No answers", left, pos + 5, 13);
+        pos += theme.row;
+        continue;
+      }
       if (mark === "dots")
         pointMark(
           root,
@@ -310,6 +327,7 @@ export function figure(
   if (a.surveyProfile) {
     pos = drawSurveyProfile({
       root,
+      wording,
       showPanel,
       analysis: a,
       width: w,
@@ -317,6 +335,7 @@ export function figure(
       margin,
       theme,
       lineLook: lineEncoding(a, v, palette),
+      textSpace,
       named,
       order,
       field,
@@ -327,12 +346,14 @@ export function figure(
   } else if (a.interviewMap) {
     pos = drawInterviewMap({
       root,
+      wording,
       analysis: a,
       width: w,
       margin,
       pos,
       theme,
       scheme,
+      textSpace,
       named,
       order,
       field,
@@ -344,6 +365,7 @@ export function figure(
   } else if (a.themeComparison) {
     pos = drawThemeComparison({
       root,
+      wording,
       showPanel,
       analysis: a,
       records,
@@ -358,6 +380,7 @@ export function figure(
       highlighted,
       named,
       wrapText,
+      textSpace,
       interactive: inspectable,
       pointMark,
       horizontalMark,
@@ -369,6 +392,7 @@ export function figure(
   ) {
     pos = drawSurveyDistribution({
       root,
+      wording,
       showPanel,
       records,
       analysis: a,
@@ -382,7 +406,8 @@ export function figure(
       scheme,
       highlighted,
       named,
-      wrap,
+      wrapText,
+      textSpace,
       interactive: inspectable,
       pointMark,
       horizontalMark,
@@ -393,11 +418,7 @@ export function figure(
     const namedQuestions = v.patternMode === "together";
     if (namedQuestions)
       for (const [i, name] of a.selectedLabels.entries())
-        block(
-          i + 1 + ". " + named("questions", name),
-          Math.floor((w - 52) / 8),
-          13,
-        );
+        labelBlock(i + 1 + ". " + named("questions", name), 13);
     const max = Math.max(1, ...records.map((r) => r.value));
     const patternKeys = a.groupLabel
       ? [...new Set(records.map((r) => r.groupValue))]
@@ -413,7 +434,7 @@ export function figure(
         visible = showPanel(named("groups", group), pos);
         if (!visible) continue;
         pos += 8;
-        block(named("groups", group), Math.floor((w - 52) / 8), 15, true);
+        labelBlock(named("groups", group), 15, true);
       }
       if (!visible) continue;
       const rowStart = pos - 16;
@@ -437,9 +458,8 @@ export function figure(
           ? r.group
           : r.label;
       const colour = markInk(patternIndex.get(key), key);
-      block(
+      labelBlock(
         label + "   —   " + amount,
-        Math.floor((w - 52) / 8),
         14,
         Boolean(highlighted && highlighted === key),
       );
@@ -495,7 +515,6 @@ export function figure(
       palette,
       paper,
       scale: theme.scale,
-      wrap,
       line,
     });
   } else if (v.task === "words" && v.chart === "table") {
@@ -509,15 +528,15 @@ export function figure(
       interactive,
       sourcesLabel: a.sourcesLabel,
       named,
+      textSpace,
     });
   } else if (v.chart === "excerpts") {
     for (const p of a.excerpt) {
       rule(pos - 14, margin + 24, accent, 2);
-      block(
+      labelBlock(
         named("sources", p.source) +
           "  ·  " +
           (p.codes?.map((c) => named("codes", c)).join(", ") || "Text"),
-        74,
         13,
         true,
       );
@@ -525,12 +544,11 @@ export function figure(
       pos += 12;
     }
   } else if (v.chart === "table") {
-    block(
+    labelBlock(
       field(
         "tableHeading",
         "Group  /  category                               Value",
       ),
-      65,
       13,
       true,
     );
@@ -546,14 +564,15 @@ export function figure(
               .attr("fill", d3.interpolateRgb(paper, accent)(0.075))
           : null;
       const emphasise = highlighted && r.label === highlighted;
-      block(
+      labelBlock(
         (r.group ? named("groups", r.group) + "  /  " : "") +
           named("labels", r.label) +
           "     " +
-          num(r.value) +
-          (a.unit.startsWith("%") ? "%" : "") +
-          (r.den != null ? "   (" + r.n + " of " + r.den + ")" : ""),
-        Math.floor((w - 52) / 8),
+          (r.undefinedShare
+            ? "No answers"
+            : num(r.value) +
+              (a.unit.startsWith("%") ? "%" : "") +
+              (r.den != null ? "   (" + r.n + " of " + r.den + ")" : "")),
         14,
         emphasise,
       );
@@ -564,17 +583,31 @@ export function figure(
   } else if (["grid", "density", "presence"].includes(v.chart)) {
     if (a.matrixAxes) {
       for (const [axis, name] of a.matrixAxes.entries()) {
-        block(
-          (axis ? "Columns · " : "Rows · ") +
-            field(axis ? "axisX" : "axisY", name),
-          Math.floor((w - 52) / 8),
+        const label = field(axis ? "axisX" : "axisY", name);
+        labelBlock(
+          label && (axis ? "Columns · " : "Rows · ") + label,
           13,
           true,
         );
       }
     }
-    const labelW = Math.min(175, w * 0.28),
-      cw = Math.max(65, (w - labelW - 45) / Math.max(1, labels.length)),
+    const labelW = Math.max(
+        Math.min(175, w * 0.28),
+        12 +
+          textSpace.widest(
+            groups.map((g) => named("groups", g) || field("unit", a.unit)),
+            13,
+          ),
+      ),
+      cw = Math.max(
+        65,
+        12 +
+          textSpace.widest(
+            labels.map((l) => named("labels", l)),
+            11,
+          ),
+        (w - labelW - 45) / Math.max(1, labels.length),
+      ),
       max = a.unit.startsWith("%")
         ? 100
         : Math.max(1, ...records.map((r) => r.value));
@@ -582,26 +615,17 @@ export function figure(
     root.attr("data-width", Math.max(w, labelW + 45 + cw * labels.length));
     labels.forEach((name, i) =>
       line(
-        shorten(
-          named("labels", name),
-          Math.max(7, Math.floor(cw / (8 * theme.scale))),
-        ),
+        named("labels", name),
         margin + labelW + (i + 0.5) * cw,
         pos,
         11,
-      )
-        .attr("text-anchor", "middle")
-        .append("title")
-        .text(named("labels", name)),
+        false,
+        "middle",
+      ).attr("data-column-key", name),
     );
     pos += 9;
     for (const g of groups) {
-      line(
-        shorten(named("groups", g) || field("unit", a.unit), 19),
-        margin,
-        pos + 23,
-        13,
-      );
+      line(named("groups", g) || field("unit", a.unit), margin, pos + 23, 13);
       records
         .filter((r) => r.group === g)
         .forEach((r) => {
@@ -676,14 +700,8 @@ export function figure(
       axisName: (key) => field(key, key === "axisX" ? a.x : a.unit),
       groupName: (g) => named("groups", g),
       blockLine: (value, y, bold) => {
-        for (const t of wrap(
-          value,
-          Math.max(12, Math.floor((w - 2 * margin) / (8 * theme.scale))),
-        )) {
-          line(t, margin, y, 13, bold);
-          y += 18 * theme.scale;
-        }
-        return y;
+        line(value, margin, y, 13, bold);
+        return y + 18 * theme.scale;
       },
     });
   } else if (v.chart === "box") {
@@ -700,7 +718,6 @@ export function figure(
       markInk,
       paper,
       line,
-      wrap,
     });
   } else if (v.chart === "hist" && records.length) {
     const lo = records[0].lo,
@@ -756,7 +773,7 @@ export function figure(
         .text(r.label + " · " + r.n + " of " + r.den);
     }
     pos = bottom + 38;
-    block(field("axisX", a.x), Math.floor((w - 52) / 8), 13);
+    labelBlock(field("axisX", a.x), 13);
   } else if (v.chart === "stack") {
     const legendLabels = new Set();
     for (const g of groups) {
@@ -791,7 +808,9 @@ export function figure(
         const description = [
           g && named("groups", g),
           named("labels", r.label),
-          num(r.value) + "% (" + r.n + " of " + r.den + ")",
+          r.undefinedShare
+            ? "No answers"
+            : num(r.value) + "% (" + r.n + " of " + r.den + ")",
         ]
           .filter(Boolean)
           .join(" · ");
@@ -809,13 +828,8 @@ export function figure(
     labels.forEach((l, i) => {
       if (!legendLabels.has(l)) return;
       pointMark(root, style, margin + 4, pos - 4, 4, markInk(i, l), paper);
-      for (const t of wrap(
-        named("labels", l),
-        Math.floor((w - 65) / (7.5 * theme.scale)),
-      )) {
-        line(t, margin + 17, pos, 13, l === highlighted);
-        pos += 20 * theme.scale;
-      }
+      line(named("labels", l), margin + 17, pos, 13, l === highlighted);
+      pos += 20 * theme.scale;
     });
   } else if (
     v.chart === "model" ||
@@ -862,15 +876,35 @@ export function figure(
       if (isModel && !a.numericalPredictor)
         axis = axis
           .tickValues(ps.map((p) => p.a))
-          .tickFormat((i) =>
-            shorten(named("predictions", ps[i]?.label || ""), 12),
-          );
+          .tickFormat((i) => named("predictions", ps[i]?.label || ""));
       else if (a.date)
         axis = axis.tickFormat((n) => new Date(n).toISOString().slice(0, 10));
-      root
+      const horizontalTicks = root
         .append("g")
         .attr("transform", "translate(0," + bottom + ")")
         .call(axis);
+      let tickDepth = 0;
+      if (isModel && !a.numericalPredictor) {
+        const names = ps.map((p) => named("predictions", p.label));
+        const widest = textSpace.widest(names, theme.axis / theme.scale);
+        // Give every category its full name, including the first and last tick.
+        if (
+          widest + 10 >
+          Math.min(
+            2 * (w - right - 4),
+            (right - left) / Math.max(1, names.length - 1),
+          )
+        ) {
+          horizontalTicks
+            .selectAll(".tick text")
+            .attr("transform", "translate(0,10) rotate(-90)")
+            .attr("x", 0)
+            .attr("y", 0)
+            .attr("dy", "0.32em")
+            .attr("text-anchor", "end");
+          tickDepth = widest;
+        }
+      }
       root
         .append("g")
         .attr("transform", "translate(" + left + ",0)")
@@ -915,21 +949,38 @@ export function figure(
               .attr("stroke-width", 2);
           const mark = look
             ? lineMarker(
-                root, x(p.a), y(p.b), 56 * theme.scale, look, paper,
+                root,
+                x(p.a),
+                y(p.b),
+                56 * theme.scale,
+                look,
+                paper,
                 points.length === 1,
               )
             : pointMark(
-                root, style, x(p.a), y(p.b), 4 * theme.scale, markInk(i, g), paper,
+                root,
+                style,
+                x(p.a),
+                y(p.b),
+                4 * theme.scale,
+                markInk(i, g),
+                paper,
               );
-          mark?.append("title").text(
-            [named("series", g), named("predictions", p.label) || p.a, num(p.b)]
-              .filter((v) => v !== "")
-              .join(" · "),
-          );
+          mark
+            ?.append("title")
+            .text(
+              [
+                named("series", g),
+                named("predictions", p.label) || p.a,
+                num(p.b),
+              ]
+                .filter((v) => v !== "")
+                .join(" · "),
+            );
         }
       }
-      pos = bottom + 43;
-      block(field("axisX", a.x || ""), Math.floor((w - 52) / 8), 13);
+      pos = bottom + 43 + tickDepth;
+      labelBlock(field("axisX", a.x || ""), 13);
       for (const [i, g] of series.entries())
         if (g) {
           const look = lineLook?.(g, i);
@@ -943,12 +994,30 @@ export function figure(
               .attr("stroke", look.colour)
               .attr("stroke-width", 2)
               .attr("stroke-dasharray", look.dash);
-            lineMarker(root, margin + 12, pos - 4, 48 * theme.scale, look, paper);
+            lineMarker(
+              root,
+              margin + 12,
+              pos - 4,
+              48 * theme.scale,
+              look,
+              paper,
+            );
           } else {
-            pointMark(root, style, margin + 4, pos - 4, 4 * theme.scale, markInk(i, g), paper);
+            pointMark(
+              root,
+              style,
+              margin + 4,
+              pos - 4,
+              4 * theme.scale,
+              markInk(i, g),
+              paper,
+            );
           }
           line(
-            named("series", g), margin + (look ? 34 : 17), pos, 13,
+            named("series", g),
+            margin + (look ? 34 : 17),
+            pos,
+            13,
             g === highlighted,
           );
           pos += 18;
@@ -990,13 +1059,17 @@ export function figure(
     !a.predictions?.length
   ) {
     block(
-      v.task === "words"
-        ? "No words to show. Try a different theme, source or common-word setting."
-        : "No matching observations.",
+      wording(
+        "empty",
+        "Message for an empty figure",
+        v.task === "words"
+          ? "No words to show. Try a different theme, source or common-word setting."
+          : "No matching observations.",
+      ),
       65,
     );
   }
-  sections?.finish(pos);
+  sections?.finish?.(pos);
   root
     .selectAll(".tick text")
     .attr("font-size", theme.axis)
@@ -1009,18 +1082,49 @@ export function figure(
     rule(pos - 3, w - margin, "#777", 0.8);
     pos += 14;
   }
-  if (sections?.scope)
-    block(sections.scope, Math.floor((w - 52) / 7.3), 12, true);
-  block(
-    (a.unit ? field("unit", a.unit) + " · " : "") + a.note,
-    Math.floor((w - 52) / 7.3),
-    12,
-  );
+  if (sections?.selection) {
+    const { selected, total } = sections.selection;
+    const note = figureNote(edits, "selectedExport", selectedPanelsNote)
+      .replaceAll("{selected}", String(selected))
+      .replaceAll("{total}", String(total));
+    block(note, Math.floor((w - 52) / 7.3), 12, true);
+  }
+  if (
+    v.chart === "model" &&
+    a.predictions?.some(
+      (p) => Number.isFinite(p.low) && Number.isFinite(p.high),
+    )
+  ) {
+    const intervalNote = wording(
+      "interval",
+      "Note about confidence intervals",
+      "The vertical lines show the 95% confidence intervals around the estimates.",
+    );
+    if (intervalNote) {
+      root.attr("data-model-uncertainty", "");
+      block(intervalNote, Math.floor((w - 52) / 7.3), 12);
+    }
+  }
+  const note = wording("footer", "Note below the figure", a.note || "", true);
+  const footer = [a.unit && field("unit", a.unit), note]
+    .filter(Boolean)
+    .join(" · ");
+  block(footer, Math.floor((w - 52) / 7.3), 12);
   if (v.annotation) {
     pos += 6;
     block(v.annotation, Math.floor((w - 52) / 8), 14);
   }
-  const widthFinal = Number(root.attr("data-width")) || w;
+  const widthFinal = Math.ceil(
+    Math.max(
+      w,
+      Number(root.attr("data-width")) || 0,
+      textSpace.right() + margin,
+    ),
+  );
+  if (widthFinal > w + 2)
+    root
+      .attr("data-wide-labels", "")
+      .style("--full-label-width", widthFinal + "px");
   root
     .attr("viewBox", "0 0 " + widthFinal + " " + (pos + 14))
     .attr("width", widthFinal)

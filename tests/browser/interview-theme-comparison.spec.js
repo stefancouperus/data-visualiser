@@ -83,6 +83,35 @@ const cell = (figure, theme, comparison) =>
     `[data-pattern-row][data-theme="${theme}"][data-comparison="${comparison}"]`,
   );
 
+test("editing an interview figure removes its reading cue and sample note while evidence retains its original counts", async ({
+  page,
+}) => {
+  await open(page);
+  await button(page, "Compare themes").click();
+  for (const name of ["Kosten", "Wachttijd"])
+    await page.getByRole("checkbox", { name, exact: true }).check();
+  await button(page, "Fine-tune this figure").click();
+  const plot = page.locator("#graphic0 svg");
+  await button(page, "Edit visual").click();
+  const dialog = page.getByRole("dialog");
+  const intro = dialog.getByLabel("Explanation above the plot", {
+    exact: true,
+  });
+  await expect(intro).toHaveValue(/original passages/);
+  await intro.fill("Themes across the four interviews.");
+  await button(dialog, "Remove Note below the figure").click();
+  await dialog.getByLabel("Figure title").fill("");
+  await button(dialog, "Apply to visual").click();
+  await expect(plot).toContainText("Themes across the four interviews.");
+  await expect(plot).not.toContainText("Longer interviews");
+  await expect(
+    plot.getByText(await plot.getAttribute("aria-label"), { exact: true }),
+  ).toHaveCount(0);
+  await cell(plot, "Kosten", "Klei").click();
+  await expect(dialog).toContainText("2 of 3 original passages");
+  await expect(dialog.locator("td mark")).toHaveText("duur");
+});
+
 test("legacy interview comparisons reopen as individual figures and preserve the second figure in a backup", async ({
   page,
 }) => {
@@ -473,7 +502,9 @@ test("theme figures follow covered interviews and original passages through to t
   await page.getByLabel("Image format").selectOption("svg");
   const ready = page.waitForEvent("download");
   await button(page, "Download figure").click();
-  const chooser = page.getByRole("dialog", { name: "Choose visuals to download" });
+  const chooser = page.getByRole("dialog", {
+    name: "Choose visuals to download",
+  });
   await expect(button(chooser, "Download selection")).toBeDisabled();
   await chooser.getByRole("checkbox", { name: "Wachttijd" }).check();
   await button(chooser, "Download selection").click();
@@ -699,6 +730,9 @@ test("long interview and theme names stay inside the grid and every cell has key
   const figure = page.locator('#graphic0 [data-theme-view="grid"]');
   const cells = figure.locator("[data-pattern-row]");
   await expect(cells).toHaveCount(sources.length * codes.length);
+  // Every heading remains a single complete visible SVG label.
+  for (const name of [...sources, ...codes])
+    await expect(figure.getByText(name, { exact: true }).first()).toBeVisible();
   expect(
     await figure.evaluate((layer) => {
       const problems = [];

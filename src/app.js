@@ -1,4 +1,13 @@
 import {
+  workspaceControls,
+  workspaceHelp,
+  visualFocus,
+  currentChartChoice,
+  figureLanguage,
+  requestedTerm,
+  displayedAliases,
+} from "./bot-workspace.js";
+import {
   chooseSurveyProfile,
   selectedProfileRequest,
 } from "./survey-profile-controls.js";
@@ -1411,7 +1420,7 @@ function render(figureLog) {
     "Save",
   ];
   get("app").innerHTML =
-    `<div class="shell ${compact ? "compact" : ""}"><aside class="rail">${b("home", mark + "<span>Data<br>visualiser</span>", "brand", 'aria-label="Data visualiser home" title="Home"')}<nav class="nav" aria-label="Workflow">${labels.map((s, i) => `<button title="${s}" aria-label="${s}" data-short="${shortSteps[i]}" data-act="nav" data-i="${i}" ${step === i ? 'aria-current="step"' : ""} ${(i > 0 && !d) || (i === 3 && d?.surveyWorkspace && d.surveyWorkspace.stage !== "visual") || (i > 1 && !confirmed && !((interview || d?.surveyWorkspace) && i === 4)) ? "disabled" : ""}>${icon(i === 3 && hasFigureStudio() ? "edit" : icons[i])}<span>${s}</span></button>${i === 0 && method ? '<div class="workflow-method">' + methodLabels[method] + "<span> project</span></div>" : ""}`).join("")}${b("bot", icon("bot") + "<span>Data bot</span>", "botnav", 'aria-label="Data bot" title="Data bot" data-short="Data bot" aria-expanded="' + bot + '"')}</nav><div class="rail-bottom">${b("compact", icon("menu") + "<span>Collapse sidebar</span>", "plain", 'aria-label="Toggle sidebar"')}<small class="app-version">0.2 beta</small></div></aside><main class="main" id="workspace"><header class="top"><div class="project-path">${d ? b("home", "Home", "plain") + " / " : ""}<span>${esc(project.name)} &nbsp; / &nbsp; ${labels[step]}</span></div>${d ? '<small id="autosave-status" role="status">' + esc(codingSaveStatus.get(project)?.short || "Saving…") + "</small>" : ""}</header><div class="content"><div class="${asideBot ? "withbot" : ""}"><div>${content}</div>${bot ? botBox() : ""}</div></div></main></div>`;
+    `<div class="shell ${compact ? "compact" : ""}"><aside class="rail">${b("home", mark + "<span>Data<br>visualiser</span>", "brand", 'aria-label="Data visualiser home" title="Home"')}<nav class="nav" aria-label="Workflow">${labels.map((s, i) => `<button title="${s}" aria-label="${s}" data-short="${shortSteps[i]}" data-act="nav" data-i="${i}" ${step === i ? 'aria-current="step"' : ""} ${(i > 0 && !d) || (i === 3 && d?.surveyWorkspace && d.surveyWorkspace.stage !== "visual") || (i > 1 && !confirmed && !((interview || d?.surveyWorkspace) && i === 4)) ? "disabled" : ""}>${icon(i === 3 && hasFigureStudio() ? "edit" : icons[i])}<span>${s}</span></button>${i === 0 && method ? '<div class="workflow-method">' + methodLabels[method] + "<span> project</span></div>" : ""}`).join("")}${b("bot", icon("bot") + "<span>Data bot</span>", "botnav", 'aria-label="Data bot" title="Data bot" data-short="Data bot" aria-expanded="' + bot + '"')}</nav><div class="rail-bottom">${b("compact", icon("menu") + "<span>Collapse sidebar</span>", "plain", 'aria-label="Toggle sidebar"')}<small class="app-version">0.3 beta</small></div></aside><main class="main" id="workspace"><header class="top"><div class="project-path">${d ? b("home", "Home", "plain") + " / " : ""}<span>${esc(project.name)} &nbsp; / &nbsp; ${labels[step]}</span></div>${d ? '<small id="autosave-status" role="status">' + esc(codingSaveStatus.get(project)?.short || "Saving…") + "</small>" : ""}</header><div class="content"><div class="${asideBot ? "withbot" : ""}"><div>${content}</div>${bot ? botBox() : ""}</div></div></main></div>`;
   if (
     previousSource &&
     previousSource === document.querySelector(".iv-paper h2")?.textContent
@@ -1569,17 +1578,19 @@ function modelSummary(d, v) {
     records: [],
   };
 }
+const displayedNotes = new WeakMap();
 function draw(i, logTitle) {
   const a = summary(i),
     v = project.views[i];
-  get("graphic" + i).replaceChildren(figure(a, v, { interactive: true }));
-  const intervalHint = get("graphic" + i)
-    .closest("[data-panel]")
-    ?.querySelector("[data-model-uncertainty]");
-  if (intervalHint)
-    intervalHint.hidden = !a.predictions?.some(
-      (p) => Number.isFinite(p.low) && Number.isFinite(p.high),
-    );
+  const notes = [];
+  const svg = figure(a, v, {
+    interactive: true,
+    collectNote: ({ label, value }) => {
+      if (notes.length < 20) notes.push({ section: label, displayed: value });
+    },
+  });
+  displayedNotes.set(svg, notes);
+  get("graphic" + i).replaceChildren(svg);
   if (a.withinInterview?.pairs.some((pair) => pair.n))
     get("graphic" + i)
       .closest("[data-panel]")
@@ -2184,9 +2195,18 @@ function selectedPassages() {
 }
 function botContext(question = "", intent = "") {
   const d = getData();
+  const workspace = {
+    screen: get("workspace")?.querySelector("h1")?.textContent || screenName(),
+    controls: workspaceControls(get("workspace")),
+  };
   if (!d)
-    return { step: "Upload", projectFocus: project.researchFocus || undefined };
+    return {
+      step: "Upload",
+      workspace,
+      projectFocus: project.researchFocus || undefined,
+    };
   const basic = {
+    workspace,
     projectFocus: project.researchFocus || undefined,
     confirmedQuestionRoles: confirmedRoles(d),
     proposedExplanation: d.explanation || undefined,
@@ -2227,17 +2247,50 @@ function botContext(question = "", intent = "") {
           }
         : {}),
     };
+  const exportPanels = isInterview(d)
+    ? "left"
+    : get("panels")?.value || project.figurePanels || "left";
   const indices =
-    step === 2 || (step === 3 && !comparing()) || (step === 4 && isInterview(d))
-      ? [0]
-      : comparing() && botFocus !== "both"
-        ? [focusIndex()]
-        : [0, 1];
+    step === 4
+      ? exportPanels === "both"
+        ? [0, 1]
+        : [exportPanels === "right" ? 1 : 0]
+      : step === 2 || (step === 3 && !comparing())
+        ? [0]
+        : comparing() && botFocus !== "both"
+          ? [focusIndex()]
+          : [0, 1];
   const views = indices.map((i) => {
     try {
       const a = summary(i);
+      const view = project.views[i];
+      const svg = get("graphic" + i)?.querySelector("svg");
+      const draft = pendingSelections.get(i);
+      const style = styleFor(view.style);
+      const presentation = figurePresentation(a, view);
+      const appearance = {
+        chart:
+          document
+            .querySelector(
+              `[data-panel="${i}"] .preview-choice[aria-pressed="true"]`,
+            )
+            ?.getAttribute("aria-label") || kinds[view.chart],
+        title: presentation.field("title", a.title),
+        renamedLabels: displayedAliases(presentation),
+        caption: view.annotation || "",
+        style: figureStyles[style].label,
+        palette: paletteFor(style, view.palette).label,
+        displayedNotes: svg ? displayedNotes.get(svg) : undefined,
+        selectionEditsAwaitingApply:
+          !!draft &&
+          selectionKeys.some(
+            (k) =>
+              JSON.stringify(draft.base[k]) !== JSON.stringify(draft.view[k]),
+          ),
+      };
       return {
         ...a,
+        appearance,
         panel: i ? "right" : "left",
         selectedQuestions: viewName(d, project.views[i]),
         filter: project.views[i].filter
@@ -2299,11 +2352,14 @@ function botContext(question = "", intent = "") {
   }
   return {
     ...basic,
-    focus: comparing()
-      ? botFocus
-      : [2, 3].includes(step) || isInterview(d)
-        ? "left"
-        : "both",
+    focus:
+      step === 4
+        ? exportPanels
+        : comparing()
+          ? botFocus
+          : [2, 3].includes(step) || isInterview(d)
+            ? "left"
+            : "both",
     pendingChart: proposal ? tutorViewSettings(proposal.view) : undefined,
     views,
     fields: d.fields ? chartFields(d.fields, question) : undefined,
@@ -3116,24 +3172,53 @@ async function ask(question, skill, intent = "") {
     throw Error("Enter the workshop course code first.");
   }
   if (skill === "recommend" && comparing() && !intent) {
-    const left =
-      /\bleft(?:-hand)? (?:view|chart|figure|panel)\b|\bon the left\b/i.test(
-        question,
-      );
-    const right =
-      /\bright(?:-hand)? (?:view|chart|figure|panel)\b|\bon the right\b/i.test(
-        question,
-      );
-    if (
-      (left && right) ||
-      /\b(?:both|two) (?:views|charts|figures|panels)\b/i.test(question)
-    )
-      focusBot("both");
-    else if (left || right) focusBot(left ? "left" : "right");
+    const target = visualFocus(question);
+    if (target) focusBot(target);
   }
   const dataset = getData();
   const current =
     project.views[comparing() && botFocus === "both" ? 1 : focusIndex()];
+  if (
+    !intent &&
+    skill === "recommend" &&
+    dataset &&
+    [2, 3].includes(step) &&
+    !(comparing() && botFocus === "both")
+  ) {
+    const previewChoices = Array.from(
+      document.querySelectorAll(
+        `[data-panel="${focusIndex()}"] [data-act="charttype"][data-chart][aria-label]`,
+      ),
+      (button) => [button.dataset.chart, button.getAttribute("aria-label")],
+    );
+    const target = currentChartChoice(question, [
+      ...previewChoices,
+      ...Object.entries(kinds),
+    ]);
+    if (target) {
+      history.push({ role: "user", content: question });
+      lastQuestion = "";
+      captionDraft = null;
+      proposal = proposedChart({ action: "restyleChart", chart: target });
+      if (proposal) applyProposal();
+      else {
+        const choices = chartChoices(dataset, current)
+          .map((id) => kinds[id])
+          .join(", ");
+        history.push({
+          role: "assistant",
+          content:
+            target === current.chart
+              ? "This figure already uses " + kinds[target] + "."
+              : "The current selection supports these chart types: " +
+                choices +
+                ".",
+        });
+        render();
+      }
+      return;
+    }
+  }
   if (
     !intent &&
     skill === "recommend" &&
@@ -3195,8 +3280,10 @@ async function ask(question, skill, intent = "") {
     skill === "recommend" &&
     dataset &&
     [2, 3].includes(step)
-  )
-    intent = chartReadingIntent(question);
+  ) {
+    const reading = chartReadingIntent(question);
+    if (reading !== "compare" || comparing()) intent = reading;
+  }
   if (dataset && skill === "recommend" && !intent && [2, 3].includes(step)) {
     const requested = filterRequest(dataset, question);
     if (requested) {
@@ -4033,23 +4120,24 @@ async function reviewAction(act, d, el) {
     const f = fields.find((x) => x.id === el.dataset.field);
     modal(
       "Review field",
-      `<label>Question or chart label<input id="flabel" value="${esc(f.label)}" required></label>${formselect("ftype", "Data type", ["category", "ordered", "number", "multiple", "date", "text", "metadata"], f.type)}<label>Ordered categories (one per line)<textarea id="levels">${esc(f.levels.join("\n"))}</textarea></label><label>Multiple-answer separator<input id="fsep" value="${esc(f.separator || ";")}"></label>`,
+      `<label>Question or chart label<input id="flabel" value="${esc(f.label)}" required></label>${formselect("ftype", "Data type", ["category", "ordered", "number", "multiple", "date", "text", "metadata"], f.type)}<label>Answer options in display order (one per line, including choices nobody selected)<textarea id="levels">${esc(f.levels.join("\n"))}</textarea></label><label>Multiple-answer separator<input id="fsep" value="${esc(f.separator || ";")}"></label>`,
       () => {
         const list = val("levels")
           .split("\n")
           .map((s) => s.trim())
           .filter(Boolean);
-        if (
-          val("ftype") === "ordered" &&
-          f.levels.some((l) => !list.includes(l))
-        )
-          throw Error("Keep observed categories in the ordered list.");
+        const offered = new Set(list);
+        if (["category", "ordered"].includes(val("ftype")) &&
+          (d.rows.some(row => row[f.id] != null && row[f.id] !== "" && !offered.has(row[f.id])) ||
+           f.answerLabels?.some(([, label]) => !offered.has(label))))
+          throw Error("Keep every recorded or questionnaire-defined answer option. You can add missing choices and move them into order.");
         if (isOpenQuestion(f) && val("ftype") !== "text") {
           f.roles = f.roles.filter((r) => r !== "open");
           delete f.typeBeforeOpen;
         }
         Object.assign(f, {
           label: val("flabel"),
+          ...(JSON.stringify(list) !== JSON.stringify(f.levels) && { optionOrderConfirmed: true }),
           type: val("ftype"),
           levels: list,
           separator: val("fsep"),
@@ -6043,6 +6131,15 @@ async function action(act, el) {
         q = declaration.request;
         lastQuestion = q;
       }
+      const guidance = workspaceHelp(q, workspaceControls(get("workspace")));
+      if (guidance) {
+        history.push(
+          { role: "user", content: q },
+          { role: "assistant", content: guidance },
+        );
+        lastQuestion = "";
+        break;
+      }
       const missed = isInterview(d) && requestsMissedLabels(q);
       if (
         isInterview(d) &&
@@ -6198,11 +6295,8 @@ async function action(act, el) {
           return;
         }
       }
-      if (
-        /^(?:what (?:is|are) (?:a |the )?(?:sub[- ]?)?groups?|what (?:does|do) (?:a |the )?["'“”‘’]?(?:sub[- ]?)?groups?["'“”‘’]? mean|what do you mean by (?:a |the )?["'“”‘’]?(?:sub[- ]?)?groups?["'“”‘’]?)(?: (?:here|in (?:this|my|our) (?:chart|project|data|survey|interviews?)))?[?!. ]*$/i.test(
-          q,
-        )
-      ) {
+      const term = requestedTerm(q);
+      if (term) {
         lastQuestion = "";
         const view =
           [2, 3].includes(step) && (!comparing() || botFocus !== "both")
@@ -6210,7 +6304,7 @@ async function action(act, el) {
             : undefined;
         history.push(
           { role: "user", content: q },
-          { role: "assistant", content: termMeaning("group", d, view) },
+          { role: "assistant", content: termMeaning(term, d, view) },
         );
         break;
       }
@@ -6233,8 +6327,8 @@ async function action(act, el) {
       }
       if (
         proposal?.groupSuggestion &&
-        /^(?:no(?: thanks| thank you)?|cancel|skip(?: it)?|keep (?:this|my|the current) (?:view|chart|figure))[.!]?$/i.test(
-          q,
+        /^(?:no(?: thanks| thank you)?|cancel|skip(?: it)?|keep (?:this|my|the current) figure)[.!]?$/i.test(
+          figureLanguage(q),
         )
       ) {
         proposal = null;
@@ -6247,8 +6341,8 @@ async function action(act, el) {
       }
       if (
         proposal &&
-        /^(?:yes|sure|ok(?:ay)?|go ahead|please do|I agree|sounds good|make (?:it|that|the chart)|show (?:me|it)|draw (?:it|that|the chart|the comparison))(?:[, !.]+(?:please|do it|make it|show me|draw (?:it|that comparison|the comparison)|go ahead))*[!. ]*$/i.test(
-          q,
+        /^(?:yes|sure|ok(?:ay)?|go ahead|please do|I agree|sounds good|make (?:it|that|the figure|that figure)|show (?:me|it)|draw (?:it|that|the figure|that figure|the comparison))(?:[, !.]+(?:please|do it|make it|show me|draw (?:it|that comparison|the comparison)|go ahead))*[!. ]*$/i.test(
+          figureLanguage(q),
         )
       ) {
         lastQuestion = "";

@@ -31,6 +31,21 @@ export function figureScope(v) {
   );
 }
 
+export const selectedPanelsNote =
+  "Showing {selected} of {total} visuals. Counts and percentages use the original analysis.";
+
+// A deliberately blank note stays hidden. A rewritten note containing sample
+// details is valid only while its underlying automatically generated text agrees.
+export function figureNote(edits, key, original, basis) {
+  const saved = edits?.notes?.[key];
+  return saved &&
+    typeof saved.value === "string" &&
+    (saved.value === "" ||
+      (saved.original === original && saved.basis === basis))
+    ? saved.value
+    : original;
+}
+
 export function figureParts(a, v) {
   const rows = a.records || [];
   const dimensions = [];
@@ -90,6 +105,12 @@ export function figureParts(a, v) {
       false,
     );
   } else if (v.task === "words") {
+    add(
+      "words",
+      "Word labels",
+      rows.map((r) => r.label),
+      false,
+    );
     add(
       "headers",
       "Column headings",
@@ -171,7 +192,17 @@ export function figurePresentation(a, v, editing = false) {
     }
   }
   const named = (kind, key) => aliases.get(kind)?.get(key) || key;
-  const field = (key, fallback) => edits.text?.[key] || fallback;
+  const field = (key, fallback) => {
+    const saved = edits.text?.[key];
+    if (key === "axisY" && v.chart === "profile") {
+      if (typeof edits.text?.profileAxisY === "string")
+        return edits.text.profileAxisY;
+      // Older project files stored the wording before the renderer added the unit.
+      if (typeof saved === "string" && saved && !saved.includes("%"))
+        return saved + " (%)";
+    }
+    return typeof saved === "string" ? saved : fallback;
+  };
   const order = (kind, keys) => {
     const rank = ranks.get(kind);
     return rank ? [...keys].sort((a, b) => rank.get(a) - rank.get(b)) : keys;

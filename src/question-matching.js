@@ -1,3 +1,4 @@
+import { figureLanguage } from "./bot-workspace.js";
 import { isSingleAnswerField, groupingQuestionHint } from "./survey-answers.js";
 
 // Match what a student calls a question against its wording and categorical
@@ -863,6 +864,9 @@ export function groupingRequest(question, groups, current, text) {
     !match ||
     !(
       current?.task === "patterns" ||
+      /\b(?:this|my|our|the current|the selected) figure\b/i.test(
+        figureLanguage(q),
+      ) ||
       /\b(?:patterns?|themes?|same (?:three |two )?questions|these questions|same people|combinations)\b/i.test(
         q,
       )
@@ -884,10 +888,10 @@ export function groupingRequest(question, groups, current, text) {
   const before = q.slice(0, match.index).trim();
   const reuse =
     /^(?:do|does|are) (?:the )?(?:answers to )?(?:the same|these|the selected) (?:two |three |four |five |six )?(?:questions|answers|themes|patterns) (?:differ|vary|different|more common|come up more|appear more often)$/i.test(
-      before,
+      figureLanguage(before),
     ) ||
     /^(?:(?:can|could|would) (?:you|we) |please )?(?:(?:show|split|break down|compare|group|separate)(?: me)?(?: (?:this|it|these|that|them|the same|the selected|my selected)(?:\s+(?:two|three|four|five|six|selected|answer|coded|survey|interview|questions?|answers?|patterns?|themes?|results?|figure|chart|responses?))*)?(?: (?:split|broken down|grouped))?|(?:do|does|are) (?:these|the same|these selected) (?:answers|themes|patterns|questions) (?:differ|different|vary))$/i.test(
-      before,
+      figureLanguage(before),
     );
   return {
     name,

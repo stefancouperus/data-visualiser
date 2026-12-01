@@ -1,3 +1,4 @@
+import { restoreSurveyScales } from "./survey-ordinal.js";
 import {
   fillCheckboxField,
   restoreLegacyCheckboxes,
@@ -378,7 +379,10 @@ export function verifyProject(p) {
           ))
       )
         throw Error("Missing excluded written-answer data.");
-      if (d.kind === "table") restoreLegacyCheckboxes(d);
+      if (d.kind === "table") {
+        restoreLegacyCheckboxes(d);
+        restoreSurveyScales(d);
+      }
       if (
         d.kind === "text" &&
         (!Array.isArray(d.passages) ||
@@ -530,6 +534,7 @@ export function reattach(settings, actual) {
           ? saved.fields[i].levels
           : f.levels,
       }));
+      restoreSurveyScales(d);
       // Use the saved definition for every combined question. Locally rebuilt
       // columns with the same name may have used different ticked values.
       for (const field of d.fields) {

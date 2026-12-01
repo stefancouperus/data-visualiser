@@ -14,8 +14,15 @@ export function questionAnswerDetails(field) {
   const declared =
     field.answerLabels?.map(([, label]) => label) ||
     field.checkboxIndicators?.map((option) => option.label);
-  if (declared?.length)
-    return { heading: "Answer options", options: [...new Set(declared)] };
+  if (
+    declared?.length ||
+    field.type === "ordered" ||
+    field.optionOrderConfirmed
+  )
+    return {
+      heading: "Answer options",
+      options: optionLevels(field, declared || []),
+    };
 
   if (field.type === "number") {
     const values = field.levels || [];
@@ -45,7 +52,8 @@ function questionCard(field) {
   const { heading, options, note } = questionAnswerDetails(field);
   return `<button type="button" class="question-preview-close" aria-label="Close question details">×</button>
     <strong id="question-preview-title">${esc(field.label)}</strong>
-    ${options ? `<p class="question-options-heading">${heading}</p><ul class="question-options">${options.map((option) => `<li>${esc(option)}</li>`).join("")}</ul>` : `<p>${note}</p>`}`;
+    ${options ? `<p class="question-options-heading">${heading}</p><ul class="question-options">${options.map((option) => `<li>${esc(option)}</li>`).join("")}</ul>` : `<p>${note}</p>`}
+    ${["category", "ordered", "number"].includes(field.type) && !field.roles?.includes("open") && !/_TEXT$/i.test(field.raw || "") ? `<button type="button" class="plain" data-act="field" data-field="${esc(field.id)}">Edit answer options</button>` : ""}`;
 }
 
 let unbind;

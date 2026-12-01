@@ -38,6 +38,7 @@ export function profileCells(records, groupSeries) {
 
 export function drawSurveyProfile({
   root,
+  wording,
   showPanel,
   analysis,
   width,
@@ -49,6 +50,7 @@ export function drawSurveyProfile({
   order,
   field,
   wrapText,
+  textSpace,
   interactive,
   paper,
 }) {
@@ -94,6 +96,11 @@ export function drawSurveyProfile({
     );
     return parts.length * (fs + 4) * size;
   }
+  function label(parent, name, x, y, fs = 12, weight = 400) {
+    textSpace.reserve(name, x, fs, weight);
+    text(parent, name, x, y, fs, weight);
+    return (fs + 4) * size;
+  }
   const glyph = (parent, i, x, y, area, isolated) =>
     lineMarker(parent, x, y, area, looks[i], paper, isolated);
   const seriesName = (s) => named(groupSeries ? "subgroups" : "questions", s);
@@ -108,15 +115,12 @@ export function drawSurveyProfile({
     : analysis.groupLabel
       ? "One series per question; one panel per group."
       : "One series per question.";
-  pos += lines(
-    layer,
+  const intro = wording(
+    "intro",
+    "Explanation above the plot",
     desc + " Compare the heights at the same answer option.",
-    margin,
-    pos,
-    avail,
-    13,
-    550,
   );
+  if (intro) pos += lines(layer, intro, margin, pos, avail, 13, 550);
   const seriesKey = (s) => String(series.indexOf(s) + 1);
   function drawLegend(choices) {
     for (const s of choices) {
@@ -132,12 +136,11 @@ export function drawSurveyProfile({
           .attr("stroke-width", 1.8)
           .attr("stroke-dasharray", looks[i].dash);
       glyph(layer, i, margin + 12, pos - 4, 56 * size);
-      pos += lines(
+      pos += label(
         layer,
         seriesKey(s) + ". " + seriesName(s),
         margin + 34,
         pos,
-        avail - 34,
       );
     }
     pos += 12 * size;
@@ -146,17 +149,17 @@ export function drawSurveyProfile({
   for (let i = 0; i < series.length; i += 6)
     batches.push(series.slice(i, i + 6));
   if (batches.length === 1) drawLegend(series);
-  const labelBlocks = levels.map((l) =>
-    wrapText(named("labels", l), stride - 4, 11 * size, 400, theme.font),
-  );
-  const keyed = labelBlocks.some((ls) => ls.length > 4);
-  const labels = keyed ? levels.map((_, i) => [String(i + 1)]) : labelBlocks;
+  const labels = levels.map((l) => named("labels", l));
+  const longest = textSpace.widest(labels, 11);
+  const turnLabels = longest + 6 > stride;
   for (const panelKey of panels)
     for (const choices of batches) {
       const panelLabel = [
         panelKey && panelName(panelKey),
         batches.length > 1 && choices.map(seriesName).join(", "),
-      ].filter(Boolean).join(" · ");
+      ]
+        .filter(Boolean)
+        .join(" · ");
       if (!showPanel(panelLabel || analysis.title, pos)) continue;
       const separation = Math.min(11 * size, (0.68 * stride) / choices.length);
       // Separate overlapping click targets without moving their y values.
@@ -166,7 +169,7 @@ export function drawSurveyProfile({
       const panel = layer.append("g").attr("data-profile-panel", panelKey);
       const lookup = cells.get(panelKey);
       if (panelKey)
-        pos += lines(panel, panelName(panelKey), margin, pos, avail, 15, 650);
+        pos += label(panel, panelName(panelKey), margin, pos, 15, 650);
       if (batches.length > 1) drawLegend(choices);
       const totals = choices.map(
         (s) => lookup?.get(s)?.values().next().value?.r.den ?? 0,
@@ -184,16 +187,22 @@ export function drawSurveyProfile({
             choices
               .map((s, i) => seriesKey(s) + ": n = " + totals[i])
               .join("    ·    ");
-      pos += lines(panel, totalsNote, margin, pos, avail, 11);
-      pos += lines(
-        panel,
-        field("axisY", analysis.y) + " (%)",
-        margin,
-        pos,
-        avail,
-        11,
-        550,
+      const panelKeyForNote = JSON.stringify([
+        groupSeries,
+        panelKey,
+        [...choices].sort(),
+      ]);
+      const panelNameForNote = panelLabel || "all responses";
+      const totalsText = wording(
+        "totals:" + panelKeyForNote,
+        "Answer totals · " + panelNameForNote,
+        totalsNote,
+        true,
       );
+      if (totalsText) pos += lines(panel, totalsText, margin, pos, avail, 11);
+      const yTitle = field("axisY", analysis.y);
+      if (yTitle)
+        pos += label(panel, yTitle, margin, pos, 11, 550);
       const top = pos + 6 * size,
         bottom = top + 145 * size,
         y = scaleLinear([0, 100], [bottom, top]);
@@ -283,56 +292,38 @@ export function drawSurveyProfile({
           isolated,
         );
       }
-      labels.forEach((parts, i) =>
-        parts.forEach((label, j) =>
-          text(
-            panel,
-            label,
-            x(i),
-            bottom + (16 + j * 14) * size,
-            11,
-            400,
-            "middle",
-          ),
-        ),
-      );
-      pos =
-        bottom + (21 + Math.max(...labels.map((ls) => ls.length)) * 14) * size;
-      pos += lines(
-        panel,
-        field("axisX", analysis.x),
-        margin,
-        pos,
-        avail,
-        11,
-        550,
-      );
+      labels.forEach((name, i) => {
+        const cy = bottom + 12 * size;
+        const tick = text(
+          panel,
+          name,
+          x(i),
+          cy,
+          11,
+          400,
+          turnLabels ? "end" : "middle",
+        );
+        if (turnLabels) tick.attr("transform", `rotate(-90 ${x(i)} ${cy})`);
+      });
+      pos = bottom + 32 * size + (turnLabels ? longest : 0);
+      const xTitle = field("axisX", analysis.x);
+      if (xTitle) pos += label(panel, xTitle, margin, pos, 11, 550);
       const missing = choices.filter((s) => {
         const section = lookup?.get(s);
         return (
           !section || ![...section.values()].some((c) => !c.r.undefinedShare)
         );
       });
-      if (missing.length)
-        pos += lines(
-          panel,
+      const missingText =
+        missing.length &&
+        wording(
+          "missing:" + panelKeyForNote,
+          "Missing answers · " + panelNameForNote,
           "No valid answers for: " + missing.map(seriesName).join(" · "),
-          margin,
-          pos,
-          avail,
-          11,
+          true,
         );
+      if (missingText) pos += lines(panel, missingText, margin, pos, avail, 11);
       pos += 14 * size;
     }
-  if (keyed) {
-    for (const [i, level] of levels.entries())
-      pos += lines(
-        layer,
-        i + 1 + ". " + named("labels", level),
-        margin,
-        pos,
-        avail,
-      );
-  }
   return pos + 4;
 }

@@ -596,9 +596,9 @@ test("each new project's response categories come from its own rows or matched q
     "Project A",
   );
   assert.deepEqual(raw.fields[0].levels, [
-    "Agree",
     "Strongly disagree",
     "Disagree",
+    "Agree",
   ]);
   assert.equal(raw.fields[0].type, "category");
   const survey = makeTable([["Q1"], ["Removed"], ["Refilled"]], "Inventory");
@@ -622,7 +622,7 @@ test("each new project's response categories come from its own rows or matched q
     ],
   };
   const labelled = labelledSurvey(survey, qsf).copy;
-  assert.deepEqual(labelled.fields[0].levels, ["Refilled", "Removed"]);
+  assert.deepEqual(labelled.fields[0].levels, ["Refilled", "New", "Removed"]);
   assert.deepEqual(labelled.rows, survey.rows);
   const reopened = reattach(
     settingsProject({ ...fresh(), datasets: [labelled] }),
@@ -630,6 +630,7 @@ test("each new project's response categories come from its own rows or matched q
   );
   assert.deepEqual(reopened.datasets[0].fields[0].levels, [
     "Refilled",
+    "New",
     "Removed",
   ]);
 });

@@ -41,19 +41,7 @@ export function gapGroups(table, view, selectedRows) {
 // in greyscale exports and when both marks fall on exactly the same percentage.
 export function drawGap(
   root,
-  {
-    records,
-    groups,
-    named,
-    width,
-    margin,
-    pos,
-    palette,
-    paper,
-    scale,
-    wrap,
-    line,
-  },
+  { records, groups, named, width, margin, pos, palette, paper, scale, line },
 ) {
   const byGroup = groups.map((group) => new Map());
   const indices = new Map(groups.map((group, i) => [group, i]));
@@ -89,17 +77,18 @@ export function drawGap(
   for (const [i, group] of groups.entries()) {
     const denominator = byGroup[i].get(labels[0]).den;
     mark(i, margin + 7 * scale, pos - 4 * scale);
-    for (const text of wrap(
+    line(
       named("groups", group) + " (n = " + denominator + ")",
-      Math.floor((width - 75) / (8 * scale)),
-    )) {
-      line(text, margin + 22 * scale, pos, 14, true);
-      pos += 20 * scale;
-    }
+      margin + 22 * scale,
+      pos,
+      14,
+      true,
+    );
+    pos += 20 * scale;
   }
   pos += 6;
   for (const tick of [0, 50, 100])
-    line(tick + "%", at(tick), pos, 11).attr("text-anchor", "middle");
+    line(tick + "%", at(tick), pos, 11, false, "middle");
   pos += 18 * scale;
   for (const label of labels) {
     const [a, b] = byGroup.map((values) => values.get(label));
@@ -109,13 +98,8 @@ export function drawGap(
         ? "less than 0.1 percentage points"
         : difference +
           (difference === 1 ? " percentage point" : " percentage points");
-    for (const text of wrap(
-      named("labels", label) + " · gap of " + gap,
-      Math.floor((width - 2 * margin) / (8 * scale)),
-    )) {
-      line(text, margin, pos, 14, true);
-      pos += 17 * scale;
-    }
+    line(named("labels", label) + " · gap of " + gap, margin, pos, 14, true);
+    pos += 17 * scale;
     const y = pos + 10 * scale;
     root
       .append("line")
@@ -150,10 +134,7 @@ export function drawGap(
             r.den +
             ")",
         );
-      line(percent, x, y + (i === 0 ? -10 : 20) * scale, 12).attr(
-        "text-anchor",
-        "middle",
-      );
+      line(percent, x, y + (i === 0 ? -10 : 20) * scale, 12, false, "middle");
     }
     pos = y + 42 * scale;
   }

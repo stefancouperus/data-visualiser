@@ -1,6 +1,7 @@
 import { expect, test } from "@playwright/test";
 import { makeTable, corpus } from "../../src/import.js";
 import { fresh } from "../../src/project.js";
+import { readFile } from "node:fs/promises";
 
 async function openView(page, dataset, view) {
   const project = {
@@ -25,6 +26,83 @@ async function openView(page, dataset, view) {
 }
 
 const button = (page, name) => page.getByRole("button", { name, exact: true });
+
+test("an overlay's automatic notes can be removed or rewritten in a saved figure and partial SVG", async ({
+  page,
+}) => {
+  const dataset = makeTable(
+    [
+      ["Travel", "Cost", "Site"],
+      ["Agree", "Disagree", "East"],
+      ["Agree", "Agree", "West"],
+      ["Disagree", "Agree", "East"],
+      ["Disagree", "Disagree", "West"],
+    ],
+    "Travel survey",
+  );
+  await openView(page, dataset, {
+    task: "patterns",
+    chart: "profile",
+    patternMode: "separate",
+    groupBy: "c2",
+    items: ["c0", "c1"],
+    measure: "percent",
+  });
+  const plot = page.locator("#graphic0 > svg");
+  await button(page, "Fine-tune this figure").click();
+  await button(page, "Edit visual").click();
+  const dialog = page.getByRole("dialog");
+  const cue = dialog.getByLabel("Explanation above the plot", { exact: true });
+  await expect(cue).toHaveValue(/Compare the heights/);
+  const preview = dialog
+    .getByRole("region", { name: "Live figure preview" })
+    .locator("svg");
+  await button(dialog, "Remove Explanation above the plot").click();
+  const axis = dialog.getByLabel("Vertical axis label");
+  await expect(axis).toHaveValue("Percentage answering (%)");
+  await axis.fill("Share of students (%)");
+  await expect(
+    preview.getByText("Share of students (%)", { exact: true }),
+  ).toHaveCount(2);
+  await dialog
+    .getByLabel("Note below the figure", { exact: true })
+    .fill("From our travel survey.");
+  await dialog.getByLabel("Unit shown below the visual").fill("");
+  await dialog.getByText("Panel and export notes").click();
+  await dialog
+    .getByLabel("Answer totals · West", { exact: true })
+    .fill("Two western responses.");
+  await dialog
+    .getByLabel("Note when exporting selected panels", { exact: true })
+    .fill("");
+  await expect(preview).toContainText("Two western responses.");
+  await expect(preview).not.toContainText("Compare the heights");
+  await button(dialog, "Apply to visual").click();
+  await button(page, "Save visual").click();
+  await dialog.getByLabel("Visual name").fill("Concise overlay");
+  await button(dialog, "Save to project").click();
+  await button(page, "Save and export").click();
+  await button(page, "Open visual").click();
+  await expect(plot).toContainText("From our travel survey.");
+  await expect(plot).not.toContainText("Compare the heights");
+  await page.getByLabel("Image format").selectOption("svg");
+  await button(page, "Download figure").click();
+  await dialog.getByRole("checkbox", { name: "West", exact: true }).check();
+  const wait = page.waitForEvent("download");
+  await button(dialog, "Download selection").click();
+  const svg = await readFile(await (await wait).path(), "utf8");
+  expect(svg).toContain("Two western responses.");
+  expect(svg).toContain("From our travel survey.");
+  expect(svg).toContain(">Share of students (%)<");
+  expect(svg).not.toContain("(%) (%)");
+  expect(svg).not.toMatch(/Showing 1 of 2 visuals|Compare the heights/);
+  expect(svg).toContain('data-den="2"');
+  await button(page, "Edit visual").click();
+  await button(dialog, "Restore original text and order").click();
+  await expect(cue).toHaveValue(/Compare the heights/);
+  await button(dialog, "Apply to visual").click();
+  await expect(plot).toContainText("Compare the heights");
+});
 
 test("survey wording survives navigation and Undo but never describes a different selected question or group", async ({
   page,
@@ -390,4 +468,56 @@ test("on a phone the chart and editing controls stay visible when the editor cha
     "aria-label",
     "Trying a title",
   );
+});
+
+test("long answer labels stay on one line beside their bars and survive a download", async ({
+  page,
+}) => {
+  const name =
+    "I prefer to consider several possible answers before I decide which I agree with most";
+  const d = makeTable(
+    [["Opinion"], [name], ["Other"], [name]],
+    "Student survey",
+  );
+  await openView(page, d, {
+    task: "one",
+    chart: "bars",
+    x: "c0",
+    measure: "count",
+  });
+  await page.locator('[data-act="finish-survey-figure"]').click();
+  const chart = page.locator("#graphic0 > svg");
+  const label = chart.getByText(name, { exact: true });
+  await expect(label).toBeVisible();
+  expect(
+    await label.evaluate((el) => {
+      const box = el.getBBox();
+      return [...el.ownerSVGElement.querySelectorAll(".bar-mark")].some(
+        (mark) => {
+          const bar = mark.getBBox();
+          return (
+            Math.abs(bar.y + bar.height / 2 - box.y - box.height / 2) < 8 &&
+            box.x + box.width < bar.x
+          );
+        },
+      );
+    }),
+  ).toBe(true);
+  await page.locator("#studio-format-0").selectOption("svg");
+  const file = page.waitForEvent("download");
+  await button(page, "Download figure").click();
+  const xml = await readFile(await (await file).path(), "utf8");
+  expect(xml).toContain(">" + name + "</text>");
+  await button(page, "Edit visual").click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByText("Edit labels and order").click();
+  const labels = dialog.getByRole("group", { name: "Category labels" });
+  await labels.getByLabel("Choose a label").selectOption(name);
+  await labels
+    .getByLabel("Display this label as")
+    .fill("Consider several answers");
+  await button(dialog, "Apply to visual").click();
+  await expect(
+    chart.getByText("Consider several answers", { exact: true }),
+  ).toBeVisible();
 });

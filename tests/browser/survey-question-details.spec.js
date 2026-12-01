@@ -33,7 +33,7 @@ test("hovering or focusing a question reveals its full wording and options witho
   await title.hover();
   await expect(panel).toBeVisible();
   await expect(panel.locator("strong")).toHaveText(wording);
-  await expect(panel.getByRole("listitem")).toHaveText(["Sometimes", "Never"]);
+  await expect(panel.getByRole("listitem")).toHaveText(["Never", "Sometimes"]);
   const selected = page.getByRole("checkbox", { name: wording, exact: true });
   await expect(selected).not.toBeChecked();
   await panel.hover();
@@ -120,4 +120,33 @@ test("a long list of answer options remains scrollable in a short viewport", asy
   await expect(panel.getByRole("listitem").last()).toBeInViewport();
   await page.keyboard.press("Escape");
   await expect(button).toBeFocused();
+});
+
+test("a student can supply an unobserved answer in its actual questionnaire order from the question details", async ({
+  page,
+}) => {
+  await upload(page);
+  await page
+    .getByRole("button", {
+      name: "Question details for " + wording,
+      exact: true,
+    })
+    .click();
+  await page
+    .getByRole("button", { name: "Edit answer options", exact: true })
+    .click();
+  const dialog = page.getByRole("dialog");
+  await dialog
+    .getByLabel("Answer options in display order", { exact: false })
+    .fill("Always\nSometimes\nNever");
+  await dialog.getByRole("button", { name: "Apply", exact: true }).click();
+  await page
+    .getByRole("button", {
+      name: "Question details for " + wording,
+      exact: true,
+    })
+    .click();
+  await expect(
+    page.locator("#survey-question-preview").getByRole("listitem"),
+  ).toHaveText(["Always", "Sometimes", "Never"]);
 });

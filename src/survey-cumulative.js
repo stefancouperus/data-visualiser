@@ -7,12 +7,12 @@ import {
   line as steppedLine,
   scaleLinear,
 } from "d3";
-import { numericAnswer } from "./survey-answers.js";
+import { hasDefinedOptions, numericAnswer } from "./survey-answers.js";
 import { numericAxis, wholeNumberExtent } from "./numeric-axis.js";
-import { orderedGroups, surveyGroupReader } from "./survey-grouping.js";
+import { comparisonGroups, orderedGroups, surveyGroupReader } from "./survey-grouping.js";
 
 // Each step includes all valid answers at that value, including ties.
-export function cumulativeAnswers(base, rows, v, x, y) {
+export function cumulativeAnswers(base, rows, v, x, y, table) {
   const split = v.task !== "one";
   const readGroup = split && surveyGroupReader(y);
   const counts = new Map();
@@ -28,13 +28,18 @@ export function cumulativeAnswers(base, rows, v, x, y) {
     valid++;
   }
   const order = split
-    ? orderedGroups(y, new Set(counts.keys()))
+    ? hasDefinedOptions(y)
+      ? comparisonGroups(y, new Set(counts.keys()), table, v, true)
+      : orderedGroups(y, new Set(counts.keys()))
     : [...counts.keys()];
   const records = [];
   const emptyGroups = [];
   for (const group of order) {
     const values = counts.get(group);
-    if (!values.size && group) emptyGroups.push(group);
+    if (!values?.size) {
+      if (group) emptyGroups.push(group);
+      continue;
+    }
     const den = [...values.values()].reduce((sum, n) => sum + n, 0);
     let cumulative = 0;
     for (const [threshold, n] of [...values].sort((a, b) => a[0] - b[0])) {

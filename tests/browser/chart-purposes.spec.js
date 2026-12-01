@@ -33,8 +33,8 @@ test("the same two survey questions show within-person pairs or separate answer 
   await expect(cell.locator("text")).toHaveText("2");
   const column = await cell.evaluate((g) => {
     const box = g.querySelector("rect").getBBox();
-    const header = [...g.ownerSVGElement.querySelectorAll("text")].find(
-      (t) => t.querySelector("title")?.textContent === g.dataset.code,
+    const header = [...g.ownerSVGElement.querySelectorAll("[data-column-key]")].find(
+      (t) => t.dataset.columnKey === g.dataset.code && t.textContent === g.dataset.code,
     );
     return {
       anchor: getComputedStyle(header).textAnchor,

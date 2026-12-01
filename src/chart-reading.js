@@ -1,3 +1,4 @@
+import { figureLanguage } from "./bot-workspace.js";
 import {
   countLead,
   isSurveyCountView,
@@ -62,18 +63,34 @@ export function chartReadingIntent(request) {
     )
   )
     return "count";
+  const visible = figureLanguage(text).replace(
+    /\bfigure (?:that )?(?:I am|I[’']m|we are|we[’']re) (?:looking at|editing|fine[- ]tuning|working on)$/i,
+    "figure",
+  );
   if (
-    /^(?:(?:could|can|would) you\s+)?(?:please\s+)?(?:draft|write|suggest)(?: me)? (?:a |the )?(?:short |concise )?(?:figure |chart )?caption(?: for (?:this|the current|my) (?:figure|chart|view))?$/i.test(
-      text,
+    /^(?:(?:could|can|would) you\s+)?(?:please\s+)?(?:draft|write|suggest)(?: me)? (?:a |the )?(?:short |concise )?(?:figure )?caption(?: for (?:this|the current|my|our)(?: selected)? figure)?$/i.test(
+      visible,
     )
   )
     return "caption";
   if (
-    /^(?:(?:could|can|would) you\s+)?(?:please\s+)?(?:explain|interpret|summari[sz]e|describe) (?:this|the|my|our|the current) (?:chart|figure|plot|graph|view|pattern|results?|findings?)$/i.test(
-      text,
+    /^(?:(?:could|can|would) you )?(?:please )?(?:compare|contrast) (?:both|the two|these two|these|my two|our two) figures$/i.test(
+      visible,
+    )
+  )
+    return "compare";
+  if (
+    /^what is (?:this|the current|my|our) figure (?:showing|telling) (?:me|us)$/i.test(
+      visible,
     ) ||
-    /^what (?:do|does) (?:this|these|the|the current|our|my) (?:responses|answers|data|results|chart|figure|plot|graph) (?:tell (?:us|me)|show)$/i.test(
-      text,
+    /^(?:(?:could|can|would) you\s+)?(?:please\s+)?(?:explain|interpret|summari[sz]e|describe) (?:this|the|my|our|the current|the selected)(?: left| right)? (?:figure|pattern|results?|findings?)$/i.test(
+      visible,
+    ) ||
+    /^what (?:do|does) (?:this|these|the|the current|our|my) (?:responses|answers|data|results|figure) (?:tell (?:us|me)|show)$/i.test(
+      visible,
+    ) ||
+    /^(?:(?:could|can|would) you )?(?:please )?(?:walk|talk) (?:me|us) through (?:this|the|my|our|the current|the selected) figure$/i.test(
+      visible,
     )
   )
     return "explain";

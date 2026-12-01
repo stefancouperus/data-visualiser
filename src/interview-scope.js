@@ -1,3 +1,4 @@
+import { referencesFigure } from "./bot-workspace.js";
 // Names come from this collection. Only preselect a source when its name can
 // be resolved unambiguously. The student always sees and confirms the scope.
 const words = (text) =>
@@ -17,6 +18,13 @@ const commonName = (token) => generic.has(token) || /^\d+$/u.test(token);
 // "suggestions". It is a different request from discovering new labels.
 export function requestsMissedLabels(message) {
   const text = message.toLowerCase().replace(/’/g, "'");
+  if (
+    referencesFigure(text) &&
+    !/\b(?:passages?|transcripts?|quotations?|coded|coding|co-?occurrences?)\b/i.test(
+      text,
+    )
+  )
+    return false;
   const naming =
     /\b(?:codes?|labels?|themes?|coderingen|thema's|coding)\b/u.test(text);
   if (!naming) return false;

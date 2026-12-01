@@ -40,6 +40,12 @@
 .survey-figure-studio .figure-stage .graphic {
   max-height: 68vh;
 }
+.graphic svg[data-wide-labels],
+.figure-stage .graphic svg[data-wide-labels],
+.figure-edit-plot > svg[data-wide-labels] {
+  min-width: var(--full-label-width);
+}
+.figure-edit-plot:has(> svg[data-wide-labels]) { overflow-x: auto; }
 .studio-evidence,
 .studio-output {
   justify-content: space-between;

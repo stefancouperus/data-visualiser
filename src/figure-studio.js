@@ -30,11 +30,10 @@ export function figureStudio(view, i = 0, dataset) {
   return `<div class="studio-navigation action-row">${button(interview ? "interview-back-previews" : "survey-back-previews", '<span aria-hidden="true">← </span>Back to previews', "", panel)}${interview ? button("change-interview-themes", "Change themes", "", panel) : button("choose-survey-fields", "Change questions", "", panel)}</div>
     <section class="survey-figure-studio plotcard" data-panel="${i}" aria-label="Figure editor">
       <div class="studio-tools" role="group" aria-label="Figure appearance">
-        ${tool("editfigure", "Edit visual", "Title, caption, labels and order", icon("edit"))}
+        ${tool("editfigure", "Edit visual", "Title, notes, labels and order", icon("edit"))}
         ${tool("figurestyle", "Style and colours", figureStyles[style].label + " · " + palette.label, swatch)}
       </div>
       <div class="figure-stage"><div class="graphic" id="graphic${i}"></div></div>
-      ${view.chart === "model" ? "<small data-model-uncertainty hidden>The vertical lines show the 95% confidence intervals around the estimates.</small>" : ""}
       <div id="modeldetails${i}"></div>
       <div class="studio-evidence">
         <details data-chart-options="studio-evidence-${i}"><summary>Check the evidence</summary><div class="figure-evidence action-row">
