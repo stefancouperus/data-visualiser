@@ -24,7 +24,7 @@ const controlActions = new Set(
     "change-interview-themes charttype compare answers passages sharedpassages botpatterns " +
     "editfigure figurestyle savevisual studio-export downloadfigure previewexport copyfig " +
     "download settings wordreport worklog codedword loadvisual " +
-    "iv-add iv-method iv-inclusion iv-manual iv-enterbook iv-book iv-editbook iv-categories iv-sample iv-reviewbook " +
+    "iv-jump iv-add iv-method iv-inclusion iv-manual iv-enterbook iv-book iv-editbook iv-categories iv-sample iv-reviewbook " +
     "iv-auto iv-review iv-resume iv-second-look iv-done iv-finish"
   ).split(/\s+/),
 );

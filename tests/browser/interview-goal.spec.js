@@ -1,3 +1,4 @@
+import { openInterviewStep } from "./exploration-helpers.js";
 import { test, expect } from "@playwright/test";
 
 const goal = "How do commuters describe unreliable transport?";
@@ -82,6 +83,7 @@ test("a goal drafted without bot access survives reopening and can be edited dur
   await expect(page.locator(".workspace-goal")).toContainText(
     "Which alternatives do commuters use?",
   );
+  await openInterviewStep(page, "apply");
   await expect(page.locator(".iv-paper")).toBeVisible();
   await expect(page.locator("#workflow-goal")).toHaveCount(0);
   expect(calls).toEqual([]);
@@ -104,6 +106,7 @@ test("a written document can become an interview project and continue to coding 
   await button(page, "Use the interview coding workspace").click();
   await button(page, "Continue without the bot").click();
   await button(page, "Continue to coding").click();
+  await openInterviewStep(page, "apply");
   await expect(page.locator(".iv-paper")).toContainText("Yesterday I missed");
   await expect(button(page, "Add research goal")).toBeVisible();
 });
@@ -116,17 +119,23 @@ test("browser Back and Forward revisit the interview goal and coding with the st
   await page.locator("#workflow-goal").fill(goal);
   await button(page, "Continue to coding").click();
   await button(page, "Develop labels from passages (inductive)").click();
+  await openInterviewStep(page, "apply");
   await page.locator("[data-act=iv-select]").nth(1).click();
+  await page.goBack();
+  await expect(button(page, "Enter labels manually")).toBeVisible();
 
   await page.goBack();
   await expect(page.locator("#workflow-goal")).toHaveValue(goal);
   await page.goForward();
   await expect(button(page, "Enter labels manually")).toBeVisible();
+  await page.goForward();
   await expect(page.locator(".iv-selected")).toContainText("I try to cycle");
 
   await button(page, "Save and export").click();
   await page.goBack();
   await expect(page.locator(".iv-selected")).toContainText("I try to cycle");
+  await page.goBack();
+  await expect(button(page, "Enter labels manually")).toBeVisible();
   await page.goBack();
   await expect(page.locator("#workflow-goal")).toHaveValue(goal);
 });

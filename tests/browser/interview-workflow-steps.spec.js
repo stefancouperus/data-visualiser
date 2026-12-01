@@ -26,6 +26,17 @@ test("students can assemble a collection before choosing a codebook and jump bet
   });
   await expect(steps.getByRole("button")).toHaveCount(3);
   await expect(steps).toContainText("2 uploaded");
+  const panel = page.locator(
+    "#iv-step-upload, #iv-step-codebook, #iv-step-apply",
+  );
+  const checkStep = async (label, id) => {
+    await expect(panel).toHaveCount(1);
+    await expect(panel).toHaveAttribute("id", "iv-step-" + id);
+    const selected = steps.locator("[aria-current=location]");
+    await expect(selected).toHaveCount(1);
+    await expect(selected).toHaveAccessibleName(label);
+  };
+  await checkStep("Step 1. Upload transcripts", "upload");
   const upload = page.locator("#iv-step-upload");
   await button(upload, "Add transcripts").click();
   await selectFiles(page, button(page.getByRole("dialog"), "Choose files"), [
@@ -41,6 +52,7 @@ test("students can assemble a collection before choosing a codebook and jump bet
     "Westside.txt",
   ]);
   await enterResearchGoal(page);
+  await checkStep("Step 2. Set up your codebook", "codebook");
   await button(steps, "Step 2. Set up your codebook").click();
   const setup = page.locator("#iv-step-codebook");
   await expect(
@@ -58,6 +70,7 @@ test("students can assemble a collection before choosing a codebook and jump bet
   await expect(button(setup, "Data bot suggests labels")).toBeVisible();
   await expect(button(setup, "Enter codebook manually")).toHaveCount(0);
   await button(steps, "Step 3. Apply your labels").click();
+  await checkStep("Step 3. Apply your labels", "apply");
   const apply = page.locator("#iv-step-apply");
   await expect(
     apply.getByRole("heading", { name: "3. Apply your labels" }),
@@ -66,6 +79,7 @@ test("students can assemble a collection before choosing a codebook and jump bet
   await expect(button(apply, "Code manually")).toBeDisabled();
   await expect(button(apply, "Code with the bot")).toBeDisabled();
   await button(steps, "Step 1. Upload transcripts").click();
+  await checkStep("Step 1. Upload transcripts", "upload");
   await expect(upload.getByRole("heading")).toBeFocused();
   await page.goBack();
   await expect(

@@ -1,12 +1,16 @@
+.iv-step-nav {
+  container-type: inline-size;
+}
 .iv-step-nav ol {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 0.6rem;
   list-style: none;
   margin: 0.75rem 0 1rem;
   padding: 0;
 }
 .iv-step-nav .iv-step-link {
+  min-width: 0;
   width: 100%;
   height: 100%;
   display: flex;
@@ -19,9 +23,19 @@
 .iv-step-link small {
   display: block;
 }
-.iv-step-link[aria-current="location"] {
+.iv-step-nav .iv-step-link[aria-current="location"] {
   border-color: var(--choice-ink);
   background: var(--choice-tint);
+  color: var(--choice-ink);
+  box-shadow: inset 0 -3px 0 var(--choice-ink);
+}
+.iv-step-link[aria-current="location"] .iv-step-number {
+  color: white;
+  background: var(--choice-ink);
+}
+.iv-step-link:focus-visible {
+  outline: 2px solid var(--choice-ink);
+  outline-offset: 3px;
 }
 .iv-step-link small {
   margin: 0.15rem 0 0;
@@ -40,13 +54,15 @@
   background: var(--choice-tint);
   font-variant-numeric: tabular-nums;
 }
-.iv-upload-stage {
+.iv-upload-controls {
   display: flex;
   flex-wrap: wrap;
   align-items: flex-start;
   justify-content: space-between;
   gap: 0.5rem 1rem;
-  margin-bottom: 0.85rem;
+}
+.iv-upload-stage .goal-intro {
+  margin: 1rem 0 0;
 }
 .iv-upload-stage details {
   margin: 0.25rem 0 0;
@@ -55,8 +71,13 @@
   margin: 0.4rem 0;
   padding-left: 1.3rem;
 }
-#iv-step-codebook {
-  margin-bottom: 0.85rem;
+.iv-project-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.3rem 0.75rem;
+  padding: 0.5rem 0;
 }
 #iv-step-codebook .iv-stage-actions button,
 #iv-step-codebook .iv-method-options button {
@@ -95,15 +116,28 @@
 [id^="iv-step-"] {
   scroll-margin-block-start: 0.75rem;
 }
-@media (max-width: 600px) {
+@container (max-width: 34rem) {
   .iv-step-nav ol {
-    grid-template-columns: 1fr;
     gap: 0.3rem;
   }
   .iv-step-nav .iv-step-link {
-    padding: 0.35rem 0.65rem;
+    flex-direction: column;
+    justify-content: flex-start;
+    text-align: center;
+    gap: 0.3rem;
+    padding: 0.5rem 0.25rem 0.65rem;
+  }
+  .iv-step-link strong {
+    font-size: 0.86rem;
+    line-height: 1.18;
+  }
+  .iv-step-link .iv-step-number {
+    flex: none;
+    width: 1.55rem;
+    height: 1.55rem;
   }
   .iv-step-link small {
-    display: inline;
+    font-size: 0.74rem;
+    line-height: 1.15;
   }
 }

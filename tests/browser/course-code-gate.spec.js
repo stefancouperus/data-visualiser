@@ -1,4 +1,4 @@
-import { enterResearchGoal } from "./exploration-helpers.js";
+import { enterResearchGoal, openInterviewStep } from "./exploration-helpers.js";
 import { test, expect } from "@playwright/test";
 
 const gateway = "https://tutor.example.test";
@@ -106,6 +106,7 @@ test("sign-in replaces the code prompt with the chosen extraction task and waits
   await expect(dialog.locator("[data-label]").first()).toHaveValue("Transport");
   await expect(dialog.getByLabel("Workshop course code")).toBeHidden();
   await button(dialog, "Use these labels").click();
+  await openInterviewStep(page, "codebook");
   await expect(page.locator(".iv-project-vocabulary")).toContainText(
     "Transport",
   );
@@ -202,6 +203,7 @@ test("a late sign-in reply cannot reopen the extraction task after the student c
   await (await reply).finished();
   await dialog.locator("[data-label]").first().fill("Transport");
   await button(dialog, "Use these labels").click();
+  await openInterviewStep(page, "codebook");
   await expect(page.locator(".iv-project-vocabulary")).toContainText(
     "Transport",
   );

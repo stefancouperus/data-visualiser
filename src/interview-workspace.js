@@ -1,7 +1,9 @@
 import { interviewApplication } from "./interview-application.js";
 import { questionLink, questionsForLinks } from "./interview-question-links.js";
 import {
-  interviewSteps,
+  activeInterviewSection,
+  interviewSetupPath,
+  interviewWorkspaceFrame,
   revealInterviewBookmark,
   transcriptUploadStep,
 } from "./interview-steps.js";
@@ -164,13 +166,7 @@ function codebookSetup(d, state, labels, sampleReview) {
       ) +
       "</section>";
   } else {
-    const path =
-      state.setupPath ||
-      (state.method === "book"
-        ? "deductive"
-        : state.method === "inductive"
-          ? "inductive"
-          : "");
+    const path = interviewSetupPath(state);
     const extracting = pendingCodebookExtraction(d);
     const methodButton = (key, title) =>
       b(
@@ -250,7 +246,7 @@ function codebookSetup(d, state, labels, sampleReview) {
         )
       : "";
   return (
-    '<section class="iv-stage iv-tools" id="iv-step-codebook"><h2>2. Set up your codebook</h2>' +
+    '<section class="iv-stage iv-tools" id="iv-step-codebook" aria-labelledby="iv-codebook-heading"><h2 id="iv-codebook-heading" tabindex="-1">2. Set up your codebook</h2>' +
     setup +
     list +
     (approved.length
@@ -283,17 +279,26 @@ function applyCodebookTitle(d) {
     ? "Apply codebook to interview"
     : "Apply codebook to interviews";
 }
-export function interviewScreen(d, storageStatus = "") {
-  rememberLabelAppearance(d);
+export function interviewScreen(
+  d,
+  storageStatus = "",
+  { awaitingGoal = false, uploadContent = "" } = {},
+) {
   const s = interviews(d);
-  const book = sharedBook(d);
+  const active = activeInterviewSection(d, s, awaitingGoal);
+  const shared = s.established && approvedBook(d).length > 0;
+  const frame = (panel) =>
+    interviewWorkspaceFrame(d, s, shared, active, panel, storageStatus);
+  if (active === "iv-step-upload")
+    return frame(transcriptUploadStep(d, s, uploadContent));
+  rememberLabelAppearance(d);
+  const book = active === "iv-step-codebook" ? sharedBook(d) : [];
   const activity = interviewActivity(d),
     job = jobs.get(d),
     draft = s.draft;
   const draftSources = draft ? draft.sources || [draft.source] : [];
-  const shared = s.established && approvedBook(d).length > 0;
   let reviewPanel = "";
-  if (draft) {
+  if (draft && (active === "iv-step-codebook") === !!draft.sample) {
     const ready = !job && draft.next === draft.total;
     const reviewLabel = draft.sample
       ? "Review draft labels"
@@ -319,17 +324,9 @@ export function interviewScreen(d, storageStatus = "") {
       ${job ? b("iv-stop", "Pause after this batch", "", job.stop || draft.next >= draft.total ? "disabled" : "") : ready ? b("iv-review", reviewLabel, requiresReview ? "primary iv-review-action" : "primary", requiresReview ? 'aria-describedby="iv-pending-review"' : "") : b("iv-resume", "Resume coding")}
       ${job ? "" : b("iv-discard", "Discard draft", "plain")}</section>`;
   }
-  return (
-    interviewSteps(d, s, shared) +
-    transcriptUploadStep(d, s) +
-    codebookSetup(d, s, book, draft?.sample ? reviewPanel : "") +
-    interviewApplication(d, s, {
-      shared,
-      reviewPanel: draft && !draft.sample ? reviewPanel : "",
-      storageStatus,
-      activity,
-    })
-  );
+  if (active === "iv-step-codebook")
+    return frame(codebookSetup(d, s, book, reviewPanel));
+  return frame(interviewApplication(d, s, { shared, reviewPanel, activity }));
 }
 // Every new batch operation previews its scope before any text is sent.
 function codingScope(
@@ -747,7 +744,12 @@ export async function interviewAction(act, el, d, api) {
     return;
   }
   if (act === "iv-add") return api.add();
-  if (act === "iv-establish") establish(d);
+  if (act === "iv-establish") {
+    establish(d);
+    refresh();
+    api.openApplication();
+    return;
+  }
   if (act === "iv-categories") return manageCategories(d, api, refresh);
   if (act === "iv-editbook") return manageLabels(d, api, refresh);
   if (["iv-book", "iv-enterbook", "iv-reviewbook"].includes(act)) {

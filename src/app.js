@@ -153,9 +153,9 @@ import {
   reconcileSelectionDrafts,
 } from "./selection-drafts.js";
 import {
+  activeInterviewSection,
   focusInterviewSection,
-  interviewSteps,
-  transcriptUploadStep,
+  isInterviewSection,
 } from "./interview-steps.js";
 import "./interview-steps.css";
 import { chooseFigureDownload } from "./figure-download.js";
@@ -594,7 +594,12 @@ let unlocking = false;
 
 function workflowGoalMethod() {
   const d = getData();
-  if (step === 1 && isInterview(d) && project.interviewGoalStage === "goal")
+  if (
+    step === 1 &&
+    isInterview(d) &&
+    project.interviewGoalStage === "goal" &&
+    activeInterviewSection(d, interviews(d), true) === "iv-step-upload"
+  )
     return "interview";
   if (surveySetup() && isSurveyGoalStage(project, d)) return "survey";
   return "";
@@ -871,7 +876,11 @@ function historyEntry() {
       isInterview(sourceData()) && {
         interviewStage:
           project.interviewGoalStage === "goal" ? "goal" : "coding",
-        interviewSection: interviews(sourceData()).section,
+        interviewSection: activeInterviewSection(
+          sourceData(),
+          interviews(sourceData()),
+          project.interviewGoalStage === "goal",
+        ),
         manualInterviewGoal:
           project.interviewGoalStage === "goal" && !!project.manualGoalEntry,
       }),
@@ -1458,15 +1467,21 @@ function render(figureLog) {
     )
       content += `<div id="document-codebook">${documentCodebook(d)}</div>`;
     if (step === 1 && interview) {
-      content += goalMethod
-        ? interviewSteps(d, interviews(d), false, true) +
-          transcriptUploadStep(d, interviews(d)) +
-          goalIntroScreen()
-        : goalSummary(project) +
-          interviewScreen(d, codingSaveStatus.get(project)?.message) +
-          '<details class="iv-import"><summary>Import details and source information</summary>' +
-          check(d) +
-          "</details>";
+      const awaitingGoal = project.interviewGoalStage === "goal";
+      const section = activeInterviewSection(d, interviews(d), awaitingGoal);
+      const uploadContent =
+        section !== "iv-step-upload"
+          ? ""
+          : goalMethod
+            ? goalIntroScreen()
+            : '<details class="iv-import"><summary>Import details and source information</summary>' +
+              check(d) +
+              "</details>";
+      if (!awaitingGoal) content += goalSummary(project);
+      content += interviewScreen(d, codingSaveStatus.get(project)?.message, {
+        awaitingGoal,
+        uploadContent,
+      });
     } else if (surveySetup()) {
       if (goalMethod) content += goalIntroScreen();
       else {
@@ -2060,7 +2075,13 @@ function goto(i, restorePosition, figureScreen) {
   if (!(
     step === 1 &&
     isInterview(d) &&
-    focusInterviewSection(interviews(d).section)
+    focusInterviewSection(
+      activeInterviewSection(
+        d,
+        interviews(d),
+        project.interviewGoalStage === "goal",
+      ),
+    )
   ))
     window.scrollTo(0, 0);
 }
@@ -2371,6 +2392,14 @@ function botContext(question = "", intent = "") {
     screen: get("workspace")?.querySelector("h1")?.textContent || screenName(),
     controls: workspaceControls(get("workspace")),
   };
+  if (step === 1 && isInterview(d)) {
+    const active = activeInterviewSection(
+      d,
+      interviews(d),
+      project.interviewGoalStage === "goal",
+    );
+    workspace.interviewStep = get(active)?.querySelector("h2")?.textContent;
+  }
   if (!d)
     return {
       step: "Upload",
@@ -3304,9 +3333,11 @@ async function ask(question, skill, intent = "") {
     const state = interviews(interview);
     bot = false;
     lastQuestion = "";
-    if (step !== 1) goto(1);
-    else render();
     if (state.draft) {
+      visitInterviewSection(
+        interview,
+        state.draft.sample ? "iv-step-codebook" : "iv-step-apply",
+      );
       notice("Finish the current coding review before starting another.");
       return;
     }
@@ -5091,18 +5122,44 @@ function changeInterviewLabel(d, change) {
   return changed;
 }
 function visitInterviewSection(d, id) {
-  if (getData() !== d || !focusInterviewSection(id)) return;
+  if (getData() !== d || !isInterviewSection(id)) return;
+  if (step === 1 && get(id)) {
+    focusInterviewSection(id);
+    return;
+  }
   preserveDownloadAcrossNavigation(project, () => {
     interviews(d).section = id;
   });
+  if (step !== 1) {
+    goto(1);
+    return;
+  }
+  render();
   markLocation();
-  scheduleSave();
+  focusInterviewSection(id);
+  protectDeparture(project, workspacePosition(project));
+  checkpointProject(project);
 }
 async function handleInterview(act, el, d) {
   if (act === "iv-jump") {
     visitInterviewSection(d, el.dataset.target);
     return;
   }
+  // These tasks can be opened from chat, a bot hint or an evidence reader.
+  // Show the originating stage before opening its dialogue or starting a job.
+  let section;
+  if (["iv-review", "iv-resume"].includes(act)) {
+    const draft = interviews(d).draft;
+    if (!draft) return;
+    section = draft.sample ? "iv-step-codebook" : "iv-step-apply";
+  } else if (
+    ["iv-sample", "iv-book", "iv-reviewbook", "iv-establish"].includes(act)
+  )
+    section = "iv-step-codebook";
+  else if (["iv-auto", "iv-second-look", "iv-finish"].includes(act))
+    section = "iv-step-apply";
+  if (section && (step !== 1 || !get(section)))
+    visitInterviewSection(d, section);
   const owner = project;
   const { signal } = projectSession;
   const checkpoint = () => checkpointInterview(owner, d);
@@ -5238,7 +5295,9 @@ async function action(act, el) {
       puzzleDrafts.delete(project);
       if (method === "interview") {
         project.interviewGoalStage = "ready";
-        interviews(d).section = "iv-step-codebook";
+        const state = interviews(d);
+        delete state.section;
+        state.section = activeInterviewSection(d, state);
         markLocation();
       } else {
         confirmSurveyGoal(project, d.id);
@@ -5249,6 +5308,8 @@ async function action(act, el) {
       delete project.applyBookAfterGoal;
       render();
       if (applyBook) await handleInterview("iv-auto", el, d);
+      else if (method === "interview")
+        focusInterviewSection(interviews(d).section);
       else {
         const heading = document.querySelector("#workspace h1");
         heading?.setAttribute("tabindex", "-1");
@@ -6370,7 +6431,6 @@ async function action(act, el) {
               q,
             )))
       ) {
-        if (step !== 1) goto(1);
         const s = interviews(d);
         history.push({ role: "user", content: q });
         lastQuestion = "";
@@ -6381,10 +6441,13 @@ async function action(act, el) {
             q,
           );
         const discover = !missed && requestsLabelDiscovery(q, s.established);
-        let command, reply;
+        let command, reply, adviceSection;
         if (s.draft) {
           const ready = s.draft.total > 0 && s.draft.next === s.draft.total;
           if (interviewActivity(d)) {
+            adviceSection = s.draft.sample
+              ? "iv-step-codebook"
+              : "iv-step-apply";
             reply =
               "I'm still reading the selected passages. You can close the chat and follow progress in Code interviews.";
           } else if (ready) {
@@ -6436,6 +6499,8 @@ async function action(act, el) {
             : "Choose which interviews I should check for the labels you confirmed.";
         } else if (!discover && (s.method === "book" || useBook)) {
           s.method = "book";
+          s.setupPath = "deductive";
+          adviceSection = "iv-step-codebook";
           command = /\b(?:upload|file|extract|document)\b/i.test(q)
             ? "iv-book"
             : null;
@@ -6455,8 +6520,10 @@ async function action(act, el) {
           reply =
             "This collection has only one interview. Choose Add transcripts in step 1 to include a second one, then ask me again.";
           command = null;
+          adviceSection = "iv-step-upload";
         }
         history.push({ role: "assistant", content: reply });
+        if (!command && adviceSection) visitInterviewSection(d, adviceSection);
         render();
         if (command)
           await handleInterview(

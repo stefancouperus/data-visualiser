@@ -2,6 +2,20 @@ import { button } from "./ui.js";
 import { esc } from "./chart.js";
 
 const sectionIds = ["iv-step-upload", "iv-step-codebook", "iv-step-apply"];
+export const isInterviewSection = (id) => sectionIds.includes(id);
+export function interviewSetupPath(state) {
+  if (["inductive", "deductive"].includes(state.setupPath)) return state.setupPath;
+  if (state.method === "book") return "deductive";
+  return state.method === "inductive" ? "inductive" : "";
+}
+export function activeInterviewSection(dataset, state, awaitingGoal = false) {
+  if (isInterviewSection(state.section)) return state.section;
+  if (awaitingGoal) return "iv-step-upload";
+  if (state.draft)
+    return state.draft.sample ? "iv-step-codebook" : "iv-step-apply";
+  if (dataset.coding?.bookDraft) return "iv-step-codebook";
+  return state.established ? "iv-step-apply" : "iv-step-codebook";
+}
 export function revealInterviewBookmark() {
   const reader = document.querySelector("#iv-active-transcript .iv-text");
   const selected = reader?.querySelector(".iv-selected");
@@ -12,23 +26,25 @@ export function revealInterviewBookmark() {
     reader.scrollTop += offset;
 }
 export function focusInterviewSection(id) {
-  if (!sectionIds.includes(id)) return false;
+  if (!isInterviewSection(id)) return false;
   const section = document.getElementById(id);
   const heading = section?.querySelector("h2");
   if (!heading) return false;
-  document.querySelectorAll(".iv-step-link").forEach((link) => {
-    if (link.dataset.target === id)
-      link.setAttribute("aria-current", "location");
-    else link.removeAttribute("aria-current");
-  });
   heading.tabIndex = -1;
   heading.focus({ preventScroll: true });
-  section.scrollIntoView({ block: "start" });
+  const nav = document.querySelector(".iv-step-nav");
+  if (
+    nav &&
+    (nav.getBoundingClientRect().top < 0 ||
+      nav.getBoundingClientRect().bottom > window.innerHeight)
+  ) {
+    nav.scrollIntoView({ block: "start" });
+  }
   if (id === "iv-step-apply") revealInterviewBookmark();
   return true;
 }
 
-export function interviewSteps(dataset, state, approved, awaitingGoal = false) {
+function interviewSteps(dataset, state, approved, active) {
   const count = dataset.sources.length;
   const readyDraft = state.draft && state.draft.next === state.draft.total;
   const fileDraft = dataset.coding?.bookDraft;
@@ -40,28 +56,27 @@ export function interviewSteps(dataset, state, approved, awaitingGoal = false) {
     readyDraft &&
     !state.draft.sample &&
     (state.draft.matches.length > 0 || state.draft.unresolved?.length > 0);
+  const method = interviewSetupPath(state);
+  let bookStatus;
+  if (needsBookReview) bookStatus = "Manual review required";
+  else if (fileDraft || state.draft?.sample) bookStatus = "Draft codebook";
+  else if (approved) bookStatus = "Codebook ready";
+  else if (method)
+    bookStatus = method === "deductive" ? "Deductive" : "Inductive";
+  else
+    bookStatus =
+      state.method === "imported"
+        ? "Confirm imported labels"
+        : "Choose a method";
+  let codingStatus = approved
+    ? state.done.length + " of " + count + " checked"
+    : "Codebook needed";
+  if (state.draft && !state.draft.sample) codingStatus = "Coding draft";
+  if (needsCodingReview) codingStatus = "Manual review required";
   const steps = [
     ["upload", "Upload transcripts", count + " uploaded"],
-    [
-      "codebook",
-      "Set up your codebook",
-      needsBookReview
-        ? "Manual review required"
-        : fileDraft
-          ? "Draft codebook"
-          : approved
-            ? "Codebook ready"
-            : "Choose a method",
-      needsBookReview,
-    ],
-    [
-      "apply",
-      "Apply your labels",
-      needsCodingReview
-        ? "Manual review required"
-        : state.done.length + " of " + count + " checked",
-      needsCodingReview,
-    ],
+    ["codebook", "Set up your codebook", bookStatus, needsBookReview],
+    ["apply", "Apply your labels", codingStatus, needsCodingReview],
   ];
   return `<nav class="iv-step-nav" aria-label="Interview coding steps"><ol>${steps
     .map(([key, title, status, review], i) => {
@@ -72,7 +87,7 @@ export function interviewSteps(dataset, state, approved, awaitingGoal = false) {
           "iv-jump",
           `<span class="iv-step-number" aria-hidden="true">${i + 1}</span><span><strong>${title}</strong><small${review ? ' class="iv-review-label"' : ""}>${status}</small></span>`,
           "iv-step-link",
-          `data-target="${target}" aria-label="Step ${i + 1}. ${title}" aria-description="${status}" ${state.section === target ? 'aria-current="location"' : ""} ${awaitingGoal && i > 0 ? "disabled" : 'aria-controls="' + target + '"'}`,
+          `data-target="${target}" aria-label="Step ${i + 1}. ${title}" aria-description="${status}" aria-controls="iv-active-step" ${active === target ? 'aria-current="location"' : ""}`,
         ) +
         "</li>"
       );
@@ -80,11 +95,36 @@ export function interviewSteps(dataset, state, approved, awaitingGoal = false) {
     .join("")}</ol></nav>`;
 }
 
-export function transcriptUploadStep(dataset, state) {
+export function interviewWorkspaceFrame(
+  dataset,
+  state,
+  approved,
+  active,
+  panel,
+  storageStatus,
+) {
+  return (
+    interviewSteps(dataset, state, approved, active) +
+    '<div id="iv-active-step">' +
+    panel +
+    "</div>" +
+    '<footer class="iv-project-footer"><small data-iv-storage role="status">' +
+    esc(storageStatus || "Your coding is saved in this browser.") +
+    "</small>" +
+    button("download", "Save coding project", "plain") +
+    "</footer>"
+  );
+}
+
+export function transcriptUploadStep(dataset, state, content) {
   const n = dataset.sources.length;
+  const draftStep = state.draft?.sample ? "iv-step-codebook" : "iv-step-apply";
   return `<section class="iv-stage iv-upload-stage" id="iv-step-upload" aria-labelledby="iv-upload-heading">
-    <div><h2 id="iv-upload-heading" tabindex="-1">1. Upload interview transcripts</h2>
+    <div class="iv-upload-controls"><div><h2 id="iv-upload-heading" tabindex="-1">1. Upload interview transcripts</h2>
     <details data-chart-options="iv-uploaded-transcripts"><summary>${n} ${n === 1 ? "transcript" : "transcripts"} in this project</summary><ul>${dataset.sources.map((name) => "<li>" + esc(name) + "</li>").join("")}</ul></details></div>
     ${button("iv-add", "Add transcripts", "", state.draft ? 'disabled title="Finish or discard the current bot draft to add transcripts."' : 'title="Add one or more files, or a transcript folder"')}
+    </div>
+    ${state.draft ? "<p>Finish the current bot draft before adding transcripts. " + button("iv-jump", "Go to the draft", "plain", 'data-target="' + draftStep + '"') + "</p>" : ""}
+    ${content || ""}
     </section>`;
 }

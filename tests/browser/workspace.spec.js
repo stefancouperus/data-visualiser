@@ -1,5 +1,6 @@
 import {
   enterResearchGoal,
+  openInterviewStep,
   selectSurveyQuestions,
   openSurveyImportSettings,
 } from "./exploration-helpers.js";
@@ -23,8 +24,10 @@ async function upload(page, route, name, data) {
 async function finishInterviews(page) {
   if (await page.locator(".goal-intro").isVisible())
     await enterResearchGoal(page);
+  await openInterviewStep(page, "codebook");
   const importedLabels = page.locator('[data-act="iv-establish"]');
   if (await importedLabels.isVisible()) await importedLabels.click();
+  await openInterviewStep(page, "apply");
   while (
     await page
       .getByRole("button", {
@@ -47,6 +50,11 @@ async function finishInterviews(page) {
     .getByRole("button", { name: "Coding complete · explore themes" })
     .click();
 }
+async function seeInterviewImportDetails(page) {
+  await openInterviewStep(page, "upload");
+  await expand(page, "Import details and source information");
+}
+
 async function expand(page, name, root = page) {
   const summary = root.locator("summary").filter({ hasText: name }).first();
   if (!(await summary.evaluate((el) => el.parentElement.open)))
@@ -113,13 +121,17 @@ test("Word comments and highlights map to the same source passage", async ({
   await page.getByLabel("colour: yellow").fill("Time");
   await page.getByRole("button", { name: "Continue" }).click();
   await enterResearchGoal(page);
+  await seeInterviewImportDetails(page);
   await expect(page.getByRole("main")).toContainText("1 passages");
   await expect(page.locator("main .scroll")).toContainText("Time");
   await expect(page.locator("main .scroll")).toContainText("Work");
+  await openInterviewStep(page, "codebook");
   await page.locator('[data-act="iv-establish"]').click();
+  await openInterviewStep(page, "codebook");
   await page.getByRole("button", { name: "Manage labels", exact: true }).click();
   await page.getByLabel("Label name").fill("Barriers");
   await page.getByRole("button", { name: "Save label", exact: true }).click();
+  await openInterviewStep(page, "apply");
   await page.getByRole("button", { name: "Code manually", exact: true }).click();
   await page.getByRole("checkbox", { name: "Barriers", exact: true }).check();
   await page.getByRole("button", { name: "Save passage coding" }).click();
@@ -151,6 +163,7 @@ test("ordinary overlapping Word comments stay on one original passage through co
   await btn("Continue").click();
   await btn("Continue").click();
   await enterResearchGoal(page);
+  await openInterviewStep(page, "apply");
   await expect(page.locator(".iv-passage")).toHaveCount(2);
   const paragraphs = page.locator(".iv-passage [data-iv-text]");
   await expect(paragraphs.first()).toHaveText("We need access and support.");
@@ -207,6 +220,7 @@ test("Taguette all-highlights export keeps source and joint labels", async ({
     zipSync({ "word/document.xml": strToU8(xml) }),
   );
   await enterResearchGoal(page);
+  await seeInterviewImportDetails(page);
   await expect(page.locator("main .scroll")).toContainText("Interview 2");
   await expect(page.locator("main .scroll")).toContainText("Work; Time");
 });
@@ -228,6 +242,7 @@ test("spreadsheet source mapping imports coded excerpts", async ({ page }) => {
   await page.getByRole("button", { name: "Continue", exact: true }).click();
   await page.getByRole("button", { name: "Continue", exact: true }).click();
   await enterResearchGoal(page);
+  await seeInterviewImportDetails(page);
   await expect(page.locator("main .scroll")).toContainText("Time; Work");
   await expect(page.locator("main .scroll")).toContainText("Planning");
 });
@@ -1462,6 +1477,7 @@ test("spreadsheet interviews apply only marker values confirmed for each project
   await page.getByLabel("FOUND", { exact: true }).check();
   await btn("Continue").click();
   await enterResearchGoal(page);
+  await seeInterviewImportDetails(page);
   const rows = page.locator("main table tr");
   await expect(rows.filter({ hasText: "Order pending" })).toContainText(
     "Supply delay",
@@ -1720,6 +1736,7 @@ test("a partial Word highlight preserves surrounding text and repeated unmarked 
   await btn("Continue").click();
   const cells = page.locator("main table tbody tr");
   await enterResearchGoal(page);
+  await seeInterviewImportDetails(page);
   await expect(cells).toHaveCount(2);
   expect(await cells.locator("td:nth-child(2)").allTextContents()).toEqual([
     "Before delayed after.",
@@ -1729,6 +1746,7 @@ test("a partial Word highlight preserves surrounding text and repeated unmarked 
     "Timing",
     "",
   ]);
+  await openInterviewStep(page, "apply");
   await expect(page.locator(".iv-text mark")).toHaveText("delayed");
   await finishInterviews(page);
   await page
@@ -2062,6 +2080,7 @@ test("two interviews share an approved inductive codebook, resume a bot draft an
   await expect(btn("Code with the bot")).toBeEnabled();
   await btn("Mark this interview as checked").click();
   await btn("Mark as checked").click();
+  await openInterviewStep(page, "upload");
   await btn("Add transcripts").click();
   const picker = page.waitForEvent("filechooser");
   await btn("Choose files").click();
@@ -2076,6 +2095,7 @@ test("two interviews share an approved inductive codebook, resume a bot draft an
         .join("\n"),
     ),
   });
+  await openInterviewStep(page, "apply");
   await expect(page.locator(".iv-progress")).toContainText("1 of 2");
   await btn("Code with the bot").click();
   await btn("Send to bot for coding").click();
@@ -2165,7 +2185,9 @@ test("deductive interview codebook upload, review, whole-transcript matching and
   await page.locator("[data-label]").fill("Fare cost");
   await btn("Use these labels").click();
   await expect(page.getByRole("dialog")).not.toBeVisible();
+  await openInterviewStep(page, "codebook");
   await expect(page.locator(".iv-legend")).toContainText("Fare cost");
+  await openInterviewStep(page, "apply");
   await expect(btn("Code manually")).toBeEnabled();
   await btn("Code with the bot").click();
   await btn("Send to bot for coding").click();

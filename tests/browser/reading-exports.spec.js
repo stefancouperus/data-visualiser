@@ -1,4 +1,4 @@
-import { enterResearchGoal } from "./exploration-helpers.js";
+import { enterResearchGoal, openInterviewStep } from "./exploration-helpers.js";
 import { backupContents } from "./backup-helpers.js";
 import { test, expect } from "@playwright/test";
 import { mkdir, writeFile } from "node:fs/promises";
@@ -32,13 +32,16 @@ test("a transcript folder can be imported, expanded with another folder, and sha
   await expect(page.getByRole("dialog")).toContainText("1 other file");
   await button("Import transcripts").click();
   await enterResearchGoal(page);
+  await openInterviewStep(page, "apply");
   await expect(page.getByText("0 of 2 interviews checked")).toBeVisible();
+  await openInterviewStep(page, "upload");
   await button("Add transcripts").click();
   await page.getByLabel("What are you adding?").selectOption("folder-text");
   const next = page.waitForEvent("filechooser");
   await button("Choose files").click();
   await (await next).setFiles(extra);
   await button("Import transcripts").click();
+  await openInterviewStep(page, "apply");
   await expect(page.getByText("0 of 3 interviews checked")).toBeVisible();
   await button("Download coded interviews (.docx)").click();
   await page.getByLabel("Which interviews?").selectOption("all");
@@ -107,6 +110,7 @@ test("a shared coloured Word interview reopens with overlapping comment labels a
   await button("Continue").click();
   await button("Continue").click();
   await enterResearchGoal(page);
+  await openInterviewStep(page, "apply");
   await expect(page.locator(".iv-text")).toContainText("the bus to work");
   const save = page.waitForEvent("download");
   await button("Save coding project").click();
@@ -182,6 +186,7 @@ for (const legacy of [false, true])
       ).toHaveValue("Mode; transport");
       await button("Continue").click();
       await enterResearchGoal(page);
+      await openInterviewStep(page, "apply");
       await expect(
         page
           .locator(".iv-passage")
@@ -256,6 +261,7 @@ for (const legacy of [false, true]) {
       await button("Continue").click();
       await button("Continue").click();
       await enterResearchGoal(page);
+      await openInterviewStep(page, "apply");
       await expect(page.locator(".iv-paper")).toContainText(
         (legacy ? 2 : 3) + " of 4 passages included for coding",
       );

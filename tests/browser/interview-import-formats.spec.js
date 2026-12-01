@@ -1,4 +1,4 @@
-import { enterResearchGoal } from "./exploration-helpers.js";
+import { enterResearchGoal, openInterviewStep } from "./exploration-helpers.js";
 import { test, expect } from "@playwright/test";
 import { zipSync, strToU8 } from "fflate";
 import { backupContents } from "./backup-helpers.js";
@@ -55,6 +55,7 @@ for (const add of [false, true]) {
         textFile("Earlier.txt", "A separate conversation."),
       ]);
       await enterResearchGoal(page);
+  await openInterviewStep(page, "upload");
       await button(page, "Add transcripts").click();
       await page.getByLabel("What are you adding?").selectOption("coded");
       await chooseFiles(page, "Choose files", [tagFile, wordFile]);

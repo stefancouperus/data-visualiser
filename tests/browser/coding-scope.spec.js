@@ -1,3 +1,4 @@
+import { openInterviewStep } from "./exploration-helpers.js";
 import { backupContents } from "./backup-helpers.js";
 import { test, expect } from "@playwright/test";
 import { fresh } from "../../src/project.js";
@@ -52,7 +53,9 @@ async function open(page, project) {
     mimeType: "application/json",
     buffer: Buffer.from(JSON.stringify(project)),
   });
-  await expect(page.locator(".iv-progress")).toBeVisible();
+  await expect(
+    page.getByRole("navigation", { name: "Interview coding steps" }),
+  ).toBeVisible();
 }
 
 async function save(page) {
@@ -100,6 +103,7 @@ async function recordBot(page, { failSecond = false } = {}) {
 }
 
 async function choose(page, action, scope, selected = []) {
+  await openInterviewStep(page, action === "iv-sample" ? "codebook" : "apply");
   if (action === "iv-sample")
     await button(page, "Develop labels from passages (inductive)").click();
   await page.locator(`[data-act=${action}]`).click();
@@ -193,6 +197,7 @@ test("reopening an unsent whole-collection sample after an upload leaves the add
   await open(page, project(samples, false));
   await choose(page, "iv-sample", "all");
   await button(page.getByRole("dialog"), "Close").click();
+  await openInterviewStep(page, "upload");
   await button(page, "Add transcripts").click();
   const picking = page.waitForEvent("filechooser");
   await button(page.getByRole("dialog"), "Choose files").click();
@@ -203,10 +208,12 @@ test("reopening an unsent whole-collection sample after an upload leaves the add
     mimeType: "text/plain",
     buffer: Buffer.from("The bus arrived early."),
   });
+  await openInterviewStep(page, "apply");
   await page
     .locator("[data-act=iv-source]")
     .filter({ hasText: "North" })
     .click();
+  await openInterviewStep(page, "codebook");
   await button(page, "Data bot suggests labels").click();
   const dialog = page.getByRole("dialog");
   await expect(page.locator("#iv-scope")).toHaveValue("selected");
@@ -258,6 +265,7 @@ test("one confirmed question scopes two interviews even when questions are withh
     return route.fulfill({ json: { answer: JSON.stringify({ suggestions }) } });
   });
   await open(page, saved);
+  await openInterviewStep(page, "codebook");
   await button(page, "Link questions to categories").click();
   await page.locator("#iv-link-question").selectOption({ label: question });
   await expect(page.locator("#iv-link-count")).toContainText(
@@ -404,7 +412,9 @@ test("an all-interview draft reopens at the failed batch and keeps its original 
   await choose(page, "iv-auto", "all");
   await submit(page);
   await expect(button(page, "Resume coding")).toBeVisible();
+  await openInterviewStep(page, "upload");
   await expect(button(page, "Add transcripts")).toBeDisabled();
+  await openInterviewStep(page, "apply");
   const portable = await save(page);
   const saved = portable.datasets[0];
   expect(saved.interviews.draft.next).toBe(1);
@@ -646,6 +656,7 @@ test("students can customise label colours and organise labels into named catego
   page,
 }) => {
   await open(page, project({ Case: [fare, waits] }));
+  await openInterviewStep(page, "codebook");
   const colours = () =>
     page
       .locator(".iv-project-vocabulary .iv-chip")

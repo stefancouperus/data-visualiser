@@ -47,7 +47,8 @@ jobs:
           bot-onboarding.spec.js interview-theme-comparison.spec.js
           project-autosave.spec.js reading-exports.spec.js
           navigation-roundtrip.spec.js selection-navigation.spec.js
-          interview-workflow-steps.spec.js figure-resume.spec.js
+          interview-workflow-steps.spec.js interview-step-panels.spec.js
+          interview-step-shortcuts.spec.js figure-resume.spec.js
   deploy:
     needs: [build, firefox]
     runs-on: ubuntu-latest

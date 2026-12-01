@@ -1,5 +1,6 @@
 import {
   enterResearchGoal,
+  openInterviewStep,
   selectSurveyQuestions,
 } from "./exploration-helpers.js";
 import { test, expect } from "@playwright/test";
@@ -80,5 +81,6 @@ test("on a narrow screen, the long codebook scrolls independently of its approva
   await expect(button(footer, "Close")).toBeInViewport();
   await button(footer, "Use these labels").click();
   await expect(dialog).toHaveCount(0);
+  await openInterviewStep(page, "codebook");
   await expect(page.locator(".iv-project-vocabulary")).toContainText("Label 9");
 });

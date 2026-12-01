@@ -27,3 +27,9 @@ export async function openSurveyImportSettings(page) {
   if (!(await summary.evaluate((node) => node.closest("details").open)))
     await summary.click();
 }
+
+// Select the same numbered navigation control a student would use.
+export async function openInterviewStep(page, step) {
+  const tabs = page.getByRole("navigation", { name: "Interview coding steps" });
+  await tabs.locator('[data-target="iv-step-' + step + '"]').click();
+}

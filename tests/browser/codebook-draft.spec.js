@@ -1,4 +1,4 @@
-import { enterResearchGoal } from "./exploration-helpers.js";
+import { enterResearchGoal, openInterviewStep } from "./exploration-helpers.js";
 import { backupContents, openBackup } from "./backup-helpers.js";
 import { test, expect } from "@playwright/test";
 
@@ -97,6 +97,7 @@ test("extraction finishes after closing, drafts survive recovery and approval ex
   );
   await button(page, "Use these labels").click();
   await expect(page.getByRole("dialog")).toBeHidden();
+  await openInterviewStep(page, "codebook");
   await expect(sidebar).toContainText("Approved project labels");
   const approved = (await savedProject(page)).datasets[0].coding;
   expect(approved.book.map((e) => e.label)).toEqual(["Delay", "Cost"]);

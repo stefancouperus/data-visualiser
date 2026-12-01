@@ -1,4 +1,4 @@
-import { enterResearchGoal } from "./exploration-helpers.js";
+import { enterResearchGoal, openInterviewStep } from "./exploration-helpers.js";
 import { backupContents } from "./backup-helpers.js";
 import { test, expect } from "@playwright/test";
 import { fresh } from "../../src/project.js";
@@ -16,7 +16,9 @@ async function importFiles(page, files, button) {
   await page.getByRole("button", { name: button }).click();
   await (await chooser).setFiles(files);
   if (button !== "Open a saved project") await enterResearchGoal(page);
-  await expect(page.locator(".iv-paper")).toBeVisible();
+  await expect(
+    page.getByRole("navigation", { name: "Interview coding steps" }),
+  ).toBeVisible();
 }
 async function openProject(page, project) {
   await importFiles(
@@ -59,6 +61,7 @@ function example() {
   };
 }
 async function manage(page, label) {
+  await openInterviewStep(page, "codebook");
   await page.locator("[data-act=iv-editbook]").click();
   const picker = page.locator("#iv-label-choice");
   if (label) await picker.selectOption({ label });
@@ -140,7 +143,9 @@ test("code a repeated quotation without a bot, revise its labels, and reopen the
   await page.locator("[data-definition]").nth(1).fill("Returning to a queue");
   await btn(page, "Use these labels").click();
   await expect(btn(page, "Code manually")).toBeEnabled();
+  await openInterviewStep(page, "codebook");
   await expect(page.locator(".iv-legend")).toContainText("Queue");
+  await openInterviewStep(page, "apply");
   const quote = "I waited",
     start = repeated.lastIndexOf(quote);
   await markWords(page, 0, start, 0, start + quote.length);
@@ -188,6 +193,7 @@ test("code a repeated quotation without a bot, revise its labels, and reopen the
     codes: ["Repeated delay"],
   });
   await openProject(page, saved);
+  await openInterviewStep(page, "apply");
   await page
     .locator(
       `[data-act=iv-excerpt][data-id="${first.parent}"][data-start="${start}"]`,
@@ -204,6 +210,7 @@ test("code a repeated quotation without a bot, revise its labels, and reopen the
     other,
     repeated,
   ]);
+  await openInterviewStep(page, "codebook");
   await expect(page.locator(".iv-legend")).toContainText("Repeated delay");
   expect(network).toEqual([]);
 });
@@ -252,6 +259,7 @@ test("renaming and removing a bot or imported label updates every interview and 
   expect(updated.passages.flatMap((p) => p.codingEvidence || [])).toEqual([]);
   expect(saved.savedVisuals[0].view.x).not.toBe("Waiting");
   await openProject(page, saved);
+  await openInterviewStep(page, "codebook");
   await expect(page.locator(".iv-legend")).not.toContainText("Waiting");
   await expect(page.locator(".iv-legend")).toContainText("Cancellation");
 });
@@ -292,6 +300,7 @@ test("manual edits during a saved bot draft survive its review and the next proj
   await openProject(page, project);
   await manage(page, "Delay");
   await saveLabel(page, "Queue time", "A wait for transport");
+  await openInterviewStep(page, "apply");
   await page
     .locator("[data-act=iv-select]")
     .filter({ hasText: "Passage 1" })
@@ -358,6 +367,7 @@ test("adding a namesake through Manage labels keeps earlier coding on its origin
   const meeting = approved.find((entry) => entry.category === "Meetings").label;
   expect(meeting).not.toBe(newsletter);
   await openProject(page, stored);
+  await openInterviewStep(page, "apply");
   await btn(page, "Passage 1").click();
   await btn(page, "Code manually").click();
   await expect(
@@ -487,6 +497,7 @@ test("a student's edit during a live request survives resuming the same batch", 
     await expect(btn(page, "Pause after this batch")).toBeVisible();
     await manage(page, "Delay");
     await saveLabel(page, "Waiting", "A wait for transport");
+    await openInterviewStep(page, "apply");
     await page.locator("[data-act=iv-select]").nth(1).click();
     await page.locator("[data-act=iv-manual]").click();
     await dialog(page)

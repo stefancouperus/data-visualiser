@@ -3,10 +3,12 @@ import { newView } from "../../src/analysis.js";
 import { corpus, makeTable, texts } from "../../src/import.js";
 import { fresh } from "../../src/project.js";
 import { backupContents, openBackup } from "./backup-helpers.js";
+import { openInterviewStep } from "./exploration-helpers.js";
 
 const button = (page, name) => page.getByRole("button", { name, exact: true });
 async function reviewMatches(page) {
   await button(page, "Code interviews").click();
+  await openInterviewStep(page, "upload");
   await page
     .getByText("Import details and source information", { exact: true })
     .click();

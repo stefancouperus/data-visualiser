@@ -1,3 +1,4 @@
+import { openInterviewStep } from "./exploration-helpers.js";
 import { test, expect } from "@playwright/test";
 import { corpus, texts } from "../../src/import.js";
 import { establish } from "../../src/interviews.js";
@@ -30,6 +31,7 @@ test("students can enter later question wording, change its category and remove 
     mimeType: "application/json",
     buffer: Buffer.from(JSON.stringify(project)),
   });
+  await openInterviewStep(page, "codebook");
   const manage = page.getByRole("button", {
     name: "Link questions to categories",
   });

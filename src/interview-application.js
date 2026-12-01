@@ -8,7 +8,7 @@ import { button } from "./ui.js";
 export function interviewApplication(
   d,
   state,
-  { shared, reviewPanel, storageStatus, activity },
+  { shared, reviewPanel, activity },
 ) {
   const { source, draft, done } = state;
   const passages = d.passages.filter((p) => p.source === source);
@@ -95,8 +95,7 @@ export function interviewApplication(
     <div class="iv-grid iv-reading-grid">
       <aside class="iv-side" aria-labelledby="iv-sources-heading"><h3 id="iv-sources-heading">Interviews</h3>
         <div class="iv-source-list" role="group" aria-labelledby="iv-sources-heading">${list}</div>
-        <small data-iv-storage role="status">${esc(storageStatus || "Your coding is saved in this browser.")}</small>
-        <div class="iv-file-actions">${button("download", "Save coding project", "plain")} ${button("codedword", "Download coded interviews (.docx)", "plain")}</div>
+        <div class="iv-file-actions">${button("codedword", "Download coded interviews (.docx)", "plain")}</div>
       </aside>
       <section id="iv-active-transcript" class="iv-paper" aria-labelledby="iv-source-heading"><header>
         <small>${partial ? "Imported passages" : "Transcript"}</small>
