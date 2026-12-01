@@ -76,6 +76,67 @@ test("course unlock is required and transient upstream failure uses Qwen with th
   assert.equal(calls[0].response_format, undefined);
 });
 
+test("chart readings constrain each model choice to the calculated options in that panel", async (t) => {
+  const { token } = await (
+    await worker.fetch(req("/session", { code: env.COURSE_CODE }), env)
+  ).json();
+  t.mock.method(globalThis, "fetch", async (_, { body }) => {
+    const payload = JSON.parse(body);
+    const { schema, strict } = payload.response_format.json_schema;
+    assert.equal(strict, true);
+    assert.deepEqual(schema.properties.action.enum, ["caption"]);
+    assert.deepEqual(
+      schema.properties.readingChoices.properties.left.enum,
+      [0],
+    );
+    assert.deepEqual(
+      schema.properties.readingChoices.properties.right.enum,
+      [0, 1],
+    );
+    assert.deepEqual(schema.properties.readingChoices.required, [
+      "left",
+      "right",
+    ]);
+    return Response.json({
+      choices: [
+        {
+          message: {
+            content: JSON.stringify({
+              action: "caption",
+              readingChoices: { left: 0, right: 1 },
+            }),
+          },
+        },
+      ],
+    });
+  });
+  const ask = (chartReadings) =>
+    worker.fetch(
+      req(
+        "/ask",
+        {
+          skill: "recommend",
+          question: "Write a caption",
+          context: { requestedOutput: "caption", chartReadings },
+        },
+        token,
+      ),
+      env,
+    );
+  const left = { panel: "left", options: ["Two responses."] };
+  assert.equal(
+    (
+      await ask([
+        left,
+        { panel: "right", options: ["Half agreed.", "One of two."] },
+      ])
+    ).status,
+    200,
+  );
+  assert.equal((await ask([left, left])).status, 400);
+  assert.equal((await ask([null])).status, 400);
+});
+
 test("codebook requests pass grouped entries through intact and reject a truncated draft", async (t) => {
   const { token } = await (
     await worker.fetch(req("/session", { code: env.COURSE_CODE }), env)

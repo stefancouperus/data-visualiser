@@ -71,6 +71,10 @@ test("a student can revisit the variable shortlist, choose a data preview, and f
   await action(page, "Compare two views").click();
   await expect(page.locator("#graphic1 svg")).toBeVisible();
   await page.goBack();
-  await expect(action(page, "Edit visual")).toBeVisible();
   await expect(page.locator("#graphic1")).toHaveCount(0);
+  await expect(
+    page.getByRole("heading", { name: "Fine-tune your figure" }),
+  ).toBeVisible();
+  await expect(action(page, "Edit visual")).toBeVisible();
+  await expect(page.locator("#graphic0")).toContainText("Train");
 });

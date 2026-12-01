@@ -22,6 +22,46 @@ const skills = {
 const gateway = "https://llm.k8s.rug.nl/v1/chat/completions";
 const models = ["gemma-26B-MoE", "Qwen3.6-35B-A3B-AWQ-4bit"];
 
+function chartReadingFormat(panels, intent) {
+  if (!Array.isArray(panels) || panels.length < 1 || panels.length > 2) return;
+  const choices = {};
+  for (const view of panels) {
+    const { panel, options } = view || {};
+    if (
+      !["left", "right"].includes(panel) ||
+      Object.hasOwn(choices, panel) ||
+      !Array.isArray(options) ||
+      !options.length
+    )
+      return;
+    choices[panel] = { type: "integer", enum: options.map((_, i) => i) };
+  }
+  return {
+    type: "json_schema",
+    json_schema: {
+      name: "verified_chart_reading",
+      strict: true,
+      schema: {
+        type: "object",
+        properties: {
+          action: {
+            type: "string",
+            enum: [intent === "caption" ? "caption" : "answer"],
+          },
+          readingChoices: {
+            type: "object",
+            properties: choices,
+            required: Object.keys(choices),
+            additionalProperties: false,
+          },
+        },
+        required: ["action", "readingChoices"],
+        additionalProperties: false,
+      },
+    },
+  };
+}
+
 function verificationFormat(ids) {
   return {
     type: "json_schema",
@@ -178,6 +218,17 @@ export default {
           });
         verification = verificationFormat(candidates.map((c) => c.id));
       }
+      let responseFormat = verification;
+      if (data.skill === "codebook")
+        responseFormat = codebookFormat(data.context);
+      if (data.skill === "recommend" && data.context?.chartReadings) {
+        responseFormat = chartReadingFormat(
+          data.context.chartReadings,
+          data.context.requestedOutput,
+        );
+        if (!responseFormat)
+          return reply(400, { error: "Choose a displayed chart to read." });
+      }
       const messages = [
         {
           role: "system",
@@ -217,11 +268,8 @@ export default {
             body: JSON.stringify({
               model,
               messages,
-              temperature: data.skill === "codebook" || verification ? 0 : 0.3,
-              ...(verification && { response_format: verification }),
-              ...(data.skill === "codebook" && {
-                response_format: codebookFormat(data.context),
-              }),
+              temperature: responseFormat ? 0 : 0.3,
+              ...(responseFormat && { response_format: responseFormat }),
               max_tokens:
                 data.skill === "codebook"
                   ? 6000
