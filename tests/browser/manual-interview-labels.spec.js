@@ -668,3 +668,29 @@ test("the application panel changes transcripts with its keyboard-accessible int
     paper.getByRole("heading", { name: "North", exact: true }),
   ).toBeVisible();
 });
+
+test("switching away and resuming a project preserves the last selected passage of each interview", async ({
+  page,
+}) => {
+  const project = example();
+  project.datasets[0].passages.push(
+    ...texts("East", ["My ticket was expensive."]),
+  );
+  await openProject(page, project);
+  const select = page.locator("[data-act=iv-select]");
+  const selected = page.locator(".iv-selected");
+  const north = page.getByRole("button", { name: /North.*To check/ });
+  const east = page.getByRole("button", { name: /East.*To check/ });
+  await select.nth(1).click();
+  await expect(selected).toContainText(other);
+  await east.click();
+  await select.nth(1).click();
+  await expect(selected).toContainText("My ticket was expensive.");
+  await north.click();
+  await expect(selected).toContainText(other);
+  await btn(page, "Data visualiser home").click();
+  await btn(page, "Resume coding project").click();
+  await expect(selected).toContainText(other);
+  await east.click();
+  await expect(selected).toContainText("My ticket was expensive.");
+});

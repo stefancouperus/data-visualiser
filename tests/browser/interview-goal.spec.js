@@ -107,3 +107,26 @@ test("a written document can become an interview project and continue to coding 
   await expect(page.locator(".iv-paper")).toContainText("Yesterday I missed");
   await expect(button(page, "Add research goal")).toBeVisible();
 });
+
+test("browser Back and Forward revisit the interview goal and coding with the student's method and passages intact", async ({
+  page,
+}) => {
+  await uploadInterview(page);
+  await button(page, "Continue without the bot").click();
+  await page.locator("#workflow-goal").fill(goal);
+  await button(page, "Continue to coding").click();
+  await button(page, "Develop labels from passages (inductive)").click();
+  await page.locator("[data-act=iv-select]").nth(1).click();
+
+  await page.goBack();
+  await expect(page.locator("#workflow-goal")).toHaveValue(goal);
+  await page.goForward();
+  await expect(button(page, "Enter labels manually")).toBeVisible();
+  await expect(page.locator(".iv-selected")).toContainText("I try to cycle");
+
+  await button(page, "Save and export").click();
+  await page.goBack();
+  await expect(page.locator(".iv-selected")).toContainText("I try to cycle");
+  await page.goBack();
+  await expect(page.locator("#workflow-goal")).toHaveValue(goal);
+});

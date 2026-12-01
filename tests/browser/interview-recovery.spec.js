@@ -69,7 +69,6 @@ test("interview recovery checkpoints a failed batch, reviewer decisions and manu
   await expect(button(page, "Resume coding")).toBeVisible();
   await expect(page.locator(".iv-review")).toContainText("1 of 2");
   await page.reload();
-  await button(page, "Resume coding project").click();
   await button(page, "Resume coding").click();
   await button(page, "Send to bot for coding").click();
   await button(page, "Review suggested coding").click();
@@ -89,7 +88,7 @@ test("interview recovery checkpoints a failed batch, reviewer decisions and manu
   for await (const c of await (await download).createReadStream())
     bytes.push(c);
   const portable = backupContents(Buffer.concat(bytes));
-  await page.reload();
+  await page.goto("/");
   await openBackup(page, Buffer.concat(bytes));
   await button(page, "Review suggested coding").click();
   await expect(page.locator("[name=iv-match]").nth(1)).not.toBeChecked();
@@ -115,7 +114,7 @@ test("interview recovery checkpoints a failed batch, reviewer decisions and manu
   }
   await button(page, "Apply reviewed coding").click();
   await expect(page.getByRole("dialog")).not.toBeVisible();
-  await page.reload();
+  await page.goto("/");
   // Reopening the ZIP created a separate working copy. Home also retains the
   // original pre-application draft.
   const latest = page
@@ -185,7 +184,7 @@ test("two tabs editing one recovery revision preserve both versions", async ({
   await button(other, "Resume coding project").click();
   await edit(page, 1, "Fares");
   await edit(other, 2, "Delays");
-  await page.reload();
+  await page.goto("/");
   await expect(button(page, "Resume coding project")).toHaveCount(2);
   const ids = await button(page, "Resume coding project").evaluateAll(
     (buttons) => buttons.map((button) => button.dataset.copy),

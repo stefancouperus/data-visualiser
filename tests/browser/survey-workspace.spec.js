@@ -134,7 +134,6 @@ test("changing a role on the previous shortlist redraws the figure by group", as
   await expect(page.locator("#graphic0")).toContainText("North");
   await expect(page.locator("#graphic0")).toContainText("South");
   await page.reload();
-  await button(page, "Resume project").click();
   await expect(page.locator("#graphic0 [data-survey-question]")).toHaveCount(1);
 });
 

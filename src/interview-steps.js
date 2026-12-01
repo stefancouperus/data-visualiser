@@ -1,6 +1,33 @@
 import { button } from "./ui.js";
 import { esc } from "./chart.js";
 
+const sectionIds = ["iv-step-upload", "iv-step-codebook", "iv-step-apply"];
+export function revealInterviewBookmark() {
+  const reader = document.querySelector("#iv-active-transcript .iv-text");
+  const selected = reader?.querySelector(".iv-selected");
+  if (!selected) return;
+  const offset =
+    selected.getBoundingClientRect().top - reader.getBoundingClientRect().top;
+  if (offset < 0 || offset + selected.offsetHeight > reader.clientHeight)
+    reader.scrollTop += offset;
+}
+export function focusInterviewSection(id) {
+  if (!sectionIds.includes(id)) return false;
+  const section = document.getElementById(id);
+  const heading = section?.querySelector("h2");
+  if (!heading) return false;
+  document.querySelectorAll(".iv-step-link").forEach((link) => {
+    if (link.dataset.target === id)
+      link.setAttribute("aria-current", "location");
+    else link.removeAttribute("aria-current");
+  });
+  heading.tabIndex = -1;
+  heading.focus({ preventScroll: true });
+  section.scrollIntoView({ block: "start" });
+  if (id === "iv-step-apply") revealInterviewBookmark();
+  return true;
+}
+
 export function interviewSteps(dataset, state, approved, awaitingGoal = false) {
   const count = dataset.sources.length;
   const readyDraft = state.draft && state.draft.next === state.draft.total;
@@ -45,7 +72,7 @@ export function interviewSteps(dataset, state, approved, awaitingGoal = false) {
           "iv-jump",
           `<span class="iv-step-number" aria-hidden="true">${i + 1}</span><span><strong>${title}</strong><small${review ? ' class="iv-review-label"' : ""}>${status}</small></span>`,
           "iv-step-link",
-          `data-target="${target}" aria-label="Step ${i + 1}. ${title}" aria-description="${status}" ${awaitingGoal && i > 0 ? "disabled" : 'aria-controls="' + target + '"'}`,
+          `data-target="${target}" aria-label="Step ${i + 1}. ${title}" aria-description="${status}" ${state.section === target ? 'aria-current="location"' : ""} ${awaitingGoal && i > 0 ? "disabled" : 'aria-controls="' + target + '"'}`,
         ) +
         "</li>"
       );

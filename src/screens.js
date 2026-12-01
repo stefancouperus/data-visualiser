@@ -1,3 +1,4 @@
+import { figureExportControl } from "./figure-export-controls.js";
 import { sharedSurveyScale } from "./survey-profile.js";
 import { mapSources } from "./interview-maps.js";
 import { chartPurpose, chartUnitOptions } from "./chart-purpose.js";
@@ -986,37 +987,7 @@ export function saveScreen(p) {
   const saveProject = `<section class="card save-task" aria-labelledby="save-project-heading"><h2 id="save-project-heading">Save your project</h2><p>The ZIP includes your editable data and a Word report of your work and findings. Choose <strong>Open a saved project</strong> to reopen the ZIP directly.</p><details data-chart-options="save-options"><summary>Other save options</summary><label class="tick"><input id="includeBotChat" type="checkbox" ${p.includeBotChat ? "checked" : ""}>Include full Data bot conversations</label><small>Chat is saved in this browser. Tick this box to include it in the downloaded project too.</small><div class="bar">${b("device", "Save on this device")}${b("settings", "Download settings only")}</div><small>A settings-only file requires matching datasets to be imported first.</small></details><div class="action-row step-actions">${b("download", "Download project with data", "primary")}</div>${readingDownloads(interview)}</section>`;
   const panelOptions = interview
     ? ""
-    : form(
-        "panels",
-        "Panels",
-        [
-          ["both", "Both views"],
-          ["left", "Left view"],
-          ["right", "Right view"],
-        ],
-        p.figurePanels || "left",
-      ) +
-      form("layout", "Arrangement", [
-        ["horizontal", "Side by side"],
-        ["vertical", "Stacked"],
-      ]);
-  const exportFigure = `<section class="card save-task" aria-labelledby="export-figure-heading"><h2 id="export-figure-heading">Export a figure</h2><div class="export-main">${form(
-    "figure-format",
-    "Image format",
-    [
-      ["png", "PNG image"],
-      ["svg", "SVG vector image"],
-    ],
-  )}</div><details data-chart-options="export-options"><summary>Export options</summary><div class="formgrid">${panelOptions}${form(
-    "preset",
-    "Figure size",
-    [
-      ["700", "Standard width"],
-      ["940", "Wide"],
-    ],
-  )}</div><div class="action-row">${b("copyfig", "Copy figure")}${b("caption", "Help me caption this")}</div></details><div class="action-row step-actions">${b("downloadfigure", "Download figure", "primary")}${b("previewexport", "Preview figure")}</div></section>`;
+    : figureExportControl(p, "panels") + figureExportControl(p, "layout");
+  const exportFigure = `<section class="card save-task" aria-labelledby="export-figure-heading"><h2 id="export-figure-heading">Export a figure</h2><div class="export-main">${figureExportControl(p, "format", "figure-format")}</div><details data-chart-options="export-options"><summary>Export options</summary><div class="formgrid">${panelOptions}${figureExportControl(p, "preset")}</div><div class="action-row">${b("copyfig", "Copy figure")}${b("caption", "Help me caption this")}</div></details><div class="action-row step-actions">${b("downloadfigure", "Download figure", "primary")}${b("previewexport", "Preview figure")}</div></section>`;
   return `<div class="save-tasks">${saveProject}${exportFigure}</div>${savedFigures(p, interview)}`;
-}
-function form(id, title, values, selected = values[0][0]) {
-  return `<label>${title}<select id="${id}">${opts(values, selected)}</select></label>`;
 }

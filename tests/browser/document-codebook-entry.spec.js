@@ -148,7 +148,6 @@ test("a document codebook stays visible outside the passage reader and survives 
 
   async function recover() {
     await page.reload();
-    await button(page, "Resume coding project").click();
   }
   await recover();
   await expect(panel).toContainText("Travel decisions");

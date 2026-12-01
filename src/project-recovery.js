@@ -65,6 +65,8 @@ export function downloadedContent(p) {
               ...d.interviews,
               source: undefined,
               passage: undefined,
+              readingPositions: undefined,
+              section: undefined,
             },
           }
         : d,
@@ -204,6 +206,7 @@ function snapshot(p, workspace) {
   )
     return null;
   const d = p.datasets.find((d) => d.id === p.active);
+  const previousWorkspace = copy.position ? JSON.parse(copy.position) : {};
   return (copy.latest = {
     id: copy.id,
     revision: copy.revision,
@@ -212,11 +215,12 @@ function snapshot(p, workspace) {
     seq: ++copy.seq,
     navigationOnly:
       (body === copy.committed || body === copy.navigationBody) &&
+      workspace.puzzleDraft === previousWorkspace.puzzleDraft &&
+      JSON.stringify(workspace.chatDrafts) ===
+        JSON.stringify(previousWorkspace.chatDrafts) &&
       (!workspace.selections?.length ||
         JSON.stringify(workspace.selections) ===
-          JSON.stringify(
-            copy.position && JSON.parse(copy.position).selections,
-          )),
+          JSON.stringify(previousWorkspace.selections)),
     pin: !!copy.pin,
     saved: Date.now(),
     body,

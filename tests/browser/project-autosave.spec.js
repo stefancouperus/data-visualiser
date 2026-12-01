@@ -131,14 +131,13 @@ test("a completed navigation survives a tab closing before its database write or
   await button(reopened, "Explore").click();
   await expect(reopened.locator("#graphic0 svg")).toBeVisible();
 });
-test("refresh immediately after a survey edit restores the edit from Recent projects", async ({
+test("refresh immediately after a survey edit restores the same workspace and edit", async ({
   page,
 }) => {
   await page.goto("/");
   await openSurvey(page, "Local travel");
   await savedVisual(page, "Immediate departure");
   await page.reload();
-  await button(page, "Resume project").click();
   await button(page, "Save and export").click();
   await expect(
     page.getByText("Immediate departure", { exact: true }),

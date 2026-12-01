@@ -82,7 +82,7 @@ test("extraction finishes after closing, drafts survive recovery and approval ex
   expect(draft.name).toBe("Codes.txt");
   expect(draft.entries.map((e) => e.label)).toEqual(["Delay", "Cost"]);
   expect(backup.datasets[0].coding.book).toBeUndefined();
-  await page.reload();
+  await page.goto("/");
   await openBackup(page, archive);
   await expect(sidebar).toContainText("Delay");
   await page.locator("[data-act=iv-reviewbook]").click();
@@ -249,7 +249,7 @@ test("manual categories keep a shared sublabel distinct in student coding, bot r
   }
   await button(dialog, "Close").click();
   const draft = await savedProject(page, true);
-  await page.reload();
+  await page.goto("/");
   await openBackup(page, draft);
   await button(page, "Review draft labels").click();
   await expect(groups).toHaveCount(3);
@@ -319,7 +319,7 @@ test("manual categories keep a shared sublabel distinct in student coding, bot r
   await expect(decisions.last()).toHaveValue("");
   await button(dialog, "Apply reviewed coding").click();
   const archive = await savedProject(page, true);
-  await page.reload();
+  await page.goto("/");
   await openBackup(page, archive);
   const restored = (await savedProject(page)).datasets[0];
   expect(restored.passages.map((p) => [p.text, p.codes])).toEqual([
@@ -422,7 +422,7 @@ test("category-based codebooks keep two same-named labels distinct from draft th
   await expect(sidebar).toContainText("Meetings · 1 label");
   await expect(sidebar).toContainText("Newsletters · 2 labels");
   const draft = await savedProject(page, true);
-  await page.reload();
+  await page.goto("/");
   await openBackup(page, draft);
   await page.locator("[data-act=iv-reviewbook]").click();
   await expect(categories.first().getByLabel("Category name")).toHaveValue(

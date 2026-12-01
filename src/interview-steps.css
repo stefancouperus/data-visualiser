@@ -19,6 +19,10 @@
 .iv-step-link small {
   display: block;
 }
+.iv-step-link[aria-current="location"] {
+  border-color: var(--choice-ink);
+  background: var(--choice-tint);
+}
 .iv-step-link small {
   margin: 0.15rem 0 0;
 }

@@ -1,12 +1,16 @@
+import { displayedSavedFigure } from "./saved-figure-navigation.js";
 import { esc } from "./chart.js";
 import { figureStyles, paletteFor, styleFor } from "./figure-styles.js";
 import { canSpotSurveyPatterns } from "./survey-insights.js";
 import { isInterview, canSpotInterviewPatterns } from "./interviews.js";
-import { button, formselect, icon } from "./ui.js";
+import { button, icon } from "./ui.js";
+import { figureExportControl } from "./figure-export-controls.js";
 
 // draw() fills the same chart and evidence targets used by Explore, so the
 // finished figure, its downloads and the underlying answers use the same view.
-export function figureStudio(view, i = 0, dataset) {
+export function figureStudio(project, i, dataset) {
+  const view = project.views[i];
+  const named = displayedSavedFigure(project, false);
   const panel = `data-i="${i}"`;
   const interview = isInterview(dataset);
   const patterns =
@@ -28,6 +32,7 @@ export function figureStudio(view, i = 0, dataset) {
     );
   };
   return `<div class="studio-navigation action-row">${button(interview ? "interview-back-previews" : "survey-back-previews", '<span aria-hidden="true">← </span>Back to previews', "", panel)}${interview ? button("change-interview-themes", "Change themes", "", panel) : button("choose-survey-fields", "Change questions", "", panel)}</div>
+    ${named ? '<p class="caption">Editing <strong>' + esc(named.name) + "</strong>. Changes you apply here are saved to this visual.</p>" : ""}
     <section class="survey-figure-studio plotcard" data-panel="${i}" aria-label="Figure editor">
       <div class="studio-tools" role="group" aria-label="Figure appearance">
         ${tool("editfigure", "Edit visual", "Title, notes, labels and order", icon("edit"))}
@@ -45,15 +50,7 @@ export function figureStudio(view, i = 0, dataset) {
       </div>
       <div class="studio-output">
         ${button("savevisual", icon("save") + " Save visual", "primary", panel + ' title="Save an editable copy in this project"')}
-        <div class="studio-download">${formselect(
-          "studio-format-" + i,
-          "Image format",
-          [
-            ["png", "PNG image"],
-            ["svg", "SVG vector image"],
-          ],
-          "png",
-        )}
+        <div class="studio-download">${figureExportControl(project, "format", "studio-format-" + i)}
           ${button("studio-export", "Download figure", "", panel)}
         </div>
       </div>

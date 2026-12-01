@@ -88,7 +88,7 @@ test("survey review, comparison, project save and figure export", async ({
   await page.getByLabel("Image format").selectOption("svg");
   await page.getByRole("button", { name: "Download figure" }).click();
   expect((await dl).suggestedFilename()).toContain(".svg");
-  await page.reload();
+  await page.goto("/");
   await page.getByRole("button", { name: "Resume on this device" }).click();
   await expect(page.locator("#graphic0")).toContainText("Vote");
   expect(errors).toEqual([]);
@@ -875,7 +875,7 @@ test("portable download reopens from the start screen with optional bot memory",
   await expand(page, "Other save options");
   await page.getByLabel("Include full Data bot conversations").check();
   const bytes = await save();
-  await page.reload();
+  await page.goto("/");
   const picker = page.waitForEvent("filechooser");
   await btn("Open a saved project").click();
   await (
@@ -891,7 +891,7 @@ test("portable download reopens from the start screen with optional bot memory",
   await page.locator("#question").fill("Why did we choose year earlier?");
   await btn("Send").click();
   await expect(page.locator(".chatlog")).toContainText("Earlier we discussed");
-  await page.reload();
+  await page.goto("/");
   await page.locator("#project-drop").evaluate(
     (zone, bytes) => {
       const dt = new DataTransfer();
@@ -1006,7 +1006,7 @@ test("figure styles preview the current data and survive comparison, export and 
     "PNG",
   );
   const data = await downloaded("Download project with data");
-  await page.reload();
+  await page.goto("/");
   const picked = page.waitForEvent("filechooser");
   await btn("Open a saved project").click();
   await (
@@ -1854,7 +1854,7 @@ test("review question roles, apply selections and reopen a saved visual", async 
     .click();
   await page.getByText("Other save options", { exact: true }).click();
   await page.getByRole("button", { name: "Save on this device" }).click();
-  await page.reload();
+  await page.goto("/");
   await page.getByRole("button", { name: "Resume on this device" }).click();
   await page
     .getByRole("button", { name: "Save and export", exact: true })
@@ -2086,7 +2086,7 @@ test("two interviews share an approved inductive codebook, resume a bot draft an
   const chunks = [];
   for await (const c of await (await download).createReadStream())
     chunks.push(c);
-  await page.reload();
+  await page.goto("/");
   const reopen = page.waitForEvent("filechooser");
   await btn("Open a saved project").click();
   await (

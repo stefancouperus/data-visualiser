@@ -132,6 +132,94 @@ function expected(source, text, code) {
   return { source, text, codes: [code], evidence: [{ code, quote: text }] };
 }
 
+test("an unsent bot selection reopens for its own interview and task and sends only the passages later confirmed", async ({
+  page,
+}) => {
+  const calls = await recordBot(page);
+  await open(page, project());
+  await choose(page, "iv-auto", "selected", ["North", "East"]);
+  const dialog = page.getByRole("dialog");
+  await dialog.getByText("Choose passages for this coding run").click();
+  const eastFare = dialog
+    .locator('[data-sample-source="East"]')
+    .getByRole("checkbox", { name: /fare/ });
+  await eastFare.uncheck();
+  await page.locator("#iv-focus").fill("Compare the cost of commuting.");
+  await button(dialog, "Close").click();
+  await page
+    .locator("[data-act=iv-source]")
+    .filter({ hasText: "South" })
+    .click();
+  await button(page, "Code with the bot").click();
+  await expect(page.locator("#iv-scope")).toHaveValue("current");
+  await expect(page.locator("#iv-focus")).toHaveValue("");
+  await button(dialog, "Close").click();
+  await page
+    .locator("[data-act=iv-source]")
+    .filter({ hasText: "North" })
+    .click();
+  await button(page, "Check for missed labels").click();
+  await expect(page.locator("#iv-scope")).toHaveValue("current");
+  await button(dialog, "Close").click();
+  await button(page, "Data visualiser home").click();
+  await button(page, "Resume coding project").click();
+  await button(page, "Code with the bot").click();
+  await expect(page.locator("#iv-scope")).toHaveValue("selected");
+  await expect(dialog.getByLabel("East", { exact: true })).toBeChecked();
+  await expect(page.locator("#iv-focus")).toHaveValue(
+    "Compare the cost of commuting.",
+  );
+  await dialog.getByText("Choose passages for this coding run").click();
+  await expect(eastFare).not.toBeChecked();
+  expect(calls).toEqual([]);
+  await submit(page);
+  await button(page, "Review suggested coding").click();
+  await apply(page);
+  expect(
+    calls.flatMap((c) => c.passages.map((p) => [p.source, p.text])),
+  ).toEqual([
+    ["North", fare],
+    ["North", waits],
+    ["East", waits],
+  ]);
+  await button(page, "Code with the bot").click();
+  await expect(page.locator("#iv-scope")).toHaveValue("current");
+});
+
+test("reopening an unsent whole-collection sample after an upload leaves the added interview for the student to select", async ({
+  page,
+}) => {
+  const calls = await recordBot(page);
+  await open(page, project(samples, false));
+  await choose(page, "iv-sample", "all");
+  await button(page.getByRole("dialog"), "Close").click();
+  await button(page, "Add transcripts").click();
+  const picking = page.waitForEvent("filechooser");
+  await button(page.getByRole("dialog"), "Choose files").click();
+  await (
+    await picking
+  ).setFiles({
+    name: "Arrived later.txt",
+    mimeType: "text/plain",
+    buffer: Buffer.from("The bus arrived early."),
+  });
+  await page
+    .locator("[data-act=iv-source]")
+    .filter({ hasText: "North" })
+    .click();
+  await button(page, "Data bot suggests labels").click();
+  const dialog = page.getByRole("dialog");
+  await expect(page.locator("#iv-scope")).toHaveValue("selected");
+  for (const name of Object.keys(samples))
+    await expect(dialog.getByLabel(name, { exact: true })).toBeChecked();
+  const added = dialog.getByLabel("Arrived later.txt", { exact: true });
+  await expect(added).not.toBeChecked();
+  await expect(dialog.locator("[data-sample-source]")).toHaveCount(4);
+  await added.check();
+  await expect(dialog.locator("[data-sample-source]")).toHaveCount(5);
+  expect(calls).toEqual([]);
+});
+
 test("one confirmed question scopes two interviews even when questions are withheld, while a different question stays open for review", async ({
   page,
 }) => {

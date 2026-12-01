@@ -74,6 +74,7 @@ import {
   interviewReviewComplete,
   canSpotInterviewPatterns,
   interviews,
+  selectInterviewSource,
   appendInterviews,
   sharedBook,
 } from "./interviews.js";
@@ -145,9 +146,28 @@ import { selectedInterviewMapRequest } from "./interview-maps.js";
 import { chooseInterviewMap, interviewPreviews } from "./interview-previews.js";
 import { restoreInterviewFigures } from "./interview-figures.js";
 import { figureStudio } from "./figure-studio.js";
-import { interviewSteps, transcriptUploadStep } from "./interview-steps.js";
+import {
+  changedSelectionKeys,
+  storeSelectionDrafts,
+  restoreSelectionDrafts,
+  reconcileSelectionDrafts,
+} from "./selection-drafts.js";
+import {
+  focusInterviewSection,
+  interviewSteps,
+  transcriptUploadStep,
+} from "./interview-steps.js";
 import "./interview-steps.css";
 import { chooseFigureDownload } from "./figure-download.js";
+import {
+  displayedSavedFigure,
+  hasFigureAppearance,
+  keepWorkingFigures,
+  openNamedFigure,
+  restoreWorkingFigures,
+  savedFigureTarget,
+} from "./saved-figure-navigation.js";
+import { setFigureExportControl } from "./figure-export-controls.js";
 import { surveyPreviews, drawChartThumbnails } from "./survey-previews.js";
 import {
   indicatorColumns,
@@ -482,26 +502,13 @@ let undoViews = [],
   suggestions = [],
   lastQuestion = "";
 const pendingSelections = new Map();
+const chatDrafts = new Map();
+function rememberChatDraft() {
+  if (!project.active) return;
+  if (lastQuestion) chatDrafts.set(project.active, lastQuestion);
+  else chatDrafts.delete(project.active);
+}
 let selectionConfirmed = false;
-const selectionKeys = [
-  "task",
-  "x",
-  "y",
-  "outcome",
-  "positive",
-  "predictors",
-  "interaction",
-  "items",
-  "chart",
-  "patternMode",
-  "groupBy",
-  "percentBase",
-  "profileSeries",
-  "themeUnit",
-  "sourceMeasure",
-  "filter",
-  "value",
-];
 function showPatternComparison(i, settings, logTitle) {
   const draft = pendingSelections.get(i);
   const view = draft ? draft.view : project.views[i];
@@ -529,9 +536,7 @@ function commitSelection(i) {
   const draft = pendingSelections.get(i);
   if (!draft) return;
   const current = project.views[i];
-  const changed = selectionKeys.filter(
-    (k) => JSON.stringify(draft.base[k]) !== JSON.stringify(draft.view[k]),
-  );
+  const changed = changedSelectionKeys(draft.base, draft.view);
   if (changed.length) {
     const next = { ...current };
     for (const k of changed) next[k] = draft.view[k];
@@ -569,14 +574,17 @@ const resetTutor = () => {
   chosen.clear();
   scope = [];
   suggestions = [];
-  lastQuestion = "";
+  lastQuestion = chatDrafts.get(project.active) || "";
 };
 function activate(id) {
-  pendingSelections.clear();
+  rememberChatDraft();
+  if (id !== project.active)
+    storeSelectionDrafts(sourceData(), pendingSelections);
   selectionConfirmed = false;
   undoViews = [];
   preserveDownloadAcrossNavigation(project, () => {
     switchDataset(project, id, newView);
+    restoreSelectionDrafts(sourceData(), project.views, pendingSelections);
     resetTutor();
   });
 }
@@ -780,6 +788,10 @@ const codingSaveStatus = new WeakMap();
 const lastPosition = new WeakMap();
 const saveTimers = new WeakMap();
 let restoringHistory = false;
+let historyPosition = Number.isSafeInteger(window.history.state?.position)
+  ? window.history.state.position
+  : 0;
+let returningToForm = false;
 let navigationNumber = 0;
 let sharedProjectId = "",
   displaced = false;
@@ -821,26 +833,48 @@ function yieldToOtherProject(id = deviceSlot.read()?.id) {
 function workspacePosition(p) {
   const previous = lastPosition.get(p) || {};
   if (p !== project || step === 0) return previous;
-  const selections = [...pendingSelections].filter(
-    ([, draft]) => JSON.stringify(draft.base) !== JSON.stringify(draft.view),
-  );
+  rememberChatDraft();
+  storeSelectionDrafts(sourceData(), pendingSelections);
   const position = {
     step,
+    ...(chatDrafts.size && { chatDrafts: Object.fromEntries(chatDrafts) }),
+    ...(puzzleDrafts.has(p) && { puzzleDraft: puzzleDrafts.get(p) }),
     ...(step === 3 &&
       hasFigureStudio() && {
         figureScreen: savedFigureScreen(sourceData()),
       }),
-    ...(selections.length ? { selections } : {}),
     ...(selectionConfirmed ? { selectionConfirmed: true } : {}),
   };
   lastPosition.set(p, position);
   return position;
 }
 function historyEntry() {
+  const figureScreen = [2, 3].includes(step);
+  const named =
+    figureScreen &&
+    project.namedFigure &&
+    displayedSavedFigure(project, comparing());
+  const drafts =
+    figureScreen && !named
+      ? project.views
+          .slice(0, comparing() ? 2 : 1)
+          .map((v) => v.workingFigureId || "")
+      : [];
   return {
     visualiser: true,
     id: project.datasets.length ? recoveryId(project) : "",
+    dataset: project.active || "",
     step,
+    ...(named && { namedFigure: named.key }),
+    ...(drafts.some(Boolean) && { workingFigures: drafts.join("|") }),
+    ...(step === 1 &&
+      isInterview(sourceData()) && {
+        interviewStage:
+          project.interviewGoalStage === "goal" ? "goal" : "coding",
+        interviewSection: interviews(sourceData()).section,
+        manualInterviewGoal:
+          project.interviewGoalStage === "goal" && !!project.manualGoalEntry,
+      }),
     ...(step === 3 &&
       hasFigureStudio() && {
         figureScreen: savedFigureScreen(sourceData()),
@@ -860,13 +894,24 @@ function markLocation(replace = false) {
   if (
     old?.visualiser &&
     old.id === next.id &&
+    old.dataset === next.dataset &&
     old.step === next.step &&
+    old.interviewStage === next.interviewStage &&
+    old.interviewSection === next.interviewSection &&
+    old.manualInterviewGoal === next.manualInterviewGoal &&
     old.figureScreen === next.figureScreen &&
+    old.namedFigure === next.namedFigure &&
+    old.workingFigures === next.workingFigures &&
     old.survey === next.survey &&
     old.surveyStage === next.surveyStage
   )
     return;
-  browser[replace || !old?.visualiser ? "replaceState" : "pushState"](next, "");
+  const replaceEntry = replace || !old?.visualiser;
+  if (!replaceEntry) historyPosition++;
+  browser[replaceEntry ? "replaceState" : "pushState"](
+    { ...next, position: historyPosition },
+    "",
+  );
 }
 function saveMessage(p, state) {
   if (project !== p || codingSaveStatus.get(p) !== state) return;
@@ -980,7 +1025,17 @@ function protectOpenProject() {
   return protectDeparture(project, workspacePosition(project));
 }
 window.addEventListener("beforeunload", (event) => {
-  if (!protectOpenProject()) {
+  const saved = protectOpenProject();
+  const form = get("dialog").open && get("modalform");
+  const unfinished =
+    form &&
+    (form.hasUnappliedFigureEdits?.() ||
+      [
+        ...form.querySelectorAll(
+          "#visual-name, #compname, #compnote, #finding-text, #research-focus",
+        ),
+      ].some((field) => field.value !== field.defaultValue));
+  if (!saved || unfinished) {
     event.preventDefault();
     event.returnValue = "";
   }
@@ -1120,11 +1175,12 @@ async function restoreLocation(route) {
     markLocation(true);
     return;
   }
-  const current = beginProjectSwitch();
+  let current = beginProjectSwitch();
   if (!(await checkpointBeforeSwitch(current))) {
     if (current()) markLocation(true);
     return;
   }
+  const restoration = Symbol();
   let saved;
   try {
     if (
@@ -1133,11 +1189,24 @@ async function restoreLocation(route) {
     )
       saved = await loadRecovery(route.id);
     if (!current()) return;
-    restoringHistory = true;
+    restoringHistory = restoration;
     if (get("dialog").open) get("closeDialog")?.click();
     if (!route?.id) setProject(fresh());
     else {
-      if (saved) setProject(saved.project, saved, route.step);
+      if (saved) {
+        setProject(saved.project, saved);
+        // The restored project now owns the device slot. Asynchronous figure
+        // prompts must check this claim, including when returning from Home.
+        current = beginProjectSwitch();
+      }
+      const restoredDataset = project.active;
+      const routeDataset = route.dataset || route.survey;
+      if (
+        routeDataset &&
+        routeDataset !== project.active &&
+        workingDatasets(project).some((d) => d.id === routeDataset)
+      )
+        activate(routeDataset);
       if (
         [1, 2, 3].includes(route.step) &&
         route.survey &&
@@ -1147,7 +1216,6 @@ async function restoreLocation(route) {
           (d) => d.kind === "table" && d.id === route.survey,
         );
         if (target?.surveyWorkspace) {
-          if (project.active !== target.id) activate(target.id);
           preserveDownloadAcrossNavigation(project, () => {
             target.surveyWorkspace.stage =
               route.surveyStage === "visual" &&
@@ -1157,26 +1225,74 @@ async function restoreLocation(route) {
           });
         }
       }
-      if (!saved || route.surveyStage)
-        goto(route.step, undefined, route.figureScreen);
+      const interviewRoute =
+        route.step === 1 &&
+        isInterview(sourceData()) &&
+        ["goal", "coding"].includes(route.interviewStage);
+      if (interviewRoute) {
+        preserveDownloadAcrossNavigation(project, () => {
+          project.interviewGoalStage =
+            route.interviewStage === "goal" ? "goal" : "ready";
+          if (route.manualInterviewGoal) project.manualGoalEntry = true;
+          else delete project.manualGoalEntry;
+          interviews(sourceData()).section = route.interviewSection;
+        });
+      }
+      if ([2, 3].includes(route.step) && route.namedFigure) {
+        const target = savedFigureTarget(project, route.namedFigure);
+        if (target) {
+          const accepted = await openSavedQuestions(
+            project.active,
+            target.views,
+          );
+          if (!current()) return;
+          if (accepted) {
+            keepWorkingFigures(project);
+            openNamedFigure(project, target);
+          } else if (project.namedFigure === target.key)
+            delete project.namedFigure;
+        }
+      }
+      if (
+        [2, 3].includes(route.step) &&
+        !route.namedFigure &&
+        route.workingFigures
+      )
+        restoreWorkingFigures(project, route.workingFigures);
+      goto(
+        route.step,
+        restoredDataset === project.active ? saved?.workspace : undefined,
+        route.figureScreen,
+      );
     }
   } catch (err) {
     if (current()) notice(err.message);
   } finally {
-    if (restoringHistory || current()) {
+    if (restoringHistory === restoration || (!restoringHistory && current())) {
       restoringHistory = false;
       markLocation(true);
     }
   }
 }
 window.addEventListener("popstate", (e) => {
+  const position = e.state?.visualiser && e.state.position;
+  if (returningToForm && position === historyPosition) {
+    returningToForm = false;
+    return;
+  }
+  returningToForm = false;
   if (get("dialog").open) {
-    markLocation();
+    if (Number.isSafeInteger(position) && position !== historyPosition) {
+      // Return to the open form without pushing over the student's Forward history.
+      returningToForm = true;
+      window.history.go(historyPosition - position);
+    } else markLocation();
     notice(
       "Your form is still open. Apply your changes or close it before going back.",
     );
     return;
   }
+  if (Number.isSafeInteger(position)) historyPosition = position;
   restoreLocation(e.state);
 });
 // Rendering a completed bot batch replaces the transcript's text nodes. Retain
@@ -1344,7 +1460,8 @@ function render(figureLog) {
     if (step === 1 && interview) {
       content += goalMethod
         ? interviewSteps(d, interviews(d), false, true) +
-          transcriptUploadStep(d, interviews(d)) + goalIntroScreen()
+          transcriptUploadStep(d, interviews(d)) +
+          goalIntroScreen()
         : goalSummary(project) +
           interviewScreen(d, codingSaveStatus.get(project)?.message) +
           '<details class="iv-import"><summary>Import details and source information</summary>' +
@@ -1379,9 +1496,7 @@ function render(figureLog) {
         '<div id="hint"></div>';
     else if (step === 3 && !comparing())
       content +=
-        figureStudio(project.views[0], 0, d) +
-        undoAction +
-        '<div id="hint"></div>';
+        figureStudio(project, 0, d) + undoAction + '<div id="hint"></div>';
     else if (step === 2 || step === 3)
       content += `${d.kind === "table" ? `<div class="survey-scope-summary"><span><strong>${d.fields.length}</strong> ${d.fields.length === 1 ? "question" : "questions"} in your selection</span>${step === 2 && d.fields.some((f) => !viewQuestions(project.views[0]).includes(f.id)) ? `<small>This figure uses part of your selection. Adjust the view to use other questions${d.fields.length > selectionLimit ? " or compare up to " + selectionLimit + " outcomes together" : ""}.</small>` : ""}${b("choose-survey-fields", "Change questions", "plain")}</div>` : ""}${step === 2 ? openRoute : ""}<div class="bar view-actions">${step === 2 ? b("compare", "Compare two views") : b("savecompare", "Save comparison", "primary")}${step === 3 ? b("askboth", icon("bot") + " Compare findings") : ""}${step === 3 ? `<label class="tick"><input id="linked" type="checkbox" ${project.linked ? "checked" : ""}>Link filters</label>` : ""}</div>${step === 3 ? '<p class="caption" id="comparisonNote"></p>' : ""}<div class="${step === 3 ? "pair" : ""}">${project.views
         .slice(0, step === 3 ? 2 : 1)
@@ -1451,6 +1566,15 @@ function render(figureLog) {
       populate();
     }
   }
+  // If the student changes what a named figure counts, this becomes a working
+  // preview. Back should keep that selection, not reopen the saved figure.
+  const namedRoute = window.history.state?.namedFigure;
+  if (
+    [2, 3].includes(step) &&
+    namedRoute &&
+    displayedSavedFigure(project, comparing())?.key !== namedRoute
+  )
+    markLocation(true);
   refreshBotActivity();
   if (step === 0) showRecentProjects(get("coding-copies"));
   else scheduleSave();
@@ -1626,6 +1750,21 @@ function draw(i, logTitle) {
       ) +
       "</details>";
 }
+function applyFigureAppearance(i, changes) {
+  const saved = step === 3 && displayedSavedFigure(project, comparing());
+  const view = project.views[i];
+  Object.assign(view, changes);
+  if (saved?.views[i]) Object.assign(saved.views[i], structuredClone(changes));
+  else {
+    if (
+      (!view.workingFigureId || project.namedFigure) &&
+      hasFigureAppearance(view)
+    )
+      view.workingFigureId = uid();
+    delete project.namedFigure;
+    markLocation(true);
+  }
+}
 function chooseFigureStyle(i) {
   const view = project.views[i];
   const analysis = summary(i);
@@ -1653,7 +1792,7 @@ function chooseFigureStyle(i) {
     <div class="style-preview" id="style-preview" aria-label="Figure preview"></div>`,
     () => {
       snapshotViews();
-      Object.assign(view, read());
+      applyFigureAppearance(i, read());
       render();
     },
     "Apply style",
@@ -1830,13 +1969,7 @@ function tidy(v, key) {
 }
 function openFigureStudio() {
   const draft = pendingSelections.get(0);
-  if (
-    draft &&
-    selectionKeys.some(
-      (key) =>
-        JSON.stringify(draft.view[key]) !== JSON.stringify(draft.base[key]),
-    )
-  )
+  if (draft && changedSelectionKeys(draft.base, draft.view).length)
     throw Error(
       "Apply or discard your selection changes before fine-tuning the preview.",
     );
@@ -1855,10 +1988,7 @@ function goto(i, restorePosition, figureScreen) {
     if ((i === 2 || i === 3) && survey && survey.stage !== "visual") i = 1;
     if (i > 1 && !analysisReady(d) && !((survey || isInterview(d)) && i === 4))
       i = 1;
-    if (i === 1 && survey?.stage === "visual") {
-      survey.stage = "questions";
-      survey.draftFields = [...survey.fields];
-    }
+    if (i === 1 && survey?.stage === "visual") survey.stage = "questions";
     const workspace = surveyFigureWorkspace();
     if (workspace && i === 3)
       workspace.figureScreen =
@@ -1902,7 +2032,13 @@ function goto(i, restorePosition, figureScreen) {
   }
   const changedScreen = step !== i || previousPair !== comparing(i);
   if (changedScreen) {
-    pendingSelections.clear();
+    const draft = pendingSelections.get(0);
+    if (
+      selectionConfirmed &&
+      draft &&
+      !changedSelectionKeys(draft.base, draft.view).length
+    )
+      pendingSelections.delete(0);
     selectionConfirmed = false;
     focusBot(comparing(i) ? "both" : "left");
     proposal = null;
@@ -1911,8 +2047,6 @@ function goto(i, restorePosition, figureScreen) {
   }
   step = i;
   if (restorePosition && restorePosition.step === i) {
-    for (const [index, draft] of restorePosition.selections || [])
-      pendingSelections.set(index, draft);
     selectionConfirmed = !!restorePosition.selectionConfirmed;
   }
   markLocation();
@@ -1923,7 +2057,12 @@ function goto(i, restorePosition, figureScreen) {
     protectDeparture(project, workspacePosition(project));
     checkpointProject(project);
   }
-  window.scrollTo(0, 0);
+  if (!(
+    step === 1 &&
+    isInterview(d) &&
+    focusInterviewSection(interviews(d).section)
+  ))
+    window.scrollTo(0, 0);
 }
 async function methodForOpening(p) {
   const available = projectMethods(p);
@@ -1966,6 +2105,15 @@ function setProject(p, saved, target, selectedMethod) {
     saved = undefined;
     target = undefined;
   } else project = checked;
+  chatDrafts.clear();
+  for (const d of project.datasets) {
+    const text = saved?.workspace?.chatDrafts?.[d.id];
+    if (typeof text === "string" && text)
+      chatDrafts.set(d.id, text.slice(0, 4000));
+  }
+  lastQuestion = chatDrafts.get(project.active) || "";
+  if (typeof saved?.workspace?.puzzleDraft === "string")
+    puzzleDrafts.set(project, saved.workspace.puzzleDraft.slice(0, focusLimit));
   restoreInterviewFigures(project);
   for (const survey of project.datasets.filter((d) => d.kind === "table"))
     refreshWrittenAnswers(project, survey);
@@ -2000,12 +2148,24 @@ function setProject(p, saved, target, selectedMethod) {
   startProjectLog(project, (dataset, view, index, views) =>
     summary(index, view, dataset, views),
   );
+  // Migrate local autosaves from before drafts travelled with their dataset.
+  const activeDataset = sourceData();
+  if (
+    activeDataset &&
+    !activeDataset.figureSelectionDrafts &&
+    saved?.workspace?.selections?.length
+  )
+    storeSelectionDrafts(activeDataset, new Map(saved.workspace.selections));
+  restoreSelectionDrafts(activeDataset, project.views, pendingSelections);
   if (saved) {
     lastPosition.set(project, saved.workspace);
     resumeRecovery(project, saved.entry, saved.workspace);
   }
   if (project.datasets.length) claimOpenProject();
   else sharedProjectId = "";
+  // A browser history entry selects its own dataset, substep and figure screen.
+  // Restore those together before painting or autosaving the recovered project.
+  if (saved && restoringHistory) return;
   goto(
     target ??
       saved?.workspace?.step ??
@@ -2164,8 +2324,13 @@ async function openSavedQuestions(id, views) {
   refreshWrittenAnswers(owner, survey);
   return true;
 }
+const undoFigureOrigins = new WeakMap();
 function snapshotViews() {
-  undoViews.push(structuredClone(project.views));
+  const views = structuredClone(project.views);
+  const target =
+    project.namedFigure && displayedSavedFigure(project, comparing());
+  if (target) undoFigureOrigins.set(views, target.key);
+  undoViews.push(views);
   if (undoViews.length > 25) undoViews.shift();
 }
 function openBot(question = "") {
@@ -2290,11 +2455,7 @@ function botContext(question = "", intent = "") {
         palette: paletteFor(style, view.palette).label,
         displayedNotes: svg ? displayedNotes.get(svg) : undefined,
         selectionEditsAwaitingApply:
-          !!draft &&
-          selectionKeys.some(
-            (k) =>
-              JSON.stringify(draft.base[k]) !== JSON.stringify(draft.view[k]),
-          ),
+          !!draft && changedSelectionKeys(draft.base, draft.view).length > 0,
       };
       return {
         ...a,
@@ -4052,6 +4213,7 @@ function reportFigure(dataset, view, index, views) {
   return describeFigure(summary(index, view, dataset, views), view);
 }
 async function downloadProjectBackup(owner) {
+  if (owner === project) storeSelectionDrafts(sourceData(), pendingSelections);
   syncProjectLog(owner);
   const report = projectWordReport(owner, reportFigure);
   const downloadedState = prepareProjectDownload(owner);
@@ -4493,9 +4655,8 @@ function patternEvidence(i, index) {
   );
 }
 function openOriginalPassage(dataset, passage) {
-  const state = interviews(dataset);
-  state.source = passage.source;
-  state.passage = passage.id;
+  selectInterviewSource(dataset, passage.source, passage.id);
+  interviews(dataset).section = "iv-step-apply";
   get("dialog").close();
   goto(1);
   const row = document.querySelector(".iv-text .iv-selected");
@@ -4929,15 +5090,17 @@ function changeInterviewLabel(d, change) {
   }
   return changed;
 }
+function visitInterviewSection(d, id) {
+  if (getData() !== d || !focusInterviewSection(id)) return;
+  preserveDownloadAcrossNavigation(project, () => {
+    interviews(d).section = id;
+  });
+  markLocation();
+  scheduleSave();
+}
 async function handleInterview(act, el, d) {
   if (act === "iv-jump") {
-    const section = document.getElementById(el.dataset.target);
-    const heading = section?.querySelector("h2");
-    if (heading) {
-      heading.tabIndex = -1;
-      heading.focus({ preventScroll: true });
-      section.scrollIntoView({ block: "start" });
-    }
+    visitInterviewSection(d, el.dataset.target);
     return;
   }
   const owner = project;
@@ -4951,6 +5114,8 @@ async function handleInterview(act, el, d) {
       rewriteInterviewLabelReferences(owner, d, changes, undoViews),
     status: () => codingSaveStatus.get(owner)?.message || "",
     render,
+    openApplication: () => visitInterviewSection(d, "iv-step-apply"),
+    saveSoon: scheduleSave,
     focus: () => project.researchFocus,
     changeLabel: (change) => changeInterviewLabel(d, change),
     changeCategory: (old, name) => {
@@ -5059,6 +5224,7 @@ async function action(act, el) {
     case "goal-manual":
       if (!workflowGoalMethod()) return;
       project.manualGoalEntry = true;
+      if (workflowGoalMethod() === "interview") markLocation(true);
       render();
       get("workflow-goal")?.focus();
       return;
@@ -5070,8 +5236,11 @@ async function action(act, el) {
       delete project.goalDraft;
       delete project.manualGoalEntry;
       puzzleDrafts.delete(project);
-      if (method === "interview") project.interviewGoalStage = "ready";
-      else {
+      if (method === "interview") {
+        project.interviewGoalStage = "ready";
+        interviews(d).section = "iv-step-codebook";
+        markLocation();
+      } else {
         confirmSurveyGoal(project, d.id);
         markLocation();
       }
@@ -5209,7 +5378,6 @@ async function action(act, el) {
       goto(1);
       return;
     case "choose-survey-fields": {
-      pendingSelections.clear();
       proposal = captionDraft = queuedShortcut = null;
       goto(1);
       return;
@@ -5232,10 +5400,15 @@ async function action(act, el) {
       const apply = () => confirmSurveyFields(project, survey, requested);
       if (matchesSurveySelection(survey, requested))
         preserveDownloadAcrossNavigation(project, apply);
-      else apply();
+      else {
+        apply();
+        if (reconcileSelectionDrafts(survey, project.views, pendingSelections))
+          notice(
+            "Your new shortlist excludes a question in the pending chart selection. The preview now uses the confirmed shortlist.",
+          );
+      }
       if (!project.confirmed.includes(survey.id))
         project.confirmed.push(survey.id);
-      pendingSelections.clear();
       undoViews = [];
       proposal = captionDraft = queuedShortcut = null;
       selectionConfirmed = false;
@@ -5469,14 +5642,23 @@ async function action(act, el) {
         saved = { dataset: pair.dataset, view: pair.views[side] };
       }
       if (!(await openSavedQuestions(saved.dataset, [saved.view]))) return;
+      const kept = keepWorkingFigures(project);
       if (project.active !== saved.dataset) activate(saved.dataset);
       snapshotViews();
       pendingSelections.clear();
       selectionConfirmed = false;
-      project.views[0] = structuredClone(saved.view);
+      const key =
+        act === "loadcompfigure"
+          ? "comparison:" + i + ":" + el.dataset.side
+          : "visual:" + i;
+      openNamedFigure(project, savedFigureTarget(project, key));
       proposal = captionDraft = queuedShortcut = null;
       if (hasFigureStudio()) goto(3, undefined, "studio");
       else goto(2);
+      if (kept.length)
+        notice(
+          "Your previous work is under Saved visuals: " + kept.join(", ") + ".",
+        );
       return;
     }
     case "editpuzzle":
@@ -5529,7 +5711,24 @@ async function action(act, el) {
     case "undo":
       if (!undoViews.length) throw Error("There are no view changes to undo.");
       pendingSelections.clear();
-      project.views = undoViews.pop();
+      {
+        const previous = undoViews.pop();
+        const original = undoFigureOrigins.get(previous);
+        const target = savedFigureTarget(project, original);
+        if (
+          target &&
+          step === 3 &&
+          displayedSavedFigure(project, comparing())?.key === original
+        ) {
+          for (const [j, saved] of target.views.entries()) {
+            for (const key of Object.keys(saved))
+              if (!Object.hasOwn(previous[j], key)) delete saved[key];
+            Object.assign(saved, structuredClone(previous[j]));
+          }
+        }
+        project.namedFigure = original;
+        project.views = previous;
+      }
       break;
     case "addgroups": {
       const draft = pendingSelections.get(i);
@@ -5596,7 +5795,7 @@ async function action(act, el) {
           if (project.views[i] !== view)
             throw Error("The current figure changed. Reopen Edit visual for that figure.");
           snapshotViews();
-          Object.assign(view, draft);
+          applyFigureAppearance(i, draft);
           render({ panel: i, title: "Edited a visual" });
           // The modal releases focus after this callback and the redraw has
           // replaced its opening button. Restore focus to the new button.
@@ -5924,7 +6123,7 @@ async function action(act, el) {
       )
         throw Error("The figure changed. Draft a new caption.");
       snapshotViews();
-      project.views[draft.panel].annotation = draft.text;
+      applyFigureAppearance(draft.panel, { annotation: draft.text });
       recordWork(project, d, "Accepted a figure caption", [
         viewName(d, project.views[draft.panel]),
         "Caption: " + draft.text,
@@ -6499,11 +6698,14 @@ async function action(act, el) {
     case "loadcomp": {
       const s = project.saved[i];
       if (!(await openSavedQuestions(s.dataset, s.views))) return;
+      const kept = keepWorkingFigures(project);
       activate(s.dataset);
-      project.views = structuredClone(s.views);
-      project.linked = s.linked;
-      project.comparisonStarted = true;
+      openNamedFigure(project, savedFigureTarget(project, "comparison:" + i));
       goto(3, undefined, "pair");
+      if (kept.length)
+        notice(
+          "Your previous work is under Saved visuals: " + kept.join(", ") + ".",
+        );
       return;
     }
     case "dupcomp": {
@@ -6865,8 +7067,14 @@ document.addEventListener("input", (e) => {
     ))
       label.hidden = !label.textContent.toLowerCase().includes(query);
   }
-  if (e.target.id === "question") lastQuestion = e.target.value;
-  if (e.target.id === "puzzle-field") puzzleDrafts.set(project, e.target.value);
+  if (e.target.id === "question") {
+    lastQuestion = e.target.value;
+    scheduleSave();
+  }
+  if (e.target.id === "puzzle-field") {
+    puzzleDrafts.set(project, e.target.value);
+    scheduleSave();
+  }
   if (e.target.id === "workflow-goal") {
     project.goalDraft = e.target.value;
     scheduleSave();
@@ -6927,6 +7135,11 @@ document.addEventListener("change", (e) => {
     get("survey-selection-count").textContent = selected.size + " selected";
     document.querySelector('[data-act="start-survey-visuals"]').disabled =
       !selected.size;
+    scheduleSave();
+    return;
+  }
+  if (t.hasAttribute("data-figure-export")) {
+    setFigureExportControl(project, t.dataset.figureExport, t.value);
     scheduleSave();
     return;
   }
@@ -7127,9 +7340,12 @@ document.addEventListener("change", (e) => {
 });
 resetTutor();
 const initialRoute = window.history.state;
+const opening = performance.getEntriesByType("navigation")[0]?.type;
+const activeOnDevice = deviceSlot.read()?.id;
 if (
   initialRoute?.id &&
-  performance.getEntriesByType("navigation")[0]?.type === "back_forward"
+  (opening === "back_forward" || opening === "reload") &&
+  (!activeOnDevice || activeOnDevice === initialRoute.id)
 ) {
   render();
   restoreLocation(initialRoute);

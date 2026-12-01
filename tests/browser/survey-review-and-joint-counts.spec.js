@@ -56,7 +56,6 @@ for (const choice of ["exclude", "keep"]) {
       "Saved on this device",
     );
     await page.reload();
-    await btn(page, "Resume project").click();
     await expect(pick("Ferries")).toBeChecked();
     await expect(pick("Buses")).toBeChecked();
     await expect(previews).toHaveCount(0);

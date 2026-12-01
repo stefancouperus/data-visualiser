@@ -159,6 +159,21 @@ export function interviews(d) {
   if (!d.sources.includes(state.source)) state.source = d.sources[0];
   return state;
 }
+export function selectInterviewSource(d, source, passage) {
+  const state = interviews(d);
+  if (!d.sources.includes(source)) return;
+  if (state.source !== source) {
+    // Keep only one bookmark per interview, keyed by its stable source name.
+    const positions = new Map(state.readingPositions || []);
+    if (state.passage) positions.set(state.source, state.passage);
+    else positions.delete(state.source);
+    state.source = source;
+    state.passage = positions.get(source) || null;
+    positions.delete(source);
+    state.readingPositions = [...positions];
+  }
+  if (passage !== undefined) state.passage = passage;
+}
 function useCanonicalLabels(d, book) {
   const labels = new Map(book.map((e) => [normal(e.label), e.label]));
   for (const p of d.passages) {
@@ -226,7 +241,7 @@ export function appendInterviews(d, sets) {
       state.method = "imported";
     } else useCanonicalLabels(d, book);
   }
-  state.source = sets[0].sources[0];
+  selectInterviewSource(d, sets[0].sources[0]);
   interviews(d).finished = false;
 }
 function samplePool(originals) {

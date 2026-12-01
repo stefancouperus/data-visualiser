@@ -358,4 +358,14 @@ export function editFigure(analysis, view, { analyse, apply }) {
     refresh();
   };
   plot.replaceChildren(firstPreview);
+  // The live preview is provisional until the student applies it.
+  const draftSignature = () => {
+    try {
+      return JSON.stringify(readDraft());
+    } catch {
+      return null;
+    }
+  };
+  const initialDraft = draftSignature();
+  form.hasUnappliedFigureEdits = () => draftSignature() !== initialDraft;
 }

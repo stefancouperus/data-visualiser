@@ -1,6 +1,10 @@
 import { interviewApplication } from "./interview-application.js";
 import { questionLink, questionsForLinks } from "./interview-question-links.js";
-import { interviewSteps, transcriptUploadStep } from "./interview-steps.js";
+import {
+  interviewSteps,
+  revealInterviewBookmark,
+  transcriptUploadStep,
+} from "./interview-steps.js";
 import {
   guideForQuestionCategory,
   prepareCategoryReview,
@@ -64,6 +68,7 @@ import {
 } from "./ui.js";
 import {
   interviews,
+  selectInterviewSource,
   sharedBook,
   pruneEmptyQuotations,
   establish,
@@ -339,13 +344,33 @@ function codingScope(
 ) {
   const draft = resuming ? state.draft : null;
   const source = state.source;
+  // An explicit chat request supplies its own scope; a paused job already owns its scope.
+  const choiceKey =
+    !resuming && !request
+      ? JSON.stringify([
+          source,
+          sample ? "sample" : secondLook ? "missed" : "apply",
+        ])
+      : null;
+  const savedChoice = choiceKey && state.scopeChoices?.[choiceKey];
+  const previousAll = savedChoice?.allSources;
+  const collectionChanged =
+    previousAll &&
+    (previousAll.length !== d.sources.length ||
+      d.sources.some((name) => !previousAll.includes(name)));
+  const chosenScope =
+    request?.scope ?? (collectionChanged ? "selected" : savedChoice?.scope);
   const scope =
-    d.sources.length > 1 && ["all", "selected"].includes(request?.scope)
-      ? request.scope
-      : sample && !request?.scope && d.sources.length > 1
+    d.sources.length > 1 && ["all", "selected"].includes(chosenScope)
+      ? chosenScope
+      : sample && !chosenScope && d.sources.length > 1
         ? "selected"
         : "current";
-  const initialSources = new Set(request?.sources ?? [source]);
+  const initialSources = new Set(
+    request?.sources ??
+      (collectionChanged ? previousAll : savedChoice?.sources) ?? [source],
+  );
+  let customFocus = savedChoice?.focus;
   const requestedIds = request?.passageIds ? new Set(request.passageIds) : null;
   const lists = new Map(d.sources.map((name) => [name, []]));
   const ordinals = transcriptOrdinals(d.passages);
@@ -376,7 +401,7 @@ function codingScope(
         ),
       )
     : 0;
-  const manualPicks = new Map();
+  const manualPicks = new Map(savedChoice?.picks || []);
   const sampleLimit = (sources) => Math.max(10, sources.length);
   const currentSources = () => {
     if (draft) return draft.sources || [draft.source];
@@ -451,18 +476,24 @@ function codingScope(
           '<small id="iv-sample-count" role="status"></small>'
         : "") +
       (!resuming && questions.size
-        ? '<div id="iv-question-context" hidden><label class="tick"><input type="checkbox" id="iv-use-questions" checked>Include the preceding interviewer questions as context</label><details><summary>See which questions will accompany the answers</summary><small>Only a selected answer can be coded or quoted. Untick the option above to send answers alone.</small><div data-question-examples></div></details></div>'
+        ? '<div id="iv-question-context" hidden><label class="tick"><input type="checkbox" id="iv-use-questions" ' +
+          (savedChoice?.includeQuestions === false ? "" : "checked") +
+          ">Include the preceding interviewer questions as context</label><details><summary>See which questions will accompany the answers</summary><small>Only a selected answer can be coded or quoted. Untick the option above to send answers alone.</small><div data-question-examples></div></details></div>"
         : "") +
       (!resuming
         ? '<label>What should the bot look for? (optional)<input id="iv-focus" maxlength="' +
           focusLimit +
           '" value="' +
           esc(
-            d.coding?.focus === d.coding?.projectFocusAtCoding
-              ? api.focus()
-              : d.coding?.focus || api.focus(),
+            customFocus ??
+              (d.coding?.focus === d.coding?.projectFocusAtCoding
+                ? api.focus()
+                : d.coding?.focus || api.focus()),
           ) +
           '"></label>'
+        : "") +
+      (choiceKey
+        ? "<small>Closing this window saves your selection. Only sending it starts a bot request.</small>"
         : ""),
     () => {
       const sources = currentSources();
@@ -499,6 +530,10 @@ function codingScope(
             ? "Select passages from both interviews, or change the interview choice above."
             : "Tick both interviews, or change the interview choice above.",
         );
+      if (choiceKey && state.scopeChoices) {
+        delete state.scopeChoices[choiceKey];
+        if (!Object.keys(state.scopeChoices).length) delete state.scopeChoices;
+      }
       return {
         sources: used,
         ids,
@@ -588,7 +623,29 @@ function codingScope(
     countSample();
   }
   redraw();
-  get("modalform").addEventListener("change", (event) => {
+  const form = get("modalform");
+  function rememberChoice() {
+    if (!choiceKey || api.current() !== d) return;
+    const scope = val("iv-scope") || "current";
+    (state.scopeChoices ||= {})[choiceKey] = {
+      scope,
+      sources: [...form.querySelectorAll("[name=iv-source-pick]:checked")].map(
+        (n) => n.value,
+      ),
+      ...(scope === "all" && { allSources: [...d.sources] }),
+      picks: [...manualPicks],
+      ...(customFocus !== undefined && { focus: customFocus }),
+      includeQuestions: get("iv-use-questions")?.checked,
+    };
+    api.saveSoon();
+  }
+  form.addEventListener("input", (event) => {
+    if (event.target.id === "iv-focus") {
+      customFocus = event.target.value;
+      rememberChoice();
+    }
+  });
+  form.addEventListener("change", (event) => {
     if (
       event.target.id === "iv-scope" ||
       event.target.name === "iv-source-pick"
@@ -598,6 +655,7 @@ function codingScope(
       manualPicks.set(event.target.value, event.target.checked);
       countSample();
     }
+    rememberChoice();
   });
   return choice;
 }
@@ -640,14 +698,12 @@ export async function interviewAction(act, el, d, api) {
     if (act === "iv-source") {
       const source = d.sources[Number(el.dataset.index)];
       if (!source) return;
-      if (s.source !== source) {
-        s.source = source;
-        s.passage = null;
-      }
+      selectInterviewSource(d, source);
     } else {
       s.passage = el.dataset.id;
     }
     refresh(false);
+    if (act === "iv-source") revealInterviewBookmark();
     const selector =
       act === "iv-source"
         ? `[data-act="iv-source"][data-index="${Number(el.dataset.index)}"]`
@@ -723,7 +779,7 @@ export async function interviewAction(act, el, d, api) {
         if (JSON.stringify(approved) !== previous) changed(d.sources);
         get("dialog").close();
         refresh();
-        get("iv-application")?.focus();
+        api.openApplication();
         notice(
           approved.length +
             (approved.length === 1 ? " label approved." : " labels approved.") +
@@ -762,10 +818,7 @@ export async function interviewAction(act, el, d, api) {
     if (!ok) return;
     finishInterview(d);
     const next = d.sources.find((source) => !s.done.includes(source));
-    if (next) {
-      s.source = next;
-      s.passage = null;
-    }
+    if (next) selectInterviewSource(d, next);
     refresh();
     const target = next
       ? `[data-act="iv-source"][data-index="${d.sources.indexOf(next)}"]`
@@ -1302,7 +1355,7 @@ export async function interviewAction(act, el, d, api) {
           pruneEmptyQuotations(d);
           await api.checkpoint();
           refresh(false);
-          get("iv-application")?.focus();
+          api.openApplication();
           notice(
             vocabulary.length +
               (vocabulary.length === 1

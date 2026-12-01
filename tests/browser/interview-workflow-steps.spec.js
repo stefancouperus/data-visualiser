@@ -67,4 +67,23 @@ test("students can assemble a collection before choosing a codebook and jump bet
   await expect(button(apply, "Code with the bot")).toBeDisabled();
   await button(steps, "Step 1. Upload transcripts").click();
   await expect(upload.getByRole("heading")).toBeFocused();
+  await page.goBack();
+  await expect(
+    apply.getByRole("heading", { name: "3. Apply your labels" }),
+  ).toBeFocused();
+  await page.goBack();
+  await expect(
+    setup.getByRole("heading", { name: "2. Set up your codebook" }),
+  ).toBeFocused();
+  await expect(button(setup, "Enter labels manually")).toBeVisible();
+  await page.goForward();
+  await expect(button(steps, "Step 3. Apply your labels")).toHaveAttribute(
+    "aria-current",
+    "location",
+  );
+  await button(page, "Data visualiser home").click();
+  await button(page, "Resume coding project").click();
+  await expect(
+    apply.getByRole("heading", { name: "3. Apply your labels" }),
+  ).toBeFocused();
 });

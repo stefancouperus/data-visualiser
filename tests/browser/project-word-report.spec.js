@@ -71,7 +71,7 @@ test("the current Word log is available on its own and in the directly reopenabl
   expect(
     saved.workLog.some((e) => JSON.stringify(e).includes("Travel choices")),
   ).toBe(true);
-  await page.reload();
+  await page.goto("/");
   await openBackup(page, archive);
   await btn("Save and export").click();
   const restored = page.waitForEvent("download");

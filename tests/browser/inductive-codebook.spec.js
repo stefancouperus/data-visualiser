@@ -210,7 +210,7 @@ test("two named interviews yield an editable, recoverable draft and the approved
   expect(pending.passages.every((p) => p.codes.length === 0)).toBe(true);
   expect(pending.coding?.book || []).toEqual([]);
 
-  await page.reload();
+  await page.goto("/");
   await openBackup(page, archive);
   await workspace.locator("[data-act=iv-review]").click();
   await expect(retained.locator("[name=iv-draft-label]")).toHaveValue(
