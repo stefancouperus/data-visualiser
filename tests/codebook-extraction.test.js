@@ -78,7 +78,12 @@ test("flat one-code books stay flat and unsupported nested categories are flagge
     },
   );
   assert.deepEqual(result, {
-    entries: [{ label: "Waiting", definition: "A queue" }],
+    entries: [
+      {
+        label: "Waiting",
+        definition: "Apply Waiting to references to a queue.",
+      },
+    ],
     omitted: 1,
   });
 });
@@ -101,8 +106,37 @@ test("a separately applicable parent keeps its own level and a model cannot over
   );
   assert.deepEqual(result.entries, [
     entry("Stairs", "Access", "Steps."),
-    { label: "Access", definition: "A general barrier." },
+    {
+      label: "Access",
+      definition: "Apply Access directly to a general barrier.",
+    },
   ]);
+});
+
+test("prose definitions keep the author's qualifiers and reject an invented or neighbouring meaning", async () => {
+  const text =
+    "Trust: Confidence in the council.\nExclude ironic remarks.\nUse Doubt when a speaker questions a promise.\nExposure\nThis means encountering a message.\nUnless the message is merely mentioned.";
+  const result = await extractCodebookEntries(
+    { sections: [source("", text)] },
+    async () =>
+      JSON.stringify({
+        entries: [
+          entry("Trust", "", "No confidence in the council."),
+          entry("Doubt", "", "Confidence in the council."),
+          entry("Exposure", "", "encountering a message"),
+        ],
+      }),
+  );
+  assert.equal(
+    result.entries[0].definition,
+    "Confidence in the council.\nExclude ironic remarks.",
+  );
+  assert.equal(result.entries[1].definition, "");
+  assert.match(result.entries[1].sourceWording, /Use Doubt when/);
+  assert.equal(
+    result.entries[2].definition,
+    "This means encountering a message.\nUnless the message is merely mentioned.",
+  );
 });
 
 test("an approved hierarchical vocabulary keeps exact applied identities through edits and additional coding", () => {

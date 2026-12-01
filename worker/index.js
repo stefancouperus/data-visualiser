@@ -8,6 +8,7 @@ import regression from "./skills/regression.md";
 import recommend from "./skills/recommend.md";
 import research from "./skills/research.md";
 import variables from "./skills/variables.md";
+import { codingFormat } from "./coding-format.js";
 const skills = {
   variables,
   research,
@@ -219,6 +220,14 @@ export default {
         verification = verificationFormat(candidates.map((c) => c.id));
       }
       let responseFormat = verification;
+      if (data.skill === "coding") {
+        responseFormat = codingFormat(data.context);
+        if (!responseFormat)
+          return reply(400, {
+            error:
+              "Select passages and review your coding method before requesting suggestions.",
+          });
+      }
       if (data.skill === "codebook")
         responseFormat = codebookFormat(data.context);
       if (data.skill === "recommend" && data.context?.chartReadings) {

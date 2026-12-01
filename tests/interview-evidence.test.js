@@ -21,6 +21,17 @@ const label = (label, category) => ({
 });
 const suggestion = (id, code, quote) => ({ id, code, quote });
 
+test("a colon in the prompt preserves its link to the answer without selecting the interviewer for coding", () => {
+  const question = "Interviewer: What was the main priority: cost or access?";
+  const scope = interviewPassageScope([
+    passage("q", question),
+    passage("a", "Participant: The cost."),
+    passage("mixed", "Interviewer: Why? Noor: It was expensive."),
+  ]);
+  assert.deepEqual([...scope.included], ["a", "mixed"]);
+  assert.equal(scope.questions.get("a"), question);
+});
+
 test("a qualified unique leaf and a qualified repeated leaf resolve once to approved identities", async () => {
   const book = bookEntries([
     label("Annual", "Membership"),

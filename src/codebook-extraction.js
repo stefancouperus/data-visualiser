@@ -48,6 +48,65 @@ const pathParts = (path) =>
     .split("›")
     .map((p) => p.trim())
     .filter(Boolean);
+
+// For prose the model locates the rule. The words students approve come
+// from the upload, including qualifications that a shortened quote can omit.
+function sourceMeaning(row, section) {
+  const normal = (text) =>
+    text.normalize("NFKC").replace(/\s+/gu, " ").trim().toLowerCase();
+  const lines = section.text
+    .split("\n")
+    .map((line) => line.trim())
+    .filter(Boolean);
+  const mentions = lines.flatMap((line, i) =>
+    labelsInCodebook([row], line).length ? [i] : [],
+  );
+  const evidence = normal(row.definition);
+  const rules = [];
+  for (const i of mentions) {
+    const line = lines[i];
+    const pair = line.match(/^(.*?)\s*(?::|\s[–—-]\s)\s*(.+)$/u);
+    const direct =
+      pair && normal(pair[1].replace(/^[-•]\s*/u, "")) === normal(row.label);
+    let rule = direct ? pair[2] : "";
+    let ruleEnd = i;
+    if (
+      !rule &&
+      normal(line) === normal(row.label) &&
+      evidence &&
+      lines[i + 1] &&
+      !/^([^:]{1,60}:|[-•])/u.test(lines[i + 1]) &&
+      normal(lines[i + 1]).includes(evidence)
+    ) {
+      rule = lines[++ruleEnd];
+    }
+    if (
+      !rule &&
+      evidence &&
+      normal(line).includes(evidence) &&
+      normal(line) !== normal(row.label)
+    )
+      rule = line;
+    if (!rule) continue;
+    for (
+      let j = ruleEnd + 1;
+      j < lines.length &&
+      /^(?:includ(?:e|es|ing)|exclud(?:e|es|ing)|inclusion|exclusion|only|except|unless|do not|uitsluiten|alleen|tenzij)\b/iu.test(
+        lines[j],
+      );
+      j++
+    )
+      rule += "\n" + lines[j];
+    rules.push(rule);
+  }
+  if (rules.length) return { definition: [...new Set(rules)].join("\n") };
+  if (!evidence) return { definition: "" };
+  const nearby = mentions.length
+    ? lines.slice(Math.max(0, mentions[0] - 1), mentions[0] + 3).join("\n")
+    : section.text;
+  return { definition: "", sourceWording: nearby };
+}
+
 function groundedEntry(row, section) {
   if (!labelsInCodebook([row], section.text).length) return;
   const given = pathParts(row.category || "").filter(
@@ -72,7 +131,7 @@ function groundedEntry(row, section) {
   const category = path.join(" › ");
   return {
     label: row.label.trim(),
-    definition: row.definition.trim(),
+    ...sourceMeaning(row, section),
     ...(category && { category }),
   };
 }

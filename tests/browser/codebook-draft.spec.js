@@ -92,6 +92,50 @@ test("extraction finishes after closing, drafts survive recovery and approval ex
   expect(approved.bookDraft).toBeUndefined();
 });
 
+test("an unverified meaning stays out of the codebook while its source survives closing the review", async ({
+  page,
+}) => {
+  await upload(page);
+  const source =
+    "Use Trust when the speaker expresses confidence in local officials.";
+  await page.route(requestUrl, (route) =>
+    route.fulfill({
+      json: {
+        answer: JSON.stringify({
+          entries: [
+            { label: "Trust", definition: "Suspicion of local officials." },
+          ],
+        }),
+      },
+    }),
+  );
+  await page.locator("[data-act=iv-book]").click();
+  await page
+    .locator("#book-file")
+    .setInputFiles(file("Definitions.txt", source));
+  await button(page, "Extract labels").click();
+  await expect(page.getByLabel("Meaning and rules")).toHaveValue("");
+  const check = page.getByText("Check the meaning against the source", {
+    exact: true,
+  });
+  await check.click();
+  await expect(page.locator("[data-source-wording]")).toHaveText(source);
+  await page
+    .getByLabel("Meaning and rules")
+    .fill("Expressed confidence in local officials.");
+  await button(page, "Close").click();
+  await page.locator("[data-act=iv-reviewbook]").click();
+  await expect(page.getByLabel("Meaning and rules")).toHaveValue(
+    "Expressed confidence in local officials.",
+  );
+  await expect(check).toBeVisible();
+  await button(page, "Use these labels").click();
+  const approved = (await savedProject(page)).datasets[0].coding.book;
+  expect(approved).toEqual([
+    { label: "Trust", definition: "Expressed confidence in local officials." },
+  ]);
+});
+
 test("manual entry works without a bot session and identifies blank and duplicate rows beside the input", async ({
   page,
 }) => {

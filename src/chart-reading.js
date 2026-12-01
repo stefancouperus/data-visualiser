@@ -1,3 +1,8 @@
+import {
+  countLead,
+  isSurveyCountView,
+  surveyCountReadings,
+} from "./survey-count-reading.js";
 import { themeCellReading } from "./interview-insights.js";
 import {
   interviewMapCounts,
@@ -44,11 +49,16 @@ export function tutorViewSettings(v) {
 
 export function chartReadingIntent(request) {
   const text = request.trim().replace(/[.!?]+$/u, "");
+  // Advice about how many people to recruit is a different task. Only test
+  // the opening clause; a project’s own question may contain “should” or “can”.
+  const lead = countLead(text);
   if (
-    /^(?:how many (?:included (?:original )?passages?|original passages?|of|people|respondents?|participants?|students?|interviewees?|interviews?|sources?|passages?|answers?|responses?|records?|said|answered|chose|selected)|what (?:percentage|proportion|share|fraction) of)\b/i.test(
-      text,
+    /^(?:how many\b|what (?:percentage|percent|proportion|share|fraction)\b|count (?:how many|the (?:people|respondents)|respondents|people)\b)/i.test(
+      lead,
     ) &&
-    !/\b(?:should|can|could|allowed|recommend)\b/i.test(text)
+    !/^how many(?: (?:more|respondents?|people|participants?|students?|interviews?|questions?|themes?|groups?|passages?|answers?|responses?|records?)){0,3} (?:should|can|could|must|do) (?:i|we|you)\b/iu.test(
+      lead,
+    )
   )
     return "count";
   if (
@@ -216,77 +226,14 @@ function countReadings(view, question) {
         ]
       : [];
   }
-  if (view.surveyDistribution || view.surveyProfile) {
-    if (view.recordsTotal > view.records.length) return [];
-    // “Strongly agree” should include “Agree” only if both are requested.
-    const mentioned = (key) => {
-      const values = [
-        ...new Set(view.records.map((r) => r[key]).filter(Boolean)),
-      ].sort((a, b) => b.length - a.length);
-      let remaining = prompt;
-      return new Set(
-        values.filter((value) => {
-          const words = normalise(value);
-          if (!words.trim() || !remaining.includes(words)) return false;
-          remaining = remaining.replaceAll(words, " | ");
-          return true;
-        }),
-      );
-    };
-    const answers = mentioned("label"),
-      questions = mentioned("question"),
-      groups = mentioned("groupValue");
-    const rows = view.records.filter(
-      (r) =>
-        answers.has(r.label) &&
-        (!questions.size || questions.has(r.question)) &&
-        (!groups.size || groups.has(r.groupValue)),
-    );
-    if (!rows.length || rows.length > 12) return [];
-    return [
-      rows
-        .map((r) => {
-          const questionAnswer = label(r.label) + " for " + label(r.question);
-          if (!r.groupValue)
-            return r.den
-              ? `${r.n} of ${r.den} people who answered chose ${questionAnswer} (${number.format((100 * r.n) / r.den)}%).`
-              : `No one in this selection answered ${label(r.question)}.`;
-          if (view.percentBase === "answer") {
-            return r.den
-              ? `Of the ${r.den} people with a recorded group who chose ${questionAnswer}, ${r.n} belonged to ${label(r.groupValue)} (${number.format(r.value)}%).`
-              : `No one with a recorded group chose ${questionAnswer}.`;
-          }
-          return r.den
-            ? `In group ${label(r.groupValue)}, ${r.n} of ${r.den} people who answered chose ${questionAnswer} (${number.format(r.value)}%).`
-            : `No one in group ${label(r.groupValue)} answered ${label(r.question)}.`;
-        })
-        .join(" "),
-    ];
-  }
-  if (!view.categoricalPattern) return [];
-  const rows = (view.records || []).filter((r) => r.den > 0 && named(r.label));
-  const groups = rows.filter((r) => named(r.group));
-  const matched = groups.length ? groups : rows;
-  // Include every matching group together. A selected sentence must not make
-  // one group's denominator look like the denominator for the whole survey.
-  if (
-    !matched.length ||
-    matched.length > 12 ||
-    view.recordsTotal > view.records.length
-  )
-    return [];
-  return [
-    matched
-      .map((r) => {
-        const group = r.group ? ` in ${label(r.group)}` : "";
-        return `For ${label(r.label)}${group}, the count was ${r.n} of ${r.den} valid responses (${number.format((100 * r.n) / r.den)}%).`;
-      })
-      .join(" "),
-  ];
+  if (isSurveyCountView(view)) return surveyCountReadings(view, question);
+  return [];
 }
 
 export function chartReadingOptions(views, intent, question) {
   return views.map((v) => {
+    if (intent === "count" && v.scopedInterviewReading)
+      return { panel: v.panel, ...v.scopedInterviewReading };
     const note =
       v.note || v.message || "There are no calculated figures for this view.";
     const observed = v.settings
@@ -294,15 +241,40 @@ export function chartReadingOptions(views, intent, question) {
         ? countReadings(v, question)
         : observations(v)
       : [];
-    if (intent === "count" && !observed.length)
+    if (intent === "count" && !observed.length) {
+      const survey = isSurveyCountView(v);
+      const groups = survey
+        ? [
+            ...new Set(
+              (v.records || [])
+                .map((r) =>
+                  v.surveyDistribution || v.surveyProfile
+                    ? r.groupValue
+                    : r.fieldId
+                      ? ""
+                      : r.group,
+                )
+                .filter(Boolean),
+            ),
+          ]
+        : [];
+      const hint = survey
+        ? "I could not verify the requested count. Which displayed question and answer option do you mean?" +
+          (groups.length
+            ? " For a subgroup, use its name from the figure" +
+              (groups.length <= 6
+                ? " (" + groups.map(label).join(", ") + ")"
+                : "") +
+              "."
+            : "")
+        : "I could not verify the requested count from the categories in this view. Select the answer or theme in the chart, or ask using its displayed wording. " +
+          note;
       return {
         panel: v.panel,
         title: v.title || v.selectedQuestions || "Current view",
-        options: [
-          "I could not verify the requested count from the categories in this view. Select the answer or theme in the chart, or ask using its displayed wording. " +
-            note,
-        ],
+        options: [hint],
       };
+    }
     return {
       panel: v.panel,
       title: v.title || v.selectedQuestions || "Current view",

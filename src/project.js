@@ -257,6 +257,8 @@ export function verifyProject(p) {
             (entry) =>
               typeof entry?.label !== "string" ||
               typeof entry.definition !== "string" ||
+              (entry.sourceWording !== undefined &&
+                typeof entry.sourceWording !== "string") ||
               (entry.category != null && typeof entry.category !== "string") ||
               (entry.originalLabel != null &&
                 typeof entry.originalLabel !== "string") ||

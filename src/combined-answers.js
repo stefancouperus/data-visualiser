@@ -301,17 +301,17 @@ export function combinedAnswerRequest(d, v, question, force = false) {
     /\b(?:combin(?:e|ed|ing)|pool(?:ed|ing)?|aggregat(?:e|ed)|add(?:ed)? (?:up|together)|(?:overall|total) (?:support|agreement|disagreement|approval|opposition)|(?:top|bottom)[- ](?:two|2|three|3)(?:[- ](?:box|categories|options|responses)))\b/u.test(
       text,
     );
-  const alternatives =
-    /\b(?:chose|selected|picked|ticked|answered|said|give|gave|agree|disagree)\b[^?!.]{0,90}\bor\b/u.test(
-      text,
-    );
-  if (!force && (otherTask || !(aggregate || explicit || alternatives))) return;
   const fields = combinationFields(d, v);
   const requestedFields = fields.filter((f) => literal(f.label).test(text));
   const masked = requestedFields.reduce(
     (q, f) => q.replace(literal(f.label), "[question]"),
     text,
   );
+  const alternatives =
+    /\b(?:chose|selected|picked|ticked|answered|said|give|gave|agree|disagree)\b[^?!.]{0,90}\bor\b/u.test(
+      masked,
+    );
+  if (!force && (otherTask || !(aggregate || explicit || alternatives))) return;
   const mode = questionRelation(masked);
   if (mode === "clarify")
     return {

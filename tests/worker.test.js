@@ -317,7 +317,14 @@ test("malformed upstream replies and truncated structured answers use the fallba
   const incomplete = await worker.fetch(
     req(
       "/ask",
-      { skill: "coding", question: "Apply labels", context: {} },
+      {
+        skill: "coding",
+        question: "Apply labels",
+        context: {
+          guide: { mode: "inductive" },
+          passages: [{ id: "p1", text: "It took an hour." }],
+        },
+      },
       token,
     ),
     env,
@@ -342,4 +349,42 @@ test("a cancelled classroom request does not start a second university request",
   );
   assert.equal((await worker.fetch(request, env)).status, 499);
   assert.equal(calls, 1);
+});
+
+test("the coding worker requires a submitted passage ID and still permits no suggested assignments", async (t) => {
+  const { token } = await (
+    await worker.fetch(req("/session", { code: env.COURSE_CODE }), env)
+  ).json();
+  const context = {
+    guide: {
+      mode: "deductive",
+      vocabulary: [{ label: "Delay", definition: "An unplanned wait." }],
+    },
+    passages: [
+      { id: "p1", text: "The bus ran late." },
+      { id: "p2", text: "I cycled home." },
+    ],
+  };
+  t.mock.method(globalThis, "fetch", async (_, options) => {
+    const payload = JSON.parse(options.body),
+      schema = payload.response_format.json_schema;
+    assert.equal(schema.strict, true);
+    const array = schema.schema.properties.suggestions;
+    assert.deepEqual(array.items.properties.id.enum, ["p1", "p2"]);
+    assert.deepEqual(array.items.properties.code.enum, ["Delay"]);
+    assert.equal(array.minItems ?? 0, 0);
+    return Response.json({
+      choices: [{ message: { content: '{"suggestions":[]}' } }],
+    });
+  });
+  const result = await worker.fetch(
+    req(
+      "/ask",
+      { skill: "coding", question: "Do any labels fit?", context },
+      token,
+    ),
+    env,
+  );
+  assert.equal(result.status, 200);
+  assert.deepEqual(JSON.parse((await result.json()).answer).suggestions, []);
 });

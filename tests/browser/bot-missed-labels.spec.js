@@ -54,7 +54,8 @@ test("a chat request opens a voluntary second look over the chosen interviews an
                   reason: "No charge.",
                 },
                 {
-                  id: p.id,
+                  // Some model replies use this spelling for the supplied ID.
+                  passageId: p.id,
                   code: "Delay",
                   quote: "the bus was late",
                   reason: "A transport delay.",

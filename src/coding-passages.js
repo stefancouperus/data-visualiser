@@ -4,7 +4,12 @@ export const standardInterviewer = (speaker) =>
   /^(?:interviewer|researcher|moderator|onderzoeker|interviewster|question|vraag|q)$/iu.test(
     speaker,
   );
-const secondTurn = /(?:^|\s)[\p{L}][\p{L}\p{N} .'’-]{0,32}:\s*\S/u;
+// Punctuation within a question ("the main priority: cost or access?") is
+// common. Keep a mixed paragraph when an answer starts with a speaker cue.
+const replyPrefix =
+  /(?:^|[?!.？]\s+|\n\s*)(?:respondent|participant|interviewee|geïnterviewde|antwoord|answer|[ar])(?:\s*\d+)?\s*:\s*\S/iu;
+const namedReply =
+  /(?:[?!.？]\s+|\n\s*)\[?[\p{Lu}][\p{L}\p{N}’'-]*(?:[ \t]+[\p{Lu}][\p{L}\p{N}’'-]*){0,3}\]?\s*:\s*\S/u;
 // Transcripts can put a time or a numbered question marker on its own line.
 // A spoken reference to a time still belongs to the speaker's answer.
 const timeMarker =
@@ -60,7 +65,8 @@ export function interviewPassageScope(originals, isLinkedWording) {
     const prompt =
       speaker &&
       (standardInterviewer(speaker) || parts[0].interviewerTag === speaker);
-    const mixed = prompt && secondTurn.test(content);
+    const mixed =
+      prompt && (replyPrefix.test(content) || namedReply.test(content));
     const consent =
       !mixed &&
       administration.test(content) &&

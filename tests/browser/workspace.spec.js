@@ -2113,7 +2113,7 @@ test("deductive interview codebook upload, review, whole-transcript matching and
       json: {
         answer: JSON.stringify({
           suggestions: ["Fare cost", "Wrong label"].map((code) => ({
-            id: p.id,
+            passageId: p.id,
             code,
             quote: "train fare",
             reason: "Names the cost",

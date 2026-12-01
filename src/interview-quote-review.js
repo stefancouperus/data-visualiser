@@ -1,5 +1,9 @@
 import { structuredAnswer } from "./bot-response.js";
-import { labelKey, supportingQuote } from "./coding.js";
+import {
+  labelKey,
+  normaliseCodingReference,
+  supportingQuote,
+} from "./coding.js";
 import { categoryOptions } from "./interview-category-review.js";
 
 const sentenceReader =
@@ -109,11 +113,15 @@ export async function recoverQuotations(
       continue;
     }
     if (supported.has(c.key) || unresolved.size >= 12) continue;
-    // A proposal grounded solely in the interviewer is a misattribution,
-    // not a copying error that warrants another invitation to find support.
+    // Words copied from the question or another answer are a misattribution.
+    // Only recheck genuine quotation problems in the referenced answer.
     if (
-      c.p.precedingQuestion &&
-      supportingQuote(c.p.precedingQuestion, row.quote)
+      (c.p.precedingQuestion &&
+        supportingQuote(c.p.precedingQuestion, row.quote)) ||
+      context.passages.some(
+        (other) =>
+          other.id !== c.p.id && supportingQuote(other.text, row.quote),
+      )
     )
       continue;
     unresolved.set(c.key, {
@@ -169,13 +177,16 @@ export async function recoverQuotations(
   if (!Array.isArray(corrected)) return suggestions;
   const fixed = new Set(),
     repairs = [];
-  for (const row of corrected) {
+  for (const suggestion of corrected) {
+    const row = normaliseCodingReference(suggestion);
     const c = candidate(row);
     if (!c || !unresolved.has(c.key) || fixed.has(c.key)) continue;
+    const extract = extractsByPassage.get(c.p.id)?.get(row.extractId);
     const quote =
       row.extractId === undefined
         ? supportingQuote(c.p.text, row.quote)
-        : extractsByPassage.get(c.p.id)?.get(row.extractId);
+        : extract &&
+          (row.quote ? supportingQuote(extract, row.quote) : extract);
     if (!quote) continue;
     fixed.add(c.key);
     repairs.push({

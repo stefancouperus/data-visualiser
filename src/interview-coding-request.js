@@ -3,7 +3,11 @@ import {
   splitCategorySuggestions,
 } from "./interview-category-review.js";
 import { structuredAnswer } from "./bot-response.js";
-import { approvedLabelLookup, labelKey } from "./coding.js";
+import {
+  approvedLabelLookup,
+  labelKey,
+  normaliseCodingReference,
+} from "./coding.js";
 import {
   linkedAnswerExtracts,
   readExtractCitations,
@@ -72,6 +76,7 @@ export async function requestInterviewCoding(
     );
   let correction = "";
   const allowed = approvedLabelLookup(guide.vocabulary || []);
+  const passageIds = new Set(wire.passages.map((p) => p.id));
   for (let attempt = 0; attempt < 2; attempt++) {
     const answer = await requestTutor({
       skill: "coding",
@@ -91,6 +96,19 @@ export async function requestInterviewCoding(
         throw Error(
           "The bot could not format this batch for review. Your previous batches are saved.",
         );
+      continue;
+    }
+    suggestions = suggestions.map(normaliseCodingReference);
+    if (
+      suggestions.length &&
+      suggestions.every((row) => !passageIds.has(row?.id))
+    ) {
+      if (attempt)
+        throw Error(
+          "The bot could not identify the selected passages in this batch. Retry the batch to review its coding.",
+        );
+      correction =
+        " Every proposed passage reference was unrecognised. Use the exact id property of a supplied passage for each suggestion, or return an empty suggestions array when none is supported.";
       continue;
     }
     suggestions = readExtractCitations(suggestions, wire.passages);

@@ -12,6 +12,7 @@ import {
   workingDatasets,
 } from "./project-method.js";
 import { includedInterview } from "./coding-passages.js";
+import { scopedInterviewReading } from "./interview-count-scope.js";
 import { activeProjectSlot } from "./active-project.js";
 import { editFigure } from "./figure-editor.js";
 import {
@@ -2060,7 +2061,7 @@ function selectedPassages() {
     ...units.filter((p) => scope.includes(p.source)),
   ];
 }
-function botContext(question = "") {
+function botContext(question = "", intent = "") {
   const d = getData();
   if (!d)
     return { step: "Upload", projectFocus: project.researchFocus || undefined };
@@ -2130,6 +2131,15 @@ function botContext(question = "") {
         chartPurpose: chartPurpose(d, project.views[i]) || undefined,
         surveyInsights: surveyInsights(a),
         interviewInsights: interviewInsights(a),
+        ...(intent === "count" &&
+          isInterview(d) && {
+            scopedInterviewReading: scopedInterviewReading(
+              d,
+              project.views[i],
+              a,
+              question,
+            ),
+          }),
         chartListScope:
           "These options apply to restyling the current selection. For a new comparison, use the project chart options and choose the requested questions.",
         categoricalPattern:
@@ -2149,7 +2159,7 @@ function botContext(question = "") {
         excerpt: undefined,
         points: a.points?.slice(0, 40),
         pointsTotal: a.points?.length,
-        records: a.records?.slice(0, 120),
+        records: intent === "count" ? a.records : a.records?.slice(0, 120),
         recordsTotal: a.records?.length,
         settings: tutorViewSettings(project.views[i]),
       };
@@ -2157,6 +2167,15 @@ function botContext(question = "") {
       return { panel: i ? "right" : "left", message: e.message };
     }
   });
+  if (intent === "count") {
+    // Resolve against every visible cell on this device. The relay only needs
+    // the verified reading choices and the names of the relevant panels.
+    return {
+      ...basic,
+      views: views.map(({ panel, title }) => ({ panel, title })),
+      chartReadings: chartReadingOptions(views, intent, question),
+    };
+  }
   return {
     ...basic,
     focus: comparing()
@@ -3367,7 +3386,7 @@ async function ask(question, skill, intent = "") {
           question,
           intent === "researchGroups",
         )
-      : botContext(question);
+      : botContext(question, intent);
   if (
     intent === "researchGroups" &&
     (!context.selectionToKeep.length || !context.groupingFields.length)
@@ -3389,6 +3408,7 @@ async function ask(question, skill, intent = "") {
   if (intent) context.requestedOutput = intent;
   if (
     context.views &&
+    !context.chartReadings &&
     ["explain", "compare", "caption", "count"].includes(intent)
   )
     context.chartReadings = chartReadingOptions(

@@ -180,6 +180,16 @@ export function checkedSuggestions(raw, passages, guide, excluded) {
   );
 }
 
+// Some earlier model replies called the supplied reference "passageId".
+// Never infer a different passage when both spellings disagree.
+export function normaliseCodingReference(row) {
+  if (row?.passageId === undefined) return row;
+  const { passageId, ...entry } = row;
+  const id =
+    entry.id === undefined || entry.id === passageId ? passageId : undefined;
+  return { ...entry, id };
+}
+
 // Each model request has already had its new-label budget checked. The
 // combined review still enforces the project's vocabulary and passage limits.
 export function checkedCollectedSuggestions(raw, passages, guide, excluded) {
@@ -229,7 +239,8 @@ function validateSuggestions(raw, passages, guide, newLabelLimit, excluded) {
   const skip = (reason) => {
     if (excluded) excluded[reason] = (excluded[reason] || 0) + 1;
   };
-  for (const entry of raw) {
+  for (const suggestion of raw) {
+    const entry = normaliseCodingReference(suggestion);
     if (entry?.needsCategory === true) {
       skip("label");
       continue;

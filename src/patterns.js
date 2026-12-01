@@ -585,6 +585,10 @@ function groupedSummary(d, v) {
         ...row,
         group: series,
         ...(distribution ? { question: row.group } : {}),
+        ...(distribution &&
+          percentBase === "answer" && {
+            groupAnswerTotal: fieldDen.get(row.fieldId) || 0,
+          }),
         groupValue: group,
         n,
         den: base,

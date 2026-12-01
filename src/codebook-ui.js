@@ -96,6 +96,9 @@ export function bindCodingControls(
       return {
         label: row.querySelector("[data-label]").value,
         definition: row.querySelector("[data-definition]").value,
+        ...(row.querySelector("[data-source-wording]") && {
+          sourceWording: row.querySelector("[data-source-wording]").textContent,
+        }),
         ...(categoryIndex >= 0 && { categoryIndex }),
         ...(category && { category }),
         ...(row.dataset.originalLabel && {
@@ -184,6 +187,13 @@ export function bindCodingControls(
     row.className = "book-row";
     if (entry.originalLabel) row.dataset.originalLabel = entry.originalLabel;
     row.innerHTML = `<label>Label<input data-label value="${esc(entry.label)}"></label><label>Meaning and rules<textarea data-definition>${esc(entry.definition)}</textarea></label><button type="button" class="plain" data-remove-label>Remove label</button><button type="button" class="plain" data-move-label>Move label</button>`;
+    if (entry.sourceWording) {
+      const source = document.createElement("details");
+      source.innerHTML =
+        '<summary>Check the meaning against the source</summary><p>The suggested meaning could not be verified. You can enter the rule in your own words.</p><pre class="book-source" data-source-wording></pre>';
+      source.querySelector("pre").textContent = entry.sourceWording;
+      row.querySelector("[data-definition]").closest("label").after(source);
+    }
     row.querySelector("[data-remove-label]").onclick = () => {
       row.remove();
       updateDraft();
