@@ -13,6 +13,7 @@ import { drawWordTable } from "./word-table.js";
 import { drawGap } from "./survey-gap.js";
 import { drawBoxPlot } from "./box-plot.js";
 import { drawCumulative } from "./survey-cumulative.js";
+import { numericAxis } from "./numeric-axis.js";
 import { drawSurveyDistribution } from "./survey-distribution.js";
 import {
   drawThemeComparison,
@@ -580,10 +581,11 @@ export function figure(a, v, { width = 700, interactive = false } = {}) {
           named("labels", name),
           Math.max(7, Math.floor(cw / (8 * theme.scale))),
         ),
-        margin + labelW + i * cw,
+        margin + labelW + (i + 0.5) * cw,
         pos,
         11,
       )
+        .attr("text-anchor", "middle")
         .append("title")
         .text(named("labels", name)),
     );
@@ -631,7 +633,7 @@ export function figure(a, v, { width = 700, interactive = false } = {}) {
             cell.attr("data-pattern-row", originalRows.get(r));
           cell
             .append("rect")
-            .attr("x", margin + labelW + i * cw)
+            .attr("x", margin + labelW + i * cw + 1.5)
             .attr("y", pos)
             .attr("width", cw - 3)
             .attr("height", 33)
@@ -657,6 +659,7 @@ export function figure(a, v, { width = 700, interactive = false } = {}) {
   } else if (v.chart === "cumulative") {
     pos = drawCumulative({
       root,
+      integerXExtent: a.integerXExtent,
       records,
       width: w,
       margin,
@@ -679,6 +682,7 @@ export function figure(a, v, { width = 700, interactive = false } = {}) {
   } else if (v.chart === "box") {
     pos = drawBoxPlot({
       root,
+      integerXExtent: a.integerXExtent,
       records,
       width: w,
       margin,
@@ -707,20 +711,33 @@ export function figure(a, v, { width = 700, interactive = false } = {}) {
     root
       .append("g")
       .attr("transform", "translate(65,0)")
-      .call(d3.axisLeft(y).ticks(theme.ticks));
+      .call(
+        numericAxis(
+          d3.axisLeft(y),
+          theme.ticks,
+          v.measure === "percent"
+            ? undefined
+            : [0, d3.max(records, (r) => r.n)],
+        ),
+      );
+    const horizontalAxis = d3.axisBottom(x).offset(0);
+    if (records[0].score !== undefined)
+      horizontalAxis.tickValues(records.map((r) => r.score)).tickFormat(String);
+    else numericAxis(horizontalAxis, theme.ticks + 1, a.integerXExtent);
     root
       .append("g")
       .attr("transform", "translate(0," + bottom + ")")
-      .call(d3.axisBottom(x).ticks(theme.ticks + 1));
+      .call(horizontalAxis);
     for (const r of records) {
       const start = x(lo === hi ? lo - 0.5 : r.lo),
-        end = x(lo === hi ? hi + 0.5 : r.hi);
+        end = x(lo === hi ? hi + 0.5 : r.hi),
+        gap = Math.min(1, (end - start) * 0.1);
       const binInk = markInk(0, r.label);
       root
         .append("rect")
-        .attr("x", start)
+        .attr("x", start + gap / 2)
         .attr("y", y(r.value))
-        .attr("width", Math.max(1, end - start - 1))
+        .attr("width", end - start - gap)
         .attr("height", bottom - y(r.value))
         .attr(
           "fill",
@@ -826,7 +843,11 @@ export function figure(a, v, { width = 700, interactive = false } = {}) {
         .domain(d3.extent(ps.flatMap((p) => [p.low ?? p.b, p.high ?? p.b])))
         .nice()
         .range([bottom, top]);
-      let axis = d3.axisBottom(x).ticks(theme.ticks);
+      let axis = numericAxis(
+        d3.axisBottom(x),
+        theme.ticks,
+        isModel ? a.integerPredictorExtent : a.integerXExtent,
+      );
       if (isModel && !a.numericalPredictor)
         axis = axis
           .tickValues(ps.map((p) => p.a))
@@ -842,7 +863,13 @@ export function figure(a, v, { width = 700, interactive = false } = {}) {
       root
         .append("g")
         .attr("transform", "translate(" + left + ",0)")
-        .call(d3.axisLeft(y).ticks(theme.ticks));
+        .call(
+          numericAxis(
+            d3.axisLeft(y),
+            theme.ticks,
+            isModel ? undefined : a.integerYExtent,
+          ),
+        );
       line(field("axisY", a.y || a.unit), margin, pos - 4, 12);
       const series = order("series", [...new Set(ps.map((p) => p.g))]);
       for (const [i, g] of series.entries()) {

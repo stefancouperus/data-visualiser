@@ -423,6 +423,57 @@ test("an informal comparison draws the attitude question by preferences mentione
   );
 });
 
+test("a student can plot a binary outcome against calendar years without recoding them", async ({
+  page,
+}) => {
+  const rows = Array.from({ length: 20 }, (_, i) =>
+    [
+      "2026",
+      "2026",
+      2000 + Math.floor(i / 10),
+      i % 10 < (i < 10 ? 2 : 8) ? "Yes" : "No",
+    ].join(","),
+  );
+  await upload(
+    page,
+    /Upload Qualtrics export/,
+    "cohorts.csv",
+    [
+      "StartDate,EndDate,Q1,Q2",
+      "Start Date,End Date,Cohort year,Supports proposal",
+      ...rows,
+    ].join("\n"),
+  );
+  await page
+    .getByRole("button", { name: "Confirm and explore", exact: true })
+    .click();
+  await selectSurveyQuestions(page);
+  const panel = page.locator('[data-panel="0"]');
+  await panel.locator('[data-key="task"]').selectOption("model");
+  await panel
+    .locator('[data-key="outcome"]')
+    .selectOption({ label: "Supports proposal" });
+  await panel.locator('[data-predictor="c2"]').check();
+  await panel.locator('[data-key="positive"]').selectOption("Yes");
+  const figure = page.locator("#graphic0 svg");
+  await expect(figure).toContainText("Logistic regression");
+  await expect(
+    figure.locator(
+      "g[transform^='translate(0,']:has(> path.domain) > g.tick > text",
+    ),
+  ).toHaveText(["2000", "2001"]);
+  await expect(
+    figure.locator("title").filter({ hasText: "2000 · 0.2" }),
+  ).toHaveCount(1);
+  await expect(
+    figure.locator("title").filter({ hasText: "2001 · 0.8" }),
+  ).toHaveCount(1);
+  await page.getByText("Coefficients and model details").click();
+  await expect(
+    page.locator("#modeldetails0 tr").filter({ hasText: "Cohort year" }),
+  ).toContainText("2.773");
+});
+
 test("curated survey figures, regression, filters, comparison controls and figure outputs", async ({
   page,
   context,

@@ -4,6 +4,7 @@ import {
   surveyCountReadings,
 } from "./survey-count-reading.js";
 import { themeCellReading } from "./interview-insights.js";
+import { countClarification } from "./count-clarification.js";
 import {
   interviewMapCounts,
   interviewMapInsights,
@@ -258,21 +259,32 @@ export function chartReadingOptions(views, intent, question) {
             ),
           ]
         : [];
-      const hint = survey
-        ? "I could not verify the requested count. Which displayed question and answer option do you mean?" +
-          (groups.length
-            ? " For a subgroup, use its name from the figure" +
-              (groups.length <= 6
-                ? " (" + groups.map(label).join(", ") + ")"
-                : "") +
-              "."
-            : "")
-        : "I could not verify the requested count from the categories in this view. Select the answer or theme in the chart, or ask using its displayed wording. " +
-          note;
+      const clarification =
+        survey &&
+        countClarification(
+          question,
+          "group",
+          groups,
+          (replacement) => surveyCountReadings(v, replacement).length > 0,
+        );
+      const hint = clarification
+        ? `Which group should I use in place of “${clarification.phrase}”?`
+        : survey
+          ? "I could not verify the requested count. Which displayed question and answer option do you mean?" +
+            (groups.length
+              ? " For a subgroup, use its name from the figure" +
+                (groups.length <= 6
+                  ? " (" + groups.map(label).join(", ") + ")"
+                  : "") +
+                "."
+              : "")
+          : "I could not verify the requested count from the categories in this view. Select the answer or theme in the chart, or ask using its displayed wording. " +
+            note;
       return {
         panel: v.panel,
         title: v.title || v.selectedQuestions || "Current view",
         options: [hint],
+        ...(clarification && { clarification }),
       };
     }
     return {

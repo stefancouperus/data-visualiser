@@ -16,6 +16,7 @@ import { scopedInterviewReading } from "./interview-count-scope.js";
 import { activeProjectSlot } from "./active-project.js";
 import { editFigure } from "./figure-editor.js";
 import {
+  figurePresentation,
   figureScope,
   filterDisplayValue,
   modelDisplayTerm,
@@ -298,10 +299,12 @@ const steps = ["Upload", "Check", "Explore", "Compare", "Save and export"],
   icons = ["upload", "check", "explore", "compare", "save"];
 let proposal = null,
   captionDraft = null,
+  countFollowup = null,
   queuedShortcut = null,
   botFocus = "left";
 function focusBot(target) {
   if (botFocus !== target) {
+    countFollowup = null;
     proposal = null;
     captionDraft = null;
     queuedShortcut = null;
@@ -538,6 +541,7 @@ const resetTutor = () => {
   requesting = false;
   botFocus = "left";
   captionDraft = null;
+  countFollowup = null;
   queuedShortcut = null;
   proposal = null;
 
@@ -622,6 +626,57 @@ function botBox() {
   return `<section id="data-bot" aria-label="Data bot workspace" class="bot ${isDocked() ? "docked" : "floating"} ${unlocked ? "" : "bot-locked"}">${header}<div class="botbody">${unlocked ? botChat() : gate}</div>${unlocked ? '<div class="botsize" data-window-handle="resize" title="Drag to resize"></div>' : ""}</section>`;
 }
 
+function currentCountFollowup() {
+  if (
+    countFollowup &&
+    (countFollowup.message !== history.at(-1) ||
+      countFollowup.dataset !== getData() ||
+      countFollowup.owner !== project ||
+      countFollowup.step !== step ||
+      countFollowup.views !== JSON.stringify(project.views))
+  ) {
+    countFollowup = null;
+  }
+  return countFollowup;
+}
+
+function countChoiceControls() {
+  const pending = currentCountFollowup();
+  if (!pending) return "";
+  return pending.readings
+    .map(({ panel, clarification }, index) => {
+      if (!clarification) return "";
+      const { choices, kind } = clarification;
+      const i = panel === "right" ? 1 : 0;
+      const figure = summary(i);
+      const view = project.views[i];
+      const dimension = figure.groupLabel
+        ? "subgroups"
+        : kind === "interview" && !figure.themeComparison
+          ? "labels"
+          : "groups";
+      const { named } = figurePresentation(figure, view);
+      const display = (key) => {
+        const alias = figure.interviewMap ? key : named(dimension, key);
+        return alias === key ? key : `${alias} (${key})`;
+      };
+      const label =
+        (pending.readings.length > 1
+          ? panel === "right"
+            ? "Right view · "
+            : "Left view · "
+          : "") +
+        "Choose " +
+        (kind === "group" ? "a group" : "an interview");
+      const which = `data-panel-choice="${index}"`;
+      if (choices.length > 6) {
+        return `<div class="action-row"><label>${esc(label)}<select id="count-choice-${index}">${opts([["", "Select…"], ...choices.map((s, i) => [String(i), display(s)])], "")}</select></label>${b("count-choice", "Use selection", "", which)}</div>`;
+      }
+      return `<div class="action-row" role="group" aria-label="${esc(label)}">${pending.readings.length > 1 ? `<small>${esc(label)}</small>` : ""}${choices.map((name, i) => b("count-choice", esc(display(name)), "", `${which} data-option="${i}"`)).join("")}</div>`;
+    })
+    .join("");
+}
+
 function botChat() {
   const dataset = getData();
   const context = {
@@ -645,8 +700,8 @@ function botChat() {
         : "Ask about your project…";
   const messages = history
     .map(
-      (t) =>
-        `<div class="msg ${t.role === "user" ? "msg-user" : "msg-assistant"}"><strong>${t.role === "user" ? "You" : "Data bot"}</strong><p>${esc(t.content)}</p></div>`,
+      (t, index) =>
+        `<div class="msg ${t.role === "user" ? "msg-user" : "msg-assistant"}"><strong>${t.role === "user" ? "You" : "Data bot"}</strong><p>${esc(t.content)}</p>${index === history.length - 1 ? countChoiceControls() : ""}</div>`,
     )
     .join("");
   return `${projectFocusControls()}<section class="bot-conversation" aria-label="Chat"><h3>Chat</h3><div class="chatlog" role="log" aria-label="Conversation">${messages}</div><div id="bot-task-status" role="status"></div>
@@ -3418,6 +3473,28 @@ async function ask(question, skill, intent = "") {
     );
   if (pattern) context.requestedPattern = pattern;
   if (
+    intent === "count" &&
+    context.chartReadings?.some((part) => part.clarification)
+  ) {
+    const message = {
+      role: "assistant",
+      content: renderChartReading(context.chartReadings),
+    };
+    history.push({ role: "user", content: question }, message);
+    countFollowup = {
+      owner: project,
+      dataset,
+      views: JSON.stringify(project.views),
+      step,
+      readings: context.chartReadings,
+      message,
+    };
+    proposal = captionDraft = null;
+    lastQuestion = "";
+    render();
+    return;
+  }
+  if (
     skill === "recommend" &&
     comparing() &&
     botFocus === "both" &&
@@ -5826,6 +5903,34 @@ async function action(act, el) {
       ) {
         await ask(queued.prompt, queued.skill || "recommend", queued.intent);
       }
+      return;
+    }
+    case "count-choice": {
+      const pending = currentCountFollowup();
+      const index = Number(el.dataset.panelChoice);
+      const part = pending?.readings[index];
+      if (!part?.clarification || requesting || !botSession()) return;
+      const selected = el.dataset.option ?? val("count-choice-" + index);
+      if (selected === "") throw Error("Choose an option first.");
+      const { choices, before, after } = part.clarification;
+      const name = choices[Number(selected)];
+      if (name === undefined) return;
+      countFollowup = null;
+      if (comparing()) focusBot(part.panel);
+      const question = before + name + after;
+      // Recalculate with the selected scope and current data before replying.
+      const readings = botContext(question, "count").chartReadings;
+      if (!readings) {
+        render();
+        return;
+      }
+      history.push(
+        { role: "user", content: question },
+        { role: "assistant", content: renderChartReading(readings) },
+      );
+      lastQuestion = "";
+      render();
+      get("question")?.focus({ preventScroll: true });
       return;
     }
     case "send": {

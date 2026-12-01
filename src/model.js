@@ -42,24 +42,51 @@ export function fitModel(
     );
   const specs = predictors.map((k) => {
     const f = field(k),
-      values = [...new Set(used.map((r) => r[k]))];
+      numeric = f.type === "number",
+      values = [...new Set(used.map((r) => (numeric ? Number(r[k]) : r[k])))];
     if (values.length < 2)
       throw Error(
         "“" +
           f.label +
           "” has only one value in the complete records. Remove it or change the filter before fitting the model.",
       );
+    if (numeric) {
+      // Take differences before averaging. A change of calendar origin should
+      // not affect the fitted design, including its interaction columns.
+      const offset = values[0];
+      const center =
+        offset +
+        used.reduce((sum, r) => sum + (Number(r[k]) - offset), 0) / used.length;
+      const scale = Math.sqrt(
+        used.reduce((sum, r) => sum + (Number(r[k]) - center) ** 2, 0) /
+          used.length,
+      );
+      return {
+        k,
+        f,
+        levels: values,
+        held: center,
+        terms: [
+          {
+            name: f.label,
+            center,
+            scale,
+            fn: (r) => (Number(r[k]) - center) / scale,
+          },
+        ],
+      };
+    }
     return {
       k,
       f,
       levels: values,
-      terms:
-        f.type === "number"
-          ? [{ name: f.label, fn: (r) => Number(r[k]) }]
-          : values.slice(1).map((v) => ({
-              name: f.label + " = " + v,
-              fn: (r) => +(r[k] === v),
-            })),
+      held: values[0],
+      terms: values.slice(1).map((v) => ({
+        name: f.label + " = " + v,
+        center: 0,
+        scale: 1,
+        fn: (r) => +(r[k] === v),
+      })),
     };
   });
   const termCount =
@@ -76,13 +103,28 @@ export function fitModel(
     { name: "Intercept", fn: () => 1 },
     ...specs.flatMap((s) => s.terms),
   ];
+  // Each column expresses one fitted term in the original predictor units.
+  // This also transforms the covariance used for the reported intervals.
+  const originalUnits = Matrix.eye(termCount);
+  for (let i = 1; i < terms.length; i++) {
+    const { center, scale } = terms[i];
+    originalUnits.set(0, i, -center / scale);
+    originalUnits.set(i, i, 1 / scale);
+  }
   if (interaction && specs.length >= 2)
     for (const a of specs[0].terms)
-      for (const b of specs[1].terms)
+      for (const b of specs[1].terms) {
+        const i = terms.length;
+        const weight = 1 / (a.scale * b.scale);
+        originalUnits.set(0, i, a.center * b.center * weight);
+        originalUnits.set(terms.indexOf(a), i, -b.center * weight);
+        originalUnits.set(terms.indexOf(b), i, -a.center * weight);
+        originalUnits.set(i, i, weight);
         terms.push({
           name: a.name + " × " + b.name,
           fn: (r) => a.fn(r) * b.fn(r),
         });
+      }
   if (used.length <= terms.length || terms.length < 2 || terms.length > 45)
     throw Error(
       "The model has too few independent observations for these terms. Reduce the predictors or inspect the group counts.",
@@ -135,8 +177,10 @@ export function fitModel(
   const crit = logistic
     ? 1.959964
     : jStat.studentt.inv(0.975, used.length - terms.length);
-  const coefficients = coef.to1DArray().map((v, i) => {
-    const se = Math.sqrt(cov.get(i, i));
+  const reported = originalUnits.mmul(coef);
+  const reportedCov = originalUnits.mmul(cov).mmul(originalUnits.transpose());
+  const coefficients = reported.to1DArray().map((v, i) => {
+    const se = Math.sqrt(reportedCov.get(i, i));
     return {
       term: terms[i].name,
       estimate: v,
@@ -144,14 +188,7 @@ export function fitModel(
       high: v + crit * se,
     };
   });
-  const base = Object.fromEntries(
-    specs.map((s) => [
-      s.k,
-      s.f.type === "number"
-        ? used.reduce((sum, r) => sum + Number(r[s.k]), 0) / used.length
-        : s.levels[0],
-    ]),
-  );
+  const base = Object.fromEntries(specs.map((s) => [s.k, s.held]));
   const s = specs[0],
     sorted = s.levels.map(Number).sort((a, b) => a - b);
   const values =
@@ -211,6 +248,10 @@ export function fitModel(
     predictions,
     predictor: s.f.label,
     numericalPredictor: s.f.type === "number",
+    ...(s.f.type === "number" &&
+      sorted.every(Number.isSafeInteger) && {
+        integerPredictorExtent: [sorted[0], sorted.at(-1)],
+      }),
     held: specs
       .slice(1)
       .map((q) => q.f.label + " = " + String(base[q.k]))

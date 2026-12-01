@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { thumbnail } from "./thumbnail-helpers.js";
+import { readFile } from "node:fs/promises";
 
 async function openQuestion(page, values, { grouped = false } = {}) {
   await page.goto("/");
@@ -92,4 +93,51 @@ test("a numerical question has genuine histogram, box and cumulative miniatures"
   expect(box.lines).toBe(4);
   const cumulative = await thumbnail(page, "cumulative");
   expect(cumulative.paths).toBe(1);
+});
+
+test("whole-score histogram ticks centre on their bars in the preview and downloaded SVG", async ({
+  page,
+}) => {
+  await openQuestion(page, [1, 2, 2, 4, 5, 5, 5]);
+  await page.locator('[data-chart="hist"]').click();
+  const expected = [
+    "1 · 1 of 7",
+    "2 · 2 of 7",
+    "3 · 0 of 7",
+    "4 · 1 of 7",
+    "5 · 3 of 7",
+  ];
+  async function checkGeometry(svg) {
+    const data = await svg.evaluate((node) => {
+      const bars = [...node.querySelectorAll("rect")].filter((r) =>
+        r.querySelector("title"),
+      );
+      const ticks = [...node.querySelectorAll(".tick")].filter((g) =>
+        g.querySelector("line[y2]"),
+      );
+      return {
+        titles: bars.map((b) => b.querySelector("title").textContent),
+        labels: ticks.map((t) => t.querySelector("text").textContent),
+        offsets: ticks.map((tick, i) => {
+          const label = tick.querySelector("text").getBoundingClientRect();
+          const bar = bars[i].getBoundingClientRect();
+          return Math.abs(label.x + label.width / 2 - bar.x - bar.width / 2);
+        }),
+      };
+    });
+    expect(data.titles).toEqual(expected);
+    expect(data.labels).toEqual(["1", "2", "3", "4", "5"]);
+    for (const offset of data.offsets) expect(offset).toBeLessThan(1);
+  }
+  await checkGeometry(page.locator("#graphic0 svg"));
+  const mini = await thumbnail(page, "hist");
+  expect(mini.bars).toHaveLength(5);
+  await page.getByRole("button", { name: "Save and export" }).click();
+  await page.getByLabel("Image format").selectOption("svg");
+  const download = page.waitForEvent("download");
+  await page.getByRole("button", { name: "Download figure" }).click();
+  const bytes = await readFile(await (await download).path(), "utf8");
+  const copy = await page.context().newPage();
+  await copy.setContent(bytes);
+  await checkGeometry(copy.locator("svg").last());
 });

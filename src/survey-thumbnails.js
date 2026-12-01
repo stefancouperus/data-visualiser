@@ -313,10 +313,12 @@ export function surveyThumbnail(analysis, view, datasetKind) {
       );
       for (const r of records) {
         const one = records.length === 1;
+        const width = one ? right - left : x(r.hi) - x(r.lo);
+        const gap = Math.min(0.6, width * 0.1);
         rect(
-          one ? left : x(r.lo),
+          (one ? left : x(r.lo)) + gap / 2,
           y(r.value),
-          one ? right - left : Math.max(1, x(r.hi) - x(r.lo) - 0.6),
+          width - gap,
           bottom - y(r.value),
           ink(0),
         );

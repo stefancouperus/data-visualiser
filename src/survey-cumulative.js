@@ -7,6 +7,7 @@ import {
   scaleLinear,
 } from "d3";
 import { numericAnswer } from "./survey-answers.js";
+import { numericAxis, wholeNumberExtent } from "./numeric-axis.js";
 import { orderedGroups, surveyGroupReader } from "./survey-grouping.js";
 
 // Each step includes all valid answers at that value, including ties.
@@ -50,6 +51,7 @@ export function cumulativeAnswers(base, rows, v, x, y) {
   return {
     ...base,
     records,
+    integerXExtent: wholeNumberExtent(records, (r) => r.threshold, x),
     unit: "% at or below each value",
     note:
       valid +
@@ -71,6 +73,7 @@ export function cumulativeAnswers(base, rows, v, x, y) {
 // Separate panels share both axes, also when two groups have very different ranges.
 export function drawCumulative({
   root,
+  integerXExtent,
   records,
   axisName,
   groupName,
@@ -89,7 +92,11 @@ export function drawCumulative({
   }
   const [min, max] = extent(records, (r) => r.threshold);
   const pad =
-    min === max ? Math.max(1, Math.abs(min) * 0.04) : (max - min) * 0.03;
+    min === max
+      ? integerXExtent
+        ? 1
+        : Math.max(1, Math.abs(min) * 0.04)
+      : (max - min) * 0.03;
   const x = scaleLinear(
     [min - pad, max + pad],
     [margin + 40, width - margin - 10],
@@ -120,7 +127,7 @@ export function drawCumulative({
     root
       .append("g")
       .attr("transform", "translate(0," + bottom + ")")
-      .call(axisBottom(x).ticks(theme.ticks));
+      .call(numericAxis(axisBottom(x), theme.ticks, integerXExtent));
     const coordinates = [
       { threshold: x.domain()[0], value: 0 },
       ...steps,

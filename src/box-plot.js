@@ -8,6 +8,7 @@ import {
 } from "d3";
 import { orderedGroups, surveyGroupReader } from "./survey-grouping.js";
 import { numericAnswer } from "./survey-answers.js";
+import { numericAxis, wholeNumberExtent } from "./numeric-axis.js";
 
 export function supportsBoxPlot(x, y, task) {
   return (
@@ -62,6 +63,11 @@ export function boxPlotSummary(base, rows, view, x, y) {
     ...base,
     title: view.title || (split ? x.label + " by " + y.label : x.label),
     unit: "Numerical answers",
+    integerXExtent: wholeNumberExtent(
+      [...grouped.values()].flat(),
+      undefined,
+      x,
+    ),
     records,
     note:
       valid +
@@ -78,6 +84,7 @@ const numberLabel = format(".5~g");
 
 export function drawBoxPlot({
   root,
+  integerXExtent,
   named,
   records,
   width,
@@ -97,7 +104,7 @@ export function drawBoxPlot({
     .domain([minimum, maximum])
     .range([margin + 12, width - margin - 12]);
   if (valid.length && minimum === maximum) {
-    const pad = Math.max(1, Math.abs(minimum) * 0.05);
+    const pad = integerXExtent ? 1 : Math.max(1, Math.abs(minimum) * 0.05);
     x.domain([minimum - pad, maximum + pad]);
   }
   if (valid.length) x.nice(theme.ticks);
@@ -106,7 +113,7 @@ export function drawBoxPlot({
     root
       .append("g")
       .attr("transform", "translate(0," + pos + ")")
-      .call(axisTop(x).ticks(theme.ticks));
+      .call(numericAxis(axisTop(x), theme.ticks, integerXExtent));
     pos += 24;
   }
   for (const [i, r] of records.entries()) {
@@ -179,6 +186,6 @@ export function drawBoxPlot({
   root
     .append("g")
     .attr("transform", "translate(0," + pos + ")")
-    .call(axisBottom(x).ticks(theme.ticks));
+    .call(numericAxis(axisBottom(x), theme.ticks, integerXExtent));
   return pos + 35;
 }

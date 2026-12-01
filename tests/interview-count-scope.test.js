@@ -140,6 +140,55 @@ test("source matching refuses unknown names, dates, partial and ambiguous select
   ])
     assert.doesNotMatch(read(ask), /\d+ of the \d+/);
 });
+
+test("count choices follow the interview filter and a grouped figure offers its metadata groups", () => {
+  const grouped = {
+    ...view,
+    patternMode: "sources",
+    chart: "grid",
+    groupBy: "Area",
+    themeUnit: "passages",
+  };
+  const unknown = "How many passages in Uptown were coded Cost?";
+  const reading = scopedInterviewReading(
+    d,
+    grouped,
+    analyse(d, grouped),
+    unknown,
+  );
+  assert.equal(reading.clarification.kind, "group");
+  assert.deepEqual(
+    new Set(reading.clarification.choices),
+    new Set(["East", "West"]),
+  );
+  assert.match(
+    read(unknown.replace("Uptown", "East"), grouped),
+    /East.*2 of 3|2 of 3.*East/,
+  );
+  const filtered = { ...view, filter: "Area", value: "East" };
+  const available = scopedInterviewReading(
+    d,
+    filtered,
+    analyse(d, filtered),
+    unknown,
+  );
+  assert.deepEqual(available.clarification.choices, ["Riverside"]);
+  const qualifier = "How many passages in Uptown before 2020 were coded Cost?";
+  assert.equal(
+    scopedInterviewReading(d, filtered, analyse(d, filtered), qualifier)
+      .clarification,
+    undefined,
+  );
+  assert.equal(
+    scopedInterviewReading(
+      d,
+      filtered,
+      analyse(d, filtered),
+      "How many passages were coded Cost in 2024?",
+    ).clarification,
+    undefined,
+  );
+});
 test("honours source and unit on sequence and interview-level overlap maps", () => {
   const sequence = {
     ...view,

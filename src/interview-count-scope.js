@@ -4,6 +4,7 @@ import { figurePresentation } from "./figure-edits.js";
 import { mapSources } from "./interview-maps.js";
 import { interviewMapCounts } from "./interview-map-reading.js";
 import { originalPassages } from "./transcript-index.js";
+import { countClarification } from "./count-clarification.js";
 
 const words = (s) =>
   String(s)
@@ -81,6 +82,35 @@ function bindNames(d, v, a, question) {
 // A count for an explicitly named interview is computed on demand in the
 // browser. Never send a complete per-interview breakdown just to answer it.
 export function scopedInterviewReading(d, v, a, question) {
+  const reading = readInterview(d, v, a, question);
+  if (!reading) return;
+  const { unresolvedScope, resolvedSource, ...reply } = reading;
+  if (!unresolvedScope) return reply;
+  const grouped = a.themeComparison && v.groupBy;
+  const choices = grouped
+    ? (a.groupSizes || []).map((r) => r.group)
+    : mapSources(includedInterview(d), v);
+  const clarification = countClarification(
+    question,
+    grouped ? "group" : "interview",
+    choices,
+    (replacement) => {
+      const reading = readInterview(d, v, a, replacement);
+      if (!grouped) return reading?.resolvedSource === true;
+      const { found } = bindNames(d, v, a, replacement);
+      return !reading && found.group.length === 1 && found.label.length > 0;
+    },
+  );
+  if (clarification) {
+    reply.options = [
+      `Which ${clarification.kind} should I use in place of “${clarification.phrase}”?`,
+    ];
+    reply.clarification = clarification;
+  }
+  return reply;
+}
+
+function readInterview(d, v, a, question) {
   const { rest, found, names } = bindNames(d, v, a, question);
   const labels = [...new Set(found.label)],
     sources = [...new Set(found.source)];
@@ -89,9 +119,12 @@ export function scopedInterviewReading(d, v, a, question) {
     sources.length > 1 ||
     (sources.length && found.group.length)
   )
-    return clarify(
-      "Please choose one interview in the figure and use an unambiguous label. Your wording matches more than one project name or selection.",
-    );
+    return {
+      ...clarify(
+        "Please choose one interview in the figure and use an unambiguous label. Your wording matches more than one project name or selection.",
+      ),
+      unresolvedScope: true,
+    };
 
   const range = rest.match(
     /\b(?:at |in )?(?:positions?|passages?) (\d+)(?: (?:to |through )?(\d+))?\b/u,
@@ -102,7 +135,7 @@ export function scopedInterviewReading(d, v, a, question) {
     .replace(/@(label|source|group)/gu, " ")
     .trim();
   if (remainder.split(/\s+/u).some((word) => word && !countWords.has(word)))
-    return clarify(questionHelp);
+    return { ...clarify(questionHelp), unresolvedScope: true };
   if (range && a.interviewMap !== "sequence")
     return clarify(
       "Choose the passage-order map to count a particular range of positions.",
@@ -115,9 +148,12 @@ export function scopedInterviewReading(d, v, a, question) {
   let source = sources[0];
   if (!source && /\bthis (?:interview|transcript|source)\b/u.test(rest)) {
     if (available.length !== 1)
-      return clarify(
-        "Which interview do you mean? Choose one under Focus on one interview, or use its name in your question.",
-      );
+      return {
+        ...clarify(
+          "Which interview do you mean? Choose one under Focus on one interview, or use its name in your question.",
+        ),
+        unresolvedScope: true,
+      };
     source = available[0];
   }
   // With no named subset, use the figure’s existing verified reading, including
@@ -203,7 +239,7 @@ export function scopedInterviewReading(d, v, a, question) {
       (s) => " " + words(s) + " ",
     );
     return read.length
-      ? { title, options: read }
+      ? { title, options: read, resolvedSource: true }
       : clarify(
           "Use the full passage range printed in the map and one displayed label.",
         );
@@ -232,6 +268,7 @@ export function scopedInterviewReading(d, v, a, question) {
   if (!den)
     return {
       title,
+      resolvedSource: true,
       options: [
         contribution
           ? "No " +
@@ -253,5 +290,5 @@ export function scopedInterviewReading(d, v, a, question) {
   const reading = contribution
     ? `Of the ${den} ${unit} carrying ${terms}, ${n} came from ${quoted(source)}${percent}.`
     : `In ${quoted(source)}, ${n} of the ${den} ${unit} carried ${labels.length === 2 ? "both " : ""}${terms}${percent}.`;
-  return { title, options: [reading] };
+  return { title, options: [reading], resolvedSource: true };
 }

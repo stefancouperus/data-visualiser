@@ -33,6 +33,18 @@ test("the same two survey questions show within-person pairs or separate answer 
     '[data-pattern-row][data-source="Often"][data-code="Rarely"]',
   );
   await expect(cell.locator("text")).toHaveText("2");
+  const column = await cell.evaluate((g) => {
+    const box = g.querySelector("rect").getBBox();
+    const header = [...g.ownerSVGElement.querySelectorAll("text")].find(
+      (t) => t.querySelector("title")?.textContent === g.dataset.code,
+    );
+    return {
+      anchor: getComputedStyle(header).textAnchor,
+      offset: Number(header.getAttribute("x")) - box.x - box.width / 2,
+    };
+  });
+  expect(column.anchor).toBe("middle");
+  expect(Math.abs(column.offset)).toBeLessThan(0.01);
   const thumbnail = panel.locator('[data-thumbnail="grid"] img');
   await expect(thumbnail).toHaveAttribute("src", /^data:image/);
   expect(decodeURIComponent(await thumbnail.getAttribute("src"))).not.toMatch(

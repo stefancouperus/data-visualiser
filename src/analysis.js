@@ -12,6 +12,7 @@ import { allCodes } from "./coding.js";
 import { matchesExcerpt, originalPassages } from "./transcript-index.js";
 import { wordCounts } from "./word-counts.js";
 import { bin } from "d3";
+import { wholeNumberExtent } from "./numeric-axis.js";
 import { gapGroups } from "./survey-gap.js";
 import { filteredRows } from "./import.js";
 import { boxPlotSummary, supportsBoxPlot } from "./box-plot.js";
@@ -140,6 +141,9 @@ export function analyse(d, v) {
     }
     base.y = y?.label || "";
     base.date = x.type === "date";
+    if (!base.date)
+      base.integerXExtent = wholeNumberExtent(base.points, (p) => p.a, x);
+    base.integerYExtent = wholeNumberExtent(base.points, (p) => p.b, y);
     base.note = base.points.length + " paired observations.";
     return base;
   }
@@ -151,19 +155,59 @@ export function analyse(d, v) {
   }
   if (v.chart === "hist") {
     const ns = rows.map((r) => numericAnswer(r[x.id])).filter(Number.isFinite);
-    if (ns.length)
-      base.records = bin()
-        .thresholds(Math.min(12, Math.ceil(Math.sqrt(ns.length))))(ns)
-        .map((b) => ({
-          label: b.x0 === b.x1 ? String(b.x0) : b.x0 + "–" + b.x1,
-          group: "",
+    if (ns.length) {
+      const observed = wholeNumberExtent(ns);
+      const known = x.levels?.length
+        ? wholeNumberExtent(x.levels, numericAnswer)
+        : observed;
+      const full = observed &&
+        known && [
+          Math.min(observed[0], known[0]),
+          Math.max(observed[1], known[1]),
+        ];
+      const integerRange = full && (full[1] - full[0] < 12 ? full : observed);
+      // On short whole-number scales each bar belongs to a single score.
+      // Keep that scale when answers are filtered, including empty interior bars.
+      let bins;
+      if (
+        integerRange &&
+        integerRange[1] - integerRange[0] < 12 &&
+        integerRange.every((n) => Math.abs(n) < 2 ** 52)
+      ) {
+        const [start, end] = integerRange;
+        bins = Array.from({ length: end - start + 1 }, (_, i) => {
+          const score = start + i;
+          return {
+            score,
+            label: String(score),
+            lo: score - 0.5,
+            hi: score + 0.5,
+            n: 0,
+          };
+        });
+        for (const n of ns) bins[n - start].n++;
+      } else {
+        if (full) base.integerXExtent = observed;
+        const intervals = bin().thresholds(
+          Math.min(12, Math.ceil(Math.sqrt(ns.length))),
+        )(ns);
+        bins = intervals.map((b, i) => ({
+          label:
+            b.x0 === b.x1
+              ? String(b.x0)
+              : b.x0 + (i === intervals.length - 1 ? " to " : " to <") + b.x1,
           lo: b.x0,
           hi: b.x1,
-          den: ns.length,
-          value:
-            v.measure === "percent" ? (100 * b.length) / ns.length : b.length,
           n: b.length,
         }));
+      }
+      base.records = bins.map((b) => ({
+        ...b,
+        group: "",
+        den: ns.length,
+        value: v.measure === "percent" ? (100 * b.n) / ns.length : b.n,
+      }));
+    }
     base.unit = v.measure === "percent" ? "% of valid responses" : "Records";
     base.note =
       ns.length +

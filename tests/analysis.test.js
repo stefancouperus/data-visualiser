@@ -34,6 +34,43 @@ test("Qualtrics headers do not become responses and filters preserve raw records
   );
   assert.match(a.note, /3 valid of 4/);
 });
+test("discrete score histograms retain empty levels under a filter, while decimal measurements retain intervals", () => {
+  const table = makeTable(
+    [
+      ["Score", "Group"],
+      ["1", "A"],
+      ["4", "B"],
+      ["5", "B"],
+      ["5", "A"],
+    ],
+    "Survey",
+  );
+  const view = {
+    x: "c0",
+    task: "one",
+    chart: "hist",
+    filter: "c1",
+    value: "A",
+    measure: "percent",
+  };
+  let hist = analyse(table, view);
+  assert.deepEqual(
+    hist.records.map((r) => r.score),
+    [1, 2, 3, 4, 5],
+  );
+  assert.deepEqual(
+    hist.records.map((r) => r.value),
+    [50, 0, 0, 0, 50],
+  );
+  assert.ok(
+    hist.records.every((r) => (r.lo + r.hi) / 2 === r.score && r.den === 2),
+  );
+  table.fields[0].levels.push("2.5");
+  hist = analyse(table, view);
+  assert.ok(hist.records.every((r) => r.score === undefined));
+  assert.match(hist.records[0].label, / to </);
+  assert.match(hist.records.at(-1).label, / to (?!<)/);
+});
 test("numeric figures exclude blank or absent answers while keeping an actual zero", () => {
   const d = makeTable(
     [

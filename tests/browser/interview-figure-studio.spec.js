@@ -296,10 +296,13 @@ test("the bot draws an overlap map from selected labels and reads its verified s
     "In “T2”, 1 of the 1 included original passage carried “Fare”",
   );
   await ask("How many passages in a missing interview were coded Fare?");
-  await expect(reply).toContainText(
-    /couldn’t match the complete count request/,
-  );
+  await expect(reply).toContainText(/Which interview should I use/);
   await expect(reply).not.toContainText(/3 of the 3/);
+  await button(reply, "T1").click();
+  await expect(reply).toContainText(
+    "In “T1”, 2 of the 2 included original passages",
+  );
+  expect(calls).toHaveLength(3);
   expect(
     JSON.stringify(calls.slice(1).map((call) => call.context)),
   ).not.toContain("The stop is close to home.");

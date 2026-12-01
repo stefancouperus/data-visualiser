@@ -1,7 +1,17 @@
 import { bisectRight, extent, scaleLinear, ticks } from "d3";
 import { numericAnswer } from "./survey-answers.js";
+import { wholeNumberExtent } from "./numeric-axis.js";
 
-function bands(values, target) {
+function bands(values, target, field) {
+  const integers = wholeNumberExtent(values, undefined, field);
+  if (integers && integers[1] - integers[0] < 12) {
+    const [low, high] = integers;
+    const ranges = Array.from({ length: high - low + 1 }, (_, i) => {
+      const value = low + i;
+      return { start: value, end: value, last: true, label: String(value) };
+    });
+    return { ranges, index: (value) => value - low };
+  }
   // Using the observed extremes as bin edges can leave narrow end bins that
   // look the same size as every other cell. Round the entire axis first.
   const [lo, hi] = scaleLinear().domain(extent(values)).nice(target).domain();
@@ -44,10 +54,12 @@ export function numericGrid(base, rows, x, y, v) {
     const xs = bands(
         pairs.map((p) => p[0]),
         target,
+        x,
       ),
       ys = bands(
         pairs.map((p) => p[1]),
         target,
+        y,
       );
     const counts = ys.ranges.map(() => xs.ranges.map(() => 0));
     for (const [a, b] of pairs) counts[ys.index(b)][xs.index(a)]++;
