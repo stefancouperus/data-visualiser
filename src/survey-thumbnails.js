@@ -1,3 +1,4 @@
+import { profileLayout, profileCells } from "./survey-profile-chart.js";
 import {
   create,
   curveStepAfter,
@@ -10,7 +11,12 @@ import {
   scaleLinear,
 } from "d3";
 import { figurePresentation } from "./figure-edits.js";
-import { paletteFor, seriesColour, styleFor } from "./figure-styles.js";
+import {
+  paletteFor,
+  paperFor,
+  seriesColour,
+  styleFor,
+} from "./figure-styles.js";
 
 // These previews draw the same calculated records as the large figure.
 // Labels, footnotes and long legends belong in the full-size preview. Where the
@@ -100,6 +106,40 @@ export function surveyThumbnail(analysis, view, datasetKind) {
     text(W / 2, H / 2 + 3, "No data in this view", "middle");
   }
 
+  function profile() {
+    const { levels, groupSeries, panels, series } = profileLayout(
+      analysis,
+      order,
+    );
+    const lookup = profileCells(analysis.records, groupSeries);
+    const shown = first(panels, 2, "panels");
+    const keys = first(series, 6, "series");
+    const h = (bottom - 3) / Math.max(1, shown.length);
+    const stride = (right - left) / levels.length;
+    shown.forEach((panel, index) => {
+      const y = scaleLinear([0, 100], [2 + (index + 1) * h - 2, 2 + index * h]);
+      stroke(left, y(0), right, y(0), "#d2d7de");
+      keys.forEach((key, i) => {
+        const offset =
+          (i - (keys.length - 1) / 2) *
+          Math.min(1.7, (0.58 * stride) / keys.length);
+        const points = levels.map((level, j) => {
+          const cell = lookup.get(panel)?.get(key)?.get(level)?.r;
+          return usable(cell)
+            ? [left + (j + 0.5) * stride + offset, y(cell.value)]
+            : null;
+        });
+        if (analysis.surveyProfile.ordered)
+          root
+            .append("path")
+            .attr("d", line().defined(Boolean)(points))
+            .attr("fill", "none")
+            .attr("stroke", ink(i))
+            .attr("stroke-width", 1.3);
+        for (const pt of points) if (pt) dot(pt[0], pt[1], 1.6, ink(i));
+      });
+    });
+  }
   function matrix(asTable) {
     const rowKey = (r) =>
       dist ? key(r.fieldId, r.label) : themes ? r.label : r.group;
@@ -107,7 +147,9 @@ export function surveyThumbnail(analysis, view, datasetKind) {
     const grid = group(records, rowKey, colKey);
     const rows = first([...grid.keys()], asTable ? 4 : 8, "rows");
     const cols = first(
-      distinct(records.map(colKey)),
+      analysis.interviewMap === "overlap"
+        ? order("groups", analysis.selectedLabels)
+        : distinct(records.map(colKey)),
       asTable ? 4 : analysis.interviewMap === "sequence" ? 12 : 10,
       "columns",
     );
@@ -122,7 +164,12 @@ export function surveyThumbnail(analysis, view, datasetKind) {
         const r = grid.get(name).get(col)?.[0];
         const x = 3 + i * w,
           y = 2 + j * h;
-        const colour = usable(r) ? heat(r.value / maximum) : "#fff";
+        const colour =
+          analysis.interviewMap && r?.n === 0
+            ? paperFor(styleFor(view.style), view.palette === "grey")
+            : usable(r)
+              ? heat(r.value / maximum)
+              : "#fff";
         rect(
           x,
           y,
@@ -407,6 +454,7 @@ export function surveyThumbnail(analysis, view, datasetKind) {
       );
     }
   } else if (!records.length) empty();
+  else if (view.chart === "profile") profile();
   else if (["hist", "cumulative", "box"].includes(view.chart)) numerical();
   else if (
     ["grid", "density", "presence", "overlap", "sequence"].includes(

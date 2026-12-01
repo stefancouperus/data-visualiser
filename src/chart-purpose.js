@@ -10,6 +10,11 @@ const purpose = (id, question) => ({ id, label: labels[id], question });
 
 export function chartPurpose(d, v, chart = v.chart) {
   if (chart === "excerpts") return null;
+  if (chart === "profile")
+    return purpose(
+      "distributions",
+      "How similar are the shares choosing each answer on the same response scale?",
+    );
   if (chart === "overlap")
     return purpose(
       "amounts",

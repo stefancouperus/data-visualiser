@@ -1,3 +1,4 @@
+import { profileReading } from "./survey-profile-reading.js";
 const percent = new Intl.NumberFormat("en-GB", { maximumFractionDigits: 1 });
 const smallBase = 5;
 
@@ -68,7 +69,7 @@ export function canSpotSurveyPatterns(dataset, view) {
     dataset?.kind === "table" &&
     view?.task === "patterns" &&
     view.patternMode === "separate" &&
-    view.groupBy &&
+    (view.groupBy || view.chart === "profile") &&
     view.items?.length
   );
 }
@@ -96,6 +97,7 @@ export function asksForSurveyPatterns(text) {
 // Read the complete, filtered figure, including rows beyond the bot preview.
 // Each answer is compared only with that same answer to that same question.
 export function surveyInsights(summary) {
+  if (summary?.surveyProfile) return profileReading(summary);
   if (!summary?.surveyDistribution) return;
   const answerBase = summary.percentBase === "answer";
   const byQuestion = new Map();
@@ -179,6 +181,19 @@ export function surveyInsights(summary) {
 export function surveyPatternSuggestion(summary, currentChart, charts) {
   const evidence = surveyInsights(summary);
   if (!evidence) return;
+  if (summary.surveyProfile) {
+    const chart = charts.includes("table") ? "table" : undefined;
+    return {
+      evidence,
+      chart,
+      message: [
+        ...evidence.facts,
+        chart && "Use the data table to check the counts behind the overlay.",
+      ]
+        .filter(Boolean)
+        .join("\n\n"),
+    };
+  }
   const { facts, comparable, small, answerBase } = evidence;
   const options =
     !comparable || small

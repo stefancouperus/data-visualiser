@@ -1,3 +1,4 @@
+import { thumbnail } from "./thumbnail-helpers.js";
 import { expect, test } from "@playwright/test";
 import { fresh } from "../../src/project.js";
 import { corpus } from "../../src/import.js";
@@ -222,8 +223,16 @@ test("edited labels on both axes of an overlap map still find the exact passage 
   );
   await cross.click();
   const evidence = page.getByRole("dialog");
+  await expect(evidence).toContainText("Fare + Nearby transport");
+  await expect(evidence).toContainText("Original codebook wording · Access");
   await expect(evidence).toContainText("The stop is close to home.");
   await expect(evidence).not.toContainText("The train costs more now.");
+  await button(evidence, "Close").click();
+  await button(page, "Back to previews").click();
+  const mapFills = await chart
+    .locator("[data-map-theme] rect")
+    .evaluateAll((cells) => cells.map((cell) => cell.getAttribute("fill")));
+  expect((await thumbnail(page, "overlap")).fills).toEqual(mapFills);
 });
 
 test("the bot draws an overlap map from selected labels and reads its verified shared-passage count", async ({

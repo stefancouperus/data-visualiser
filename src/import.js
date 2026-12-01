@@ -34,8 +34,8 @@ const agreementScales = [
   (scale) =>
     new Map(scale.flatMap((names, rank) => names.map((name) => [name, rank]))),
 );
-function agreementOrder(levels) {
-  if (levels.length < 2 || levels.length > 7) return levels;
+export function agreementScale(levels) {
+  if (levels.length < 2 || levels.length > 7) return null;
   const names = levels.map((s) => s.toLowerCase().replace(/\s+/g, " "));
   for (const scale of agreementScales) {
     const ranks = names.map((s) => scale.get(s));
@@ -54,7 +54,7 @@ function agreementOrder(levels) {
         .sort((a, b) => a.rank - b.rank)
         .map((entry) => entry.value);
   }
-  return levels;
+  return null;
 }
 const meta =
   /^(StartDate|EndDate|Status|IPAddress|Progress|Duration \(in seconds\)|Finished|RecordedDate|ResponseId|Recipient.*|ExternalReference|LocationLatitude|LocationLongitude|DistributionChannel|UserLanguage|Q_Language|LocationFirstSeen|LocationLastSeen|Last Seen Flow Element ID|Last Seen Question IDs|ExternalDataReference)$/i;
@@ -120,7 +120,7 @@ export function makeTable(grid, name) {
         raw,
         label,
         type,
-        levels: type === "category" ? agreementOrder(levels) : levels,
+        levels: type === "category" ? agreementScale(levels) || levels : levels,
       };
     },
   );

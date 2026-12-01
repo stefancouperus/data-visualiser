@@ -148,6 +148,34 @@ test("a count request binds the named answer to its actual subgroup denominator"
   assert.match(renderChartReading(absent, {}), /could not verify/);
 });
 
+test("overlay counts use the named question and distinguish overlapping answer labels", () => {
+  const view = {
+    panel: "left",
+    settings: { task: "patterns", chart: "profile" },
+    surveyProfile: {},
+    records: [
+      { label: "Strongly agree", question: "Trust in council", n: 1, den: 4 },
+      { label: "Agree", question: "Trust in council", n: 3, den: 4 },
+      { label: "Agree", question: "Trust in courts", n: 2, den: 3 },
+    ],
+  };
+  const read = (q) =>
+    renderChartReading(chartReadingOptions([view], "count", q), {});
+  const one = read(
+    "How many respondents chose Strongly agree for Trust in council?",
+  );
+  assert.match(one, /1 of 4/);
+  assert.doesNotMatch(one, /3 of 4|Trust in courts/);
+  assert.match(
+    read("How many respondents chose Strongly agree for Trust in courts?"),
+    /could not verify/,
+  );
+  assert.match(
+    read("How many chose Agree and Strongly agree for Trust in council?"),
+    /1 of 4.*3 of 4/,
+  );
+});
+
 test("an explicitly named linear model preserves the student's outcome and predictor roles", () => {
   const fields = [
     { id: "h", label: "Hours available", type: "number" },

@@ -1,4 +1,8 @@
 import {
+  chooseSurveyProfile,
+  selectedProfileRequest,
+} from "./survey-profile-controls.js";
+import {
   canImport,
   currentMethod,
   datasetMethod,
@@ -465,6 +469,7 @@ const selectionKeys = [
   "patternMode",
   "groupBy",
   "percentBase",
+  "profileSeries",
   "themeUnit",
   "sourceMeasure",
   "filter",
@@ -1617,6 +1622,7 @@ function tidy(v, key) {
   ) {
     v.title = v.annotation = "";
     delete v.highlight;
+    if (v.chart === "profile" && available(d, v).includes("profile")) return;
     if (key !== "percentBase") v.chart = chartChoices(d, v)[0];
     else adaptChart(d, v);
     return;
@@ -2175,7 +2181,7 @@ function botContext(question = "") {
             answerPairs:
               "A grid can show joint counts for two short single-choice scales in together mode.",
             sharedScales:
-              "With compatible response scales, grid and stack compare separate questions on the same scale.",
+              "Use profile to overlay distributions for 2–6 compatible single-answer questions, optionally split by group. Set profileSeries to questions or groups. For the same people use together mode instead.",
             numericPair: ["scatter", "density"],
             overTime:
               "Use scatter for dated observations; use line when each series follows the same quantity over ordered dates.",
@@ -2250,12 +2256,22 @@ function proposedChart(pick, question = "") {
   });
   if (isInterview(d)) pick = interviewComparisonPick(pick, current);
   if (pick.action === "restyleChart") {
+    const series =
+      pick.chart === "profile" &&
+      ["questions", "groups"].includes(pick.profileSeries)
+        ? pick.profileSeries
+        : null;
     if (
       !available(d, current).includes(pick.chart) ||
-      pick.chart === current.chart
+      (pick.chart === current.chart &&
+        (!series || series === (current.profileSeries || "questions")))
     )
       return null;
-    const view = { ...current, chart: pick.chart };
+    const view = {
+      ...current,
+      chart: pick.chart,
+      ...(series && { profileSeries: series }),
+    };
     if (isInterview(d) && figureScope(view) !== figureScope(current))
       view.title = view.annotation = "";
     summary(panel, view);
@@ -2348,6 +2364,10 @@ function proposedChart(pick, question = "") {
       themeUnit,
       ...(isInterview(d) && { sourceMeasure }),
       ...(!text && { percentBase }),
+      ...(pick.chart === "profile" &&
+        ["groups", "questions"].includes(pick.profileSeries) && {
+          profileSeries: pick.profileSeries,
+        }),
       task: "patterns",
       items,
       patternMode,
@@ -2466,7 +2486,11 @@ function applyProposal() {
   if (
     candidate.patternReading &&
     candidate.patternReading !==
-      JSON.stringify(interviewInsights(chart) || surveyInsights(chart))
+      JSON.stringify(
+        candidate.profileReading
+          ? surveyInsights(summary(candidate.panel))
+          : interviewInsights(chart) || surveyInsights(chart),
+      )
   ) {
     render();
     throw Error(
@@ -2773,7 +2797,10 @@ function suggestCurrentPatterns() {
     proposal = proposedChart(
       result.spec || { action: "restyleChart", chart: result.chart },
     );
-    if (proposal) proposal.patternReading = JSON.stringify(result.evidence);
+    if (proposal) {
+      proposal.patternReading = JSON.stringify(result.evidence);
+      if (selection.surveyProfile) proposal.profileReading = true;
+    }
   }
   history.push({
     role: "assistant",
@@ -3146,7 +3173,8 @@ async function ask(question, skill, intent = "") {
             current,
           ))) ||
       (dataset.kind === "table" &&
-        (namedLinearModel(dataset.fields, question) ||
+        (selectedProfileRequest(dataset, current, question) ||
+          namedLinearModel(dataset.fields, question) ||
           namedSurveyComparison(dataset.fields, question) ||
           directComparison(dataset.fields, question))));
   if (direct?.chart === "gap" && !proposedChart(direct))
@@ -4091,7 +4119,7 @@ function patternEvidence(i, index) {
     cell = analysis.records[index];
   if (!cell) return;
   if (analysis.interviewMap)
-    return showMapPassages(dataset, d, v, cell, (passage) =>
+    return showMapPassages(dataset, d, v, analysis, cell, (passage) =>
       openOriginalPassage(dataset, passage),
     );
   if (analysis.themeComparison && isInterview(dataset)) {
@@ -4119,10 +4147,9 @@ function patternEvidence(i, index) {
       );
     });
     const question = fields.find((f) => f.id === cell.fieldId);
-    const cellDescription =
-      groupField && question
-        ? `<p><strong>${esc(question.label)}</strong> · ${esc(cell.label)}<br>${esc(groupField.label)} · ${esc(cell.groupValue)}</p>`
-        : "";
+    const cellDescription = question
+      ? `<p><strong>${esc(question.label)}</strong> · ${esc(cell.label)}${groupField ? "<br>" + esc(groupField.label) + " · " + esc(cell.groupValue) : ""}</p>`
+      : "";
     modal(
       "Responses behind this pattern",
       cellDescription +
@@ -5004,6 +5031,32 @@ async function action(act, el) {
               : "grid",
         },
         "Compared interview themes",
+      );
+      return;
+    }
+    case "same-respondent-answers": {
+      const current = pendingSelections.get(i)?.view || project.views[i];
+      if (
+        d.kind !== "table" ||
+        current.task !== "patterns" ||
+        (current.items?.length || 0) < 2
+      )
+        return;
+      const next = {
+        ...current,
+        patternMode: "together",
+        percentBase: "group",
+      };
+      showPatternComparison(
+        i,
+        {
+          items: next.items,
+          groupBy: next.groupBy,
+          patternMode: "together",
+          percentBase: "group",
+          chart: available(d, next).includes("grid") ? "grid" : "bars",
+        },
+        "Compared answers from the same respondents",
       );
       return;
     }
@@ -6586,6 +6639,22 @@ document.addEventListener("change", (e) => {
     return;
   }
   const draft = t.closest(".selection-editor") && pendingSelections.get(i);
+  if (
+    t.dataset.key === "task" &&
+    t.value === "survey-profile" &&
+    getData().kind === "table"
+  ) {
+    const view = draft ? draft.view : project.views[i];
+    t.value = view.chart === "profile" ? "survey-profile" : view.task;
+    chooseSurveyProfile(getData(), view, (settings) =>
+      showPatternComparison(
+        i,
+        settings,
+        "Overlaid survey answer distributions",
+      ),
+    );
+    return;
+  }
   if (
     t.dataset.key === "task" &&
     isInterview(getData()) &&

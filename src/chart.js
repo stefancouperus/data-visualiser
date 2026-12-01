@@ -1,9 +1,11 @@
+import { drawSurveyProfile } from "./survey-profile-chart.js";
 import { drawInterviewMap } from "./interview-map-chart.js";
 import {
   figureStyles,
   styleFor,
   highlightChoices,
   paletteFor,
+  paperFor,
 } from "./figure-styles.js";
 import { figurePresentation } from "./figure-edits.js";
 import * as d3 from "d3";
@@ -103,9 +105,6 @@ function readableText(fill) {
   });
   return 0.2126 * r + 0.7152 * g + 0.0722 * b > 0.179 ? "#000000" : "#ffffff";
 }
-function paperFor(style, mono) {
-  return style === "report" && !mono ? "#faf7f1" : "#ffffff";
-}
 export function styleSample(style, palette) {
   const svg = d3
     .create("svg")
@@ -188,7 +187,7 @@ export function figure(a, v, { width = 700, interactive = false } = {}) {
       .text(t);
   }
   const wrapText =
-    a.themeComparison || a.interviewMap
+    a.themeComparison || a.interviewMap || a.surveyProfile
       ? themeTextWrapper(root.node().ownerDocument)
       : null;
   function block(s, n, size = 14, bold = false) {
@@ -309,7 +308,23 @@ export function figure(a, v, { width = 700, interactive = false } = {}) {
       pos += theme.row;
     }
   }
-  if (a.interviewMap) {
+  if (a.surveyProfile) {
+    pos = drawSurveyProfile({
+      root,
+      analysis: a,
+      width: w,
+      pos,
+      margin,
+      theme,
+      scheme,
+      named,
+      order,
+      field,
+      wrapText,
+      interactive: inspectable,
+      paper,
+    });
+  } else if (a.interviewMap) {
     pos = drawInterviewMap({
       root,
       analysis: a,

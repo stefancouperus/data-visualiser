@@ -70,18 +70,33 @@ export function showThemePassages(
   );
 }
 
-export function showMapPassages(dataset, included, view, cell, openTranscript) {
+export function showMapPassages(
+  dataset,
+  included,
+  view,
+  analysis,
+  cell,
+  openTranscript,
+) {
   const originals = originalPassages(included.passages);
   const match = mapEvidence({ ...included, passages: originals }, view, cell);
+  const aliases = new Map(analysis.mapLabelAliases);
+  const display = match.themes.map((id) => aliases.get(id) ?? id);
+  const originalNames = match.themes.filter((id) => aliases.has(id));
   const scope =
     view.chart === "sequence" ? " · Included passage " + cell.label : "";
   modal(
     "Passages behind this pattern",
     "<p><strong>" +
-      esc(match.themes.join(" + ")) +
+      esc(display.join(" + ")) +
       "</strong>" +
       esc(scope) +
       "</p>" +
+      (originalNames.length
+        ? "<p>Original codebook wording · " +
+          esc(originalNames.join(" + ")) +
+          "</p>"
+        : "") +
       (view.patternMode === "interviews"
         ? "<p>" +
           cell.n +

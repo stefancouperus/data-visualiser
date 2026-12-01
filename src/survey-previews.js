@@ -155,6 +155,10 @@ export function surveyPreviews(
           )
         : ""),
     settings: readingControls(d, v, draft),
+    ...(v.chart === "profile" && {
+      readingHint:
+        "Each percentage uses that question’s valid answers. Select a point to read the responses behind it.",
+    }),
     evidence:
       (canSpotSurveyPatterns(d, v)
         ? b("botpatterns", icon("bot") + " Spot patterns", "", "data-i=0")
@@ -165,6 +169,14 @@ export function surveyPreviews(
         "",
         "data-i=0",
       ) +
-      b("answers", "Read underlying responses", "", "data-i=0"),
+      b("answers", "Read underlying responses", "", "data-i=0") +
+      (v.chart === "profile"
+        ? b(
+            "same-respondent-answers",
+            "See answers from the same people",
+            "plain",
+            "data-i=0",
+          )
+        : ""),
   });
 }

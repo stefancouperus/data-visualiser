@@ -5,6 +5,7 @@ import { allCodes } from "./coding.js";
 import { originalPassages } from "./transcript-index.js";
 import { filteredRows } from "./import.js";
 import { isInterview } from "./interviews.js";
+import { asSurveyProfile, sharedSurveyScale } from "./survey-profile.js";
 import { interviewMap } from "./interview-maps.js";
 import { themeComparison } from "./theme-comparison.js";
 import {
@@ -142,6 +143,18 @@ export function patternSummary(d, v) {
       .filter((id) => knownThemes.has(id))
       .slice(0, selectionLimit);
     return themeComparison(d, v, labels, groupValue);
+  }
+  if (v.chart === "profile") {
+    const scale = sharedSurveyScale(d, v);
+    if (!scale)
+      throw Error(
+        "Choose questions with a shared answer scale and percentages within each group to overlay their distributions.",
+      );
+    return asSurveyProfile(
+      v.groupBy ? groupedSummary(d, v) : summarise(d, v),
+      v,
+      scale,
+    );
   }
   if (v.groupBy) return groupedSummary(d, v);
   return summarise(d, v);

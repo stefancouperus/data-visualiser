@@ -16,6 +16,7 @@ export function figureScope(v) {
       v.patternMode,
       v.outcome,
       v.predictors,
+      ...(v.chart === "profile" ? ["profile"] : []),
       ...(["overlap", "sequence"].includes(v.chart)
         ? [v.chart, v.filter, v.value]
         : []),
@@ -43,7 +44,21 @@ export function figureParts(a, v) {
         reorder: reorder && keys.length > 1,
       });
   }
-  if (a.interviewMap)
+  if (a.surveyProfile) {
+    add("questions", "Question names", a.selectedLabels);
+    add(
+      "labels",
+      "Answer options",
+      a.surveyProfile.levels,
+      !a.surveyProfile.ordered,
+    );
+    if (a.groupLabel)
+      add(
+        "subgroups",
+        "Group names",
+        a.groupSizes.map((g) => g.group),
+      );
+  } else if (a.interviewMap)
     add(
       "groups",
       "Theme names",

@@ -1,3 +1,4 @@
+import { sharedSurveyScale } from "./survey-profile.js";
 import { mapSources } from "./interview-maps.js";
 import { chartPurpose, chartUnitOptions } from "./chart-purpose.js";
 import { qualtricsPreviews } from "./qualtrics-previews.js";
@@ -122,7 +123,14 @@ export function available(d, v) {
       chosen.size > 0 &&
       (v.percentBase === "answer" ||
         !d.fields.some((f) => chosen.has(f.id) && f.type === "multiple"));
-    return ["grid", "table", "dots", ...(stackable ? ["stack"] : []), "bars"];
+    return [
+      "grid",
+      "table",
+      "dots",
+      ...(stackable ? ["stack"] : []),
+      "bars",
+      ...(sharedSurveyScale(d, v) ? ["profile"] : []),
+    ];
   }
   if (themeMatrix(d, v)) {
     const measure = v.groupBy ? v.themeUnit : v.sourceMeasure;
@@ -157,7 +165,13 @@ export function available(d, v) {
   if (v.task === "patterns")
     return d.kind === "text" && v.patternMode === "sources" && !v.groupBy
       ? ["grid", "bars", "table"]
-      : ["bars", "dots", ...extraSurveyPatternCharts(d, v), "table"];
+      : [
+          "bars",
+          "dots",
+          ...extraSurveyPatternCharts(d, v),
+          ...(sharedSurveyScale(d, v) ? ["profile"] : []),
+          "table",
+        ];
   if (v.task === "model") return ["model"];
   if (d.kind === "text") {
     if (v.task === "group") return ["presence", "grid", "table"];
@@ -202,7 +216,8 @@ function themeMatrix(d, v) {
 // chart requests. Offer the clearest choices for the current question first.
 export function chartChoices(d, v, compatible = available(d, v)) {
   let choices;
-  if (answerMatrix(d, v)) choices = ["grid", "dots", "stack", "bars", "table"];
+  if (answerMatrix(d, v))
+    choices = ["grid", "profile", "dots", "stack", "bars", "table"];
   else if (themeMatrix(d, v)) {
     const contribution =
       (v.groupBy ? v.themeUnit : v.sourceMeasure) === "themeShare";
@@ -219,7 +234,13 @@ export function chartChoices(d, v, compatible = available(d, v)) {
   )
     choices = compatible;
   else if (v.task === "patterns")
-    choices = ["bars", "dots", ...extraSurveyPatternCharts(d, v), "table"];
+    choices = [
+      "bars",
+      "profile",
+      "dots",
+      ...extraSurveyPatternCharts(d, v),
+      "table",
+    ];
   else if (d.kind === "text")
     choices =
       v.task === "one"
@@ -368,7 +389,19 @@ function patternPicker(d, v, i, staged) {
           ],
           v.patternMode,
         );
-    return `<div class="pattern-setup survey-setup">${itemPicker}${grouping}${termHelp("group", d, v)}${reading}</div>`;
+    const overlayMode =
+      v.chart === "profile" && v.groupBy
+        ? select(
+            "profileSeries",
+            "What should share the same plot?",
+            [
+              ["questions", "Questions within each group"],
+              ["groups", "Groups within each question"],
+            ],
+            v.profileSeries || "questions",
+          )
+        : "";
+    return `<div class="pattern-setup survey-setup">${itemPicker}${grouping}${termHelp("group", d, v)}${reading}${overlayMode}</div>`;
   }
   if (isInterview(d)) {
     const modes = [
@@ -406,6 +439,7 @@ function patternPicker(d, v, i, staged) {
   )}${grouping}<small>${d.openAnswers ? "Respondents who share the selected survey answer form a group." : "Interviews that share the same recorded detail form a group."} Choose “Everyone together” to skip this split.</small>${termHelp("group", d, v)}${b("addgroups", d.openAnswers ? "Edit respondent groups" : "Add interview groups", "plain", 'data-i="' + i + '"')}${units}</div>`;
 }
 const chartLabels = {
+  profile: "Answer overlay",
   box: "Box plot",
   cumulative: "Cumulative percentage",
   gap: "Gap chart",
@@ -423,6 +457,7 @@ const chartLabels = {
   excerpts: "Passages",
 };
 const surveyChartLabels = {
+  profile: "Answer overlay",
   grid: "Heatmap",
   table: "Data table",
   dots: "Dot plot",
@@ -491,6 +526,8 @@ function comparisonChartTools(options, d, view, i, interview, staged) {
   return `<div class="comparison-chart-tools" role="group" aria-label="Change visualisation">${unit}${buttons}</div>`;
 }
 export function chartHint(key, d, v) {
+  if (key === "profile")
+    return "Overlay the percentage choosing each response on a shared scale. Select a point to see its respondents.";
   if (answerMatrix(d, v)) {
     if (key === "stack" && v.percentBase === "answer")
       return "Each bar shows which groups made up the people who gave one answer.";
@@ -636,7 +673,17 @@ export function selectionControls(d, v, i, staged, preview = false) {
     : [
         ["one", "Explore one question"],
         ...(patternChoices(d).length > 1
-          ? [["patterns", "Look across several questions"]]
+          ? [
+              ["patterns", "Look across several questions"],
+              ...(fields.filter(
+                (f) =>
+                  !f.roles?.includes("open") &&
+                  ["ordered", "number", "category"].includes(f.type) &&
+                  f.levels.length,
+              ).length >= 2
+                ? [["survey-profile", "Overlay answer distributions"]]
+                : []),
+            ]
           : []),
         ...((closedFields.length > 1 &&
           closedFields.some(isSingleAnswerField)) ||
@@ -712,11 +759,13 @@ export function selectionControls(d, v, i, staged, preview = false) {
         )
       : "";
   const taskValue =
-    isInterview(d) &&
-    v.task === "patterns" &&
-    ["overlap", "sequence"].includes(v.chart)
-      ? v.chart + "-map"
-      : v.task;
+    d.kind === "table" && v.chart === "profile"
+      ? "survey-profile"
+      : isInterview(d) &&
+          v.task === "patterns" &&
+          ["overlap", "sequence"].includes(v.chart)
+        ? v.chart + "-map"
+        : v.task;
   return `${tasks.length > 1 ? select("task", "What would you like to find out?", tasks, taskValue) : ""}
   <div class="selection-tools"><div class="formgrid">${setup}${second}</div>
   ${!text && v.task === "group" && d.unit === "response" ? "<small>People who gave the same answer to the second question form one group. Compare how those groups answered the first question.</small>" : ""}

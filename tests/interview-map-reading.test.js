@@ -111,6 +111,40 @@ test("overlap readings omit diagonal totals, count each pair once and state ties
   );
 });
 
+test("map readings use displayed theme names while preserving original and ambiguous identities", () => {
+  const view = {
+    ...map("overlap"),
+    mapLabelAliases: [
+      ["A", "Access"],
+      ["B", "Digital access"],
+    ],
+  };
+  assert.match(
+    read(view, "How many passages carried Digital access?"),
+    /3 of the 4.*“Digital access”/,
+  );
+  assert.match(
+    read(view, "How many passages carried A and B?"),
+    /2 of the 4.*both “Access” and “Digital access”/,
+  );
+  assert.match(
+    interviewInsights(view).facts[0],
+    /both “Access” and “Digital access”/,
+  );
+  const seq = { ...map("sequence"), mapLabelAliases: [["A", "Changed name"]] };
+  assert.match(
+    read(seq, "How many passages carried Changed name?"),
+    /“Changed name” was coded in 3 of 4/,
+  );
+  assert.match(
+    read(
+      { ...view, mapLabelAliases: [["B", "A"]] },
+      "How many passages carried A?",
+    ),
+    /could not verify/,
+  );
+});
+
 test("the interview-level overlap counts interviews even if the two labels occur in different answers", () => {
   const d = {
     kind: "text",

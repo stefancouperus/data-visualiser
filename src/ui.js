@@ -12,6 +12,7 @@ const paths = {
   hist: "M3 20h18M4 20v-7h5v7m0-1V5h5v15m0-1v-9h5v10",
   scatter: "M3 3v17h18M7 15h1m1-5h1m2 3h1m2-6h1m2-2h1",
   line: "M3 3v17h18M6 15l4-6 4 3 6-8",
+  profile: "M3 3v17h18M5 15l6-8 8 4M5 8l6 5 8-8",
   small: "M3 4h7v7H3zM14 4h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z",
   presence: "M3 3h18v18H3zM12 3v18M3 12h18m-15-5 2 2 2-3m5 10 2 2 2-3",
   excerpts: "M4 3h16v18H4zM7 7h10M7 11h8M7 15h10",

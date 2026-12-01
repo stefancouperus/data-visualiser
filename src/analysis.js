@@ -29,6 +29,7 @@ export const kinds = {
   cumulative: "Cumulative percentage",
   scatter: "Scatterplot",
   density: "Response density heatmap",
+  profile: "Overlay answer distributions",
   line: "Line chart",
   small: "Small multiples",
   presence: "Presence grid",

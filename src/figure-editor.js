@@ -9,8 +9,9 @@ export function editFigure(analysis, view, apply) {
     true,
   );
   const axes =
-    ["scatter", "line", "model", "hist", "cumulative"].includes(view.chart) ||
-    !!analysis.matrixAxes;
+    ["scatter", "line", "model", "hist", "cumulative", "profile"].includes(
+      view.chart,
+    ) || !!analysis.matrixAxes;
   const fields = [
     ["title", "Figure title", analysis.title, view.title || analysis.title],
     ["annotation", "Caption or annotation", "", view.annotation || ""],

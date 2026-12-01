@@ -13,11 +13,12 @@ function share(n, den, requested) {
   );
 }
 
-function pairCount(cell, interviews, percentage) {
+function pairCount(cell, interviews, percentage, names) {
+  const name = (id) => names.get(id) ?? id;
   const labels =
     cell.group === cell.label
-      ? quote(cell.group)
-      : "both " + quote(cell.group) + " and " + quote(cell.label);
+      ? quote(name(cell.group))
+      : "both " + quote(name(cell.group)) + " and " + quote(name(cell.label));
   const unit = interviews
     ? "selected interview" + (cell.den === 1 ? "" : "s")
     : "included original " + passages(cell.den);
@@ -46,6 +47,7 @@ export function interviewMapInsights(view) {
   const { interviewMap: map, records, recordsTotal, n } = view;
   const interviews = view.mapUnit === "interviews";
   if (recordsTotal > records.length) return;
+  const names = new Map(view.mapLabelAliases);
   const facts = [],
     caveats = [];
   if (!n)
@@ -62,7 +64,7 @@ export function interviewMapInsights(view) {
     if (high) {
       const top = pairs.filter((r) => r.n === high);
       facts.push(
-        pairCount(top[0], interviews) +
+        pairCount(top[0], interviews, false, names) +
           (pairs.length === 1
             ? ""
             : top.length > 1
@@ -98,7 +100,8 @@ export function interviewMapInsights(view) {
     else {
       const [theme] = [...totals].find(([, count]) => count === high);
       const cells = records.filter((r) => r.group === theme);
-      facts.push(positionCount(cells, theme, n));
+      const label = names.get(theme) ?? theme;
+      facts.push(positionCount(cells, label, n));
       const occupied = cells.filter((r) => r.n);
       if (cells.length > 1) {
         const first = occupied[0],
@@ -110,7 +113,7 @@ export function interviewMapInsights(view) {
               " and " +
               position(last.start, last.end);
         facts.push(
-          `The codes for ${quote(theme)} appear in ${occupied.length} of ${cells.length} displayed sections, including ${example}.`,
+          `The codes for ${quote(label)} appear in ${occupied.length} of ${cells.length} displayed sections, including ${example}.`,
         );
       }
     }
@@ -129,19 +132,22 @@ export function interviewMapCounts(view, question, normalise) {
   // separate requested code when the person asked only about "Digital access".
   let wording = normalise(question);
   const themes = [];
-  const options = [...(view.selectedLabels || [])].sort(
-    (a, b) => normalise(b).length - normalise(a).length,
-  );
-  for (const label of options) {
-    const token = normalise(label);
-    if (token.trim() && wording.includes(token)) {
-      const equivalent = options.some(
-        (other) => other !== label && normalise(other) === token,
-      );
-      if (equivalent) return [];
-      themes.push(label);
-      wording = wording.replaceAll(token, " __label__ ");
+  const names = new Map(view.mapLabelAliases);
+  const keys = new Map();
+  for (const id of view.selectedLabels || []) {
+    for (const display of [id, names.get(id) ?? id]) {
+      const token = normalise(display);
+      if (token.trim())
+        keys.set(token, keys.has(token) && keys.get(token) !== id ? null : id);
     }
+  }
+  // An alias shared with a different original code is ambiguous.
+  for (const token of [...keys.keys()].sort((a, b) => b.length - a.length)) {
+    if (!wording.includes(token)) continue;
+    const id = keys.get(token);
+    if (id === null) return [];
+    if (!themes.includes(id)) themes.push(id);
+    wording = wording.replaceAll(token, " __label__ ");
   }
   const percentage = /\b(?:percentage|proportion|share|fraction)\b/i.test(
     wording,
@@ -169,10 +175,11 @@ export function interviewMapCounts(view, question, normalise) {
     const target = records.find(
       (r) => r.group === themes[0] && r.label === (themes[1] || themes[0]),
     );
-    return target ? [pairCount(target, interviews, percentage)] : [];
+    return target ? [pairCount(target, interviews, percentage, names)] : [];
   }
   if (themes.length !== 1) return [];
   const cells = records.filter((r) => r.group === themes[0]);
+  const displayName = names.get(themes[0]) ?? themes[0];
   const range = question.match(
     /\b(?:passages?|positions?)\s+(\d+)(?:\s*(?:[-–]|to|through)\s*(\d+))?\b/i,
   );
@@ -183,7 +190,7 @@ export function interviewMapCounts(view, question, normalise) {
       )
     )
       return [];
-    return [positionCount(cells, themes[0], view.n, "", percentage)];
+    return [positionCount(cells, displayName, view.n, "", percentage)];
   }
   const start = Number(range[1]),
     end = Number(range[2] ?? range[1]);
@@ -197,7 +204,7 @@ export function interviewMapCounts(view, question, normalise) {
   return [
     positionCount(
       included,
-      themes[0],
+      displayName,
       view.n,
       position(start, end),
       percentage,

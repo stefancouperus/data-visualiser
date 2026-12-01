@@ -206,3 +206,7 @@ export function seriesColour(palette, index) {
     cycle % 2 ? "#ffffff" : "#000000",
   )(level / (level + 2.5));
 }
+
+export function paperFor(style, mono) {
+  return style === "report" && !mono ? "#faf7f1" : "#ffffff";
+}

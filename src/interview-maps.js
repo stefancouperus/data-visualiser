@@ -1,3 +1,5 @@
+import { figurePresentation } from "./figure-edits.js";
+
 // Supply original, included passages in transcript order. Saved quotations and
 // sections of one long answer have already been folded into the parent passage.
 export function mapSources(dataset, view) {
@@ -82,7 +84,7 @@ export function interviewMap(dataset, view, themes) {
     : byInterview
       ? "The diagonal counts interviews containing each label. Other cells count interviews containing both labels. The two labels can occur in different passages of the same interview. Each interview counts once per pair."
       : "The diagonal counts passages carrying each label. Other cells count passages carrying both labels, including passages with additional labels. Each pair appears twice, once on either side of the diagonal.";
-  return {
+  const summary = {
     interviewMap: view.chart,
     mapUnit: byInterview ? "interviews" : "passages",
     title:
@@ -120,6 +122,14 @@ export function interviewMap(dataset, view, themes) {
       n +
       " included original passages reviewed. A label on multiple quotations in one passage counts once.",
   };
+  if (view.figureEdits) {
+    const { named } = figurePresentation(summary, view);
+    const aliases = themes
+      .map((id) => [id, named("groups", id)])
+      .filter(([id, name]) => id !== name);
+    if (aliases.length) summary.mapLabelAliases = aliases;
+  }
+  return summary;
 }
 
 export function mapEvidence(dataset, view, cell) {

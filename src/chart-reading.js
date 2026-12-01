@@ -21,6 +21,9 @@ export function tutorViewSettings(v) {
     return {
       ...settings,
       items: v.items,
+      ...(v.chart === "profile" && {
+        profileSeries: v.profileSeries || "questions",
+      }),
       patternMode: v.patternMode,
       ...(v.groupBy && v.patternMode === "separate"
         ? { percentBase: v.percentBase === "answer" ? "answer" : "group" }
@@ -213,20 +216,41 @@ function countReadings(view, question) {
         ]
       : [];
   }
-  if (view.surveyDistribution) {
+  if (view.surveyDistribution || view.surveyProfile) {
     if (view.recordsTotal > view.records.length) return [];
-    const selected = view.records.filter((r) => named(r.label));
-    const questions = selected.filter((r) => named(r.question));
-    const answers = questions.length ? questions : selected;
-    const groups = answers.filter(
-      (r) => named(r.groupValue) && r.groupValue !== r.label,
+    // “Strongly agree” should include “Agree” only if both are requested.
+    const mentioned = (key) => {
+      const values = [
+        ...new Set(view.records.map((r) => r[key]).filter(Boolean)),
+      ].sort((a, b) => b.length - a.length);
+      let remaining = prompt;
+      return new Set(
+        values.filter((value) => {
+          const words = normalise(value);
+          if (!words.trim() || !remaining.includes(words)) return false;
+          remaining = remaining.replaceAll(words, " | ");
+          return true;
+        }),
+      );
+    };
+    const answers = mentioned("label"),
+      questions = mentioned("question"),
+      groups = mentioned("groupValue");
+    const rows = view.records.filter(
+      (r) =>
+        answers.has(r.label) &&
+        (!questions.size || questions.has(r.question)) &&
+        (!groups.size || groups.has(r.groupValue)),
     );
-    const rows = groups.length ? groups : answers;
     if (!rows.length || rows.length > 12) return [];
     return [
       rows
         .map((r) => {
           const questionAnswer = label(r.label) + " for " + label(r.question);
+          if (!r.groupValue)
+            return r.den
+              ? `${r.n} of ${r.den} people who answered chose ${questionAnswer} (${number.format((100 * r.n) / r.den)}%).`
+              : `No one in this selection answered ${label(r.question)}.`;
           if (view.percentBase === "answer") {
             return r.den
               ? `Of the ${r.den} people with a recorded group who chose ${questionAnswer}, ${r.n} belonged to ${label(r.groupValue)} (${number.format(r.value)}%).`
