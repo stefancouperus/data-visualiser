@@ -33,7 +33,7 @@ test("a transcript folder can be imported, expanded with another folder, and sha
   await button("Import transcripts").click();
   await enterResearchGoal(page);
   await expect(page.getByText("0 of 2 interviews checked")).toBeVisible();
-  await button("+ Add interview").click();
+  await button("Add transcripts").click();
   await page.getByLabel("What are you adding?").selectOption("folder-text");
   const next = page.waitForEvent("filechooser");
   await button("Choose files").click();

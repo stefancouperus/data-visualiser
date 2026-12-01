@@ -94,17 +94,24 @@ function suggestion(mode, { step, dataset: d, view, both }) {
         : ["bottexthelp", "What should I check in my text?"];
     if (iv.draft)
       return iv.draft.next === iv.draft.total
-        ? ["iv-review", "Check the suggested labels"]
+        ? [
+            "iv-review",
+            iv.draft.sample ? "Review draft labels" : "Review suggested coding",
+          ]
         : iv.draft.error
           ? ["iv-resume", "Continue from the unfinished coding batch"]
           : null;
+    if (d.coding?.bookDraft) return ["iv-reviewbook", "Review draft labels"];
     if (iv.done?.length === d.sources.length)
       return ["iv-finish", "Explore the reviewed interviews"];
     if (iv.established && !iv.done?.includes(iv.source))
       return ["iv-auto", "Match this interview to my codebook"];
-    if (iv.method === "book")
-      return ["iv-book", "Choose a codebook for this interview"];
-    if (iv.method === "inductive")
+    if (iv.setupPath === "deductive" || (!iv.setupPath && iv.method === "book"))
+      return ["iv-book", "Extract labels from my codebook"];
+    if (
+      iv.setupPath === "inductive" ||
+      (!iv.setupPath && iv.method === "inductive")
+    )
       return ["iv-sample", "Choose passages to look for themes"];
     return ["bottexthelp", "How can I start checking these passages?"];
   }

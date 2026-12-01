@@ -168,6 +168,7 @@ test("a student compares coded interview counts and shares and checks the origin
   await button(page, "Continue").click();
   await button(page, "Continue").click();
   await enterResearchGoal(page);
+  await page.locator('[data-act="iv-establish"]').click();
   for (const source of ["North", "South"]) {
     await button(page, "Mark this interview as checked").click();
     const dialog = page.getByRole("dialog");

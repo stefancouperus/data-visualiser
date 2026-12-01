@@ -137,9 +137,8 @@ test("codebook and coding activity report the current task and stop on pause or 
     ).join("\n"),
   );
   await enterResearchGoal(page);
-  await page
-    .getByRole("button", { name: "Extract labels from a codebook" })
-    .click();
+  await page.getByRole("button", { name: "Extract labels from a codebook (deductive)", exact: true }).click();
+  await page.getByRole("button", { name: "Data bot extracts labels from an uploaded codebook", exact: true }).click();
   await page.locator("#book-file").setInputFiles({
     name: "book.txt",
     mimeType: "text/plain",

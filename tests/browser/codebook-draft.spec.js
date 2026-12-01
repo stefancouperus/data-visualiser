@@ -47,6 +47,9 @@ test("extraction finishes after closing, drafts survive recovery and approval ex
     finish = resolve;
   });
   await page.route(requestUrl, finish, { times: 1 });
+  await page
+    .locator('[data-act="iv-method"][data-method="deductive"]:enabled')
+    .click();
   await page.locator("[data-act=iv-book]").click();
   await page.locator("#book-file").setInputFiles(file("Codes.txt", sampleBook));
   await button(page, "Extract labels").click();
@@ -84,6 +87,14 @@ test("extraction finishes after closing, drafts survive recovery and approval ex
   await expect(sidebar).toContainText("Delay");
   await page.locator("[data-act=iv-reviewbook]").click();
   await expect(page.locator("#book-original pre")).toHaveText(sampleBook);
+  const approvalNote = page
+    .getByRole("dialog")
+    .getByText("Manual review required", { exact: true });
+  await expect(approvalNote).toBeVisible();
+  await expect(approvalNote).toHaveCSS("color", "rgb(134, 40, 55)");
+  await expect(button(page, "Use these labels")).toHaveAccessibleDescription(
+    /Manual review required/,
+  );
   await button(page, "Use these labels").click();
   await expect(page.getByRole("dialog")).toBeHidden();
   await expect(sidebar).toContainText("Approved project labels");
@@ -109,6 +120,9 @@ test("an unverified meaning stays out of the codebook while its source survives 
       },
     }),
   );
+  await page
+    .locator('[data-act="iv-method"][data-method="deductive"]:enabled')
+    .click();
   await page.locator("[data-act=iv-book]").click();
   await page
     .locator("#book-file")
@@ -145,7 +159,14 @@ test("manual entry works without a bot session and identifies blank and duplicat
   page.on("request", (r) => {
     if (r.url() === requestUrl) sent.push(r);
   });
+  await page.locator('[data-act="iv-method"][data-method="deductive"]').click();
   await page.locator("[data-act=iv-enterbook]").click();
+  await expect(
+    page.getByRole("dialog").locator(".iv-review-required"),
+  ).toBeHidden();
+  await expect(button(page, "Use these labels")).not.toHaveClass(
+    /iv-review-action/,
+  );
   await button(page, "Use these labels").click();
   const fields = page.locator("[data-label]");
   await expect(fields.first()).toBeFocused();
@@ -178,6 +199,9 @@ test("reopening an in-flight extraction shows the same job and receives its resu
     finish = resolve;
   });
   await page.route(requestUrl, finish, { times: 1 });
+  await page
+    .locator('[data-act="iv-method"][data-method="deductive"]:enabled')
+    .click();
   await page.locator("[data-act=iv-book]").click();
   await page.locator("#book-file").setInputFiles(file("Guide.txt", sampleBook));
   await button(page, "Extract labels").click();
@@ -205,6 +229,7 @@ test("manual categories keep a shared sublabel distinct in student coding, bot r
     "It usually happens about once a month.",
   ];
   await upload(page, passages.join("\n"));
+  await button(page, "Develop labels from passages (inductive)").click();
   await button(page, "Enter labels manually").click();
   const dialog = page.getByRole("dialog");
   await expect(button(dialog, "Add label")).toBeVisible();
@@ -359,6 +384,9 @@ test("category-based codebooks keep two same-named labels distinct from draft th
       },
     });
   });
+  await page
+    .locator('[data-act="iv-method"][data-method="deductive"]:enabled')
+    .click();
   await page.locator("[data-act=iv-book]").click();
   const csv = [
     "Category,Label,Definition",

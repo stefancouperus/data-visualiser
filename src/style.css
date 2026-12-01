@@ -1208,6 +1208,28 @@ label.tick, label.iv-match { cursor: pointer; }
 .iv-chip {display:inline-block;border-radius:4px;padding:.06rem .42rem;margin:.12rem;background:color-mix(in srgb,var(--chip) 9%,white);color:var(--ink, #28323c);border-left:3px solid var(--chip);font-size:.83rem;font-weight:650;}
 .iv-legend,.iv-pick {max-height:32vh;overflow:auto;}
 .iv-review,.iv-import {margin-top:1rem;}
+.iv-review-required {
+  margin: .55rem 0;
+  padding: .5rem .7rem;
+  border-inline-start: 3px solid #a04347;
+  background: #fff4f3;
+  color: #51232a;
+}
+.iv-review-required strong, .iv-review-label, .iv-source small.iv-review-label {
+  color: #862837;
+  font-weight: 700;
+}
+.iv-review-required strong { display: block; }
+.primary.iv-review-action:not(:disabled) {
+  color: #862837;
+  background: #fff;
+  border: 2px solid #993845;
+}
+.primary.iv-review-action:hover:not(:disabled) {
+  color: #6f1e2b;
+  background: #ffedeb;
+  border-color: #782734;
+}
 .iv-review-passage {margin:1rem 0;padding:.75rem;border:1px solid var(--line);border-radius:.45rem;}
 .iv-review-passage details {margin-top:.5rem;}
 .iv-review-passage blockquote {white-space:pre-wrap;}
@@ -1362,10 +1384,33 @@ label.tick, label.iv-match { cursor: pointer; }
 .iv-workflow .iv-legend > div + div { margin-top: .15rem; }
 .iv-workflow .iv-legend small { margin: 0; }
 .iv-book-draft { border-inline-start: 3px solid #b87920; padding-inline-start: .7rem; }
-.iv-reading-grid { grid-template-columns: minmax(155px, 1fr) minmax(0, 4fr); }
-.withbot .iv-reading-grid { grid-template-columns: minmax(130px, 1fr) minmax(0, 3fr); }
-@media (max-width: 950px) {
-  .iv-reading-grid, .withbot .iv-reading-grid { grid-template-columns: minmax(0, 1fr); }
+.iv-application-workspace {
+  container: application / inline-size;
+  background: white;
+}
+.iv-application-workspace > .iv-reading-grid {
+  display: grid;
+  grid-template-columns: minmax(9.5rem, 1fr) minmax(0, 3.2fr);
+  margin-block: .85rem;
+}
+.iv-application-workspace .iv-side { grid-column: auto; }
+.iv-application-workspace .iv-side h3 { margin-top: 0; }
+.iv-source-list { display: grid; max-height: 51vh; overflow-y: auto; }
+.iv-source-list .iv-source {
+  display: grid; width: 100%; gap: .1rem;
+  padding: .5rem .65rem; overflow-wrap: anywhere;
+}
+.iv-source-list .iv-source[aria-pressed="true"] { font-weight: 650; }
+.iv-application-workspace .iv-side > small { display: block; margin-top: .8rem; }
+.iv-file-actions { margin-top: .65rem; }
+.iv-file-actions button { width: auto; }
+.iv-application-workspace .iv-paper { background: white; }
+.iv-application-workspace .iv-paper h2 { margin: .2rem 0 .45rem; }
+.iv-application-workspace .iv-progress { border-top: 1px solid var(--line); padding-top: .8rem; margin-bottom: 0; }
+@container application (max-width: 35rem) {
+  .iv-application-workspace > .iv-reading-grid { grid-template-columns: minmax(0,1fr); }
+  .iv-source-list { grid-template-columns: repeat(auto-fit, minmax(min(8rem,100%),1fr)); gap: .3rem; max-height: 12rem; }
+  .iv-file-actions button { margin-right: .4rem; }
 }
 @media (max-width: 740px) {
   .iv-tools.iv-workflow { grid-template-columns: minmax(0, 1fr); gap: .55rem; }

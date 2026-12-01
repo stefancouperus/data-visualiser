@@ -65,7 +65,11 @@ test("sign-in replaces the code prompt with the chosen extraction task and waits
     });
   });
   await openInterviews(page);
-  await button(page, extraction).click();
+  await button(page, "Extract labels from a codebook (deductive)").click();
+  await button(
+    page,
+    "Data bot extracts labels from an uploaded codebook",
+  ).click();
   const dialog = page.getByRole("dialog");
   await expectCodeAlone(dialog);
   const field = dialog.getByLabel("Workshop course code");
@@ -125,7 +129,11 @@ test("an active chat session opens codebook extraction directly", async ({
   await expect(bot.locator("#question")).toBeVisible();
   await button(bot, "Close").click();
 
-  await button(page, extraction).click();
+  await button(page, "Extract labels from a codebook (deductive)").click();
+  await button(
+    page,
+    "Data bot extracts labels from an uploaded codebook",
+  ).click();
   const dialog = page.getByRole("dialog", { name: extraction });
   await expect(dialog.getByLabel("Upload your codebook")).toBeVisible();
   await expect(dialog.getByLabel("Workshop course code")).toBeHidden();
@@ -145,11 +153,16 @@ test("an expired session asks again and cancelling leaves manual coding availabl
     return route.fulfill({ status: 503, body: "Unexpected bot request" });
   });
   await openInterviews(page);
-  await button(page, extraction).click();
+  await button(page, "Extract labels from a codebook (deductive)").click();
+  await button(
+    page,
+    "Data bot extracts labels from an uploaded codebook",
+  ).click();
   const dialog = page.getByRole("dialog");
   await expectCodeAlone(dialog);
   await button(dialog, "Close").click();
   await expect(dialog).toBeHidden();
+  await button(page, "Develop labels from passages (inductive)").click();
   await button(page, "Enter labels manually").click();
   await expect(dialog.locator("[data-label]").first()).toBeVisible();
   await expect(dialog.getByLabel("Workshop course code")).toBeHidden();
@@ -168,13 +181,18 @@ test("a late sign-in reply cannot reopen the extraction task after the student c
   });
   await page.route(gateway + "/session", (route) => complete(route));
   await openInterviews(page);
-  await button(page, extraction).click();
+  await button(page, "Extract labels from a codebook (deductive)").click();
+  await button(
+    page,
+    "Data bot extracts labels from an uploaded codebook",
+  ).click();
   const dialog = page.getByRole("dialog");
   await dialog.getByLabel("Workshop course code").fill("synthetic-course");
   await button(dialog, "Confirm code").click();
   const route = await pending;
   await button(dialog, "Close").click();
   await expect(dialog).toBeHidden();
+  await button(page, "Develop labels from passages (inductive)").click();
   await button(page, "Enter labels manually").click();
   await expect(dialog.locator("[data-label]").first()).toBeVisible();
   const reply = page.waitForResponse(
@@ -213,7 +231,11 @@ test("reconfirming a session keeps a chosen codebook file and waits for Extract 
     });
   });
   await openInterviews(page);
-  await button(page, extraction).click();
+  await button(page, "Extract labels from a codebook (deductive)").click();
+  await button(
+    page,
+    "Data bot extracts labels from an uploaded codebook",
+  ).click();
   const dialog = page.getByRole("dialog");
   await dialog
     .getByLabel("Upload your codebook")

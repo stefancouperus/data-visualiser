@@ -24,8 +24,8 @@ const controlActions = new Set(
     "change-interview-themes charttype compare answers passages sharedpassages botpatterns " +
     "editfigure figurestyle savevisual studio-export downloadfigure previewexport copyfig " +
     "download settings wordreport worklog codedword loadvisual " +
-    "iv-add iv-inclusion iv-enterbook iv-book iv-editbook iv-categories iv-sample iv-reviewbook " +
-    "iv-auto iv-apply-manual iv-review iv-resume iv-second-look iv-done iv-finish"
+    "iv-add iv-method iv-inclusion iv-manual iv-enterbook iv-book iv-editbook iv-categories iv-sample iv-reviewbook " +
+    "iv-auto iv-review iv-resume iv-second-look iv-done iv-finish"
   ).split(/\s+/),
 );
 
@@ -144,11 +144,18 @@ export function workspaceHelp(question, controls) {
         return "Choose Read underlying responses to inspect the survey records behind the current visual. In Fine-tune, open Check the evidence first.";
     }
     if (
-      has("Extract labels from a codebook") &&
+      (has("Extract labels from a codebook (deductive)") ||
+        has("Data bot extracts labels from an uploaded codebook")) &&
       /\b(?:upload|import|extract)\b/.test(q) &&
       /\bcode ?book\b/.test(q)
     )
-      return "Choose Extract labels from a codebook. Review the suggested category and label names, then approve the codebook before applying it to interviews.";
+      return "In step 2, choose Extract labels from a codebook (deductive), then Data bot extracts labels from an uploaded codebook. Check the categories and labels and choose Use these labels. In step 3 you can apply them manually or ask the bot to suggest matches.";
+    if (
+      has("Develop labels from passages (inductive)") &&
+      /\b(?:inductive|develop|generate|suggest|discover)\b/.test(q) &&
+      /\b(?:labels?|themes?|codes?)\b/.test(q)
+    )
+      return "In step 2, choose Develop labels from passages (inductive). You can enter labels manually or choose Data bot suggests labels. Select which interviews and passages it should read, then review the proposed labels. Approval adds them to the shared codebook. Choose Apply your labels in step 3 to start coding.";
     if (
       has("Manage labels") &&
       /\b(?:rename|edit)\b/.test(q) &&

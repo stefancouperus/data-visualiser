@@ -13,10 +13,11 @@ import {
   labelKey,
   labelVocabulary,
 } from "./coding.js";
-import { busyIndicator, formselect, get } from "./ui.js";
+import { busyIndicator, formselect, get, interviewReviewNotice } from "./ui.js";
 
 // A request belongs to its dataset. Closing the editor only dismisses its view.
 const requests = new WeakMap();
+export const pendingCodebookExtraction = (dataset) => requests.has(dataset);
 const editors = new WeakMap();
 const messages = new WeakMap();
 
@@ -32,7 +33,7 @@ export function codingControls(d, options = {}) {
     <div class="bar"><button type="button" id="extract-book">Extract labels</button></div></div>
     <div class="bar"><button type="button" id="book-manual">Enter labels manually</button><button type="button" id="edit-book" hidden>Review approved labels</button></div>
     <p id="book-status" role="status"></p>
-    <section id="book-draft" hidden><h3>Review your labels</h3><p id="book-instructions">Check the labels and their meanings. Your draft stays in this project when you close this window.</p>
+    <section id="book-draft" hidden><h3>Review your labels</h3><div id="book-review-required" hidden>${interviewReviewNotice("Check the extracted labels and their meanings before approving the codebook.")}</div><p id="book-instructions">Check the labels and their meanings. Your draft stays in this project when you close this window.</p>
     <details id="book-original"><summary>Read text from the upload</summary><pre class="book-source"></pre></details>
     <div id="book-rows"></div><div class="bar"><button type="button" id="book-add">Add label</button><button type="button" id="book-add-category">Add category</button><button type="button" class="primary" id="use-book">Use these labels</button><button type="button" class="plain" id="cancel-book">Discard draft</button></div>
     <p role="alert" id="book-error" tabindex="-1"></p></section></div>`;
@@ -279,6 +280,12 @@ export function bindCodingControls(
     el("extract-book").disabled = !file.files.length || !!pending;
     file.disabled = !!pending;
     el("book-draft").hidden = !draft;
+    const extracted = draft?.method === "upload";
+    el("book-review-required").hidden = !extracted;
+    el("use-book").classList.toggle("iv-review-action", extracted);
+    if (extracted)
+      el("use-book").setAttribute("aria-describedby", "book-review-required");
+    else el("use-book").removeAttribute("aria-describedby");
     if (standalone) {
       el("extract-book").hidden = !!draft || manual;
       el("use-book").hidden = !draft;
@@ -408,6 +415,7 @@ export function bindCodingControls(
     }
     const approved = d.coding?.book;
     requests.set(d, "Reading the codebook…");
+    if (standalone) onDraftChange();
     show();
     try {
       const document = await readCodebookFile(source);
@@ -457,6 +465,7 @@ export function bindCodingControls(
       messages.set(d, err.message);
     } finally {
       requests.delete(d);
+      if (standalone) onDraftChange();
       editors.get(d)?.();
     }
   };
@@ -637,6 +646,8 @@ export function bindCodingControls(
       }
     }
   };
-  if (manual && !d.coding?.bookDraft && !requests.has(d)) startManual();
-  else show();
+  if (manual && !d.coding?.bookDraft && !requests.has(d)) {
+    if (approvedBook(d).length) el("edit-book").click();
+    else startManual();
+  } else show();
 }

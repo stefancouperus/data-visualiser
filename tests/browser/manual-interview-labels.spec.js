@@ -131,6 +131,7 @@ test("code a repeated quotation without a bot, revise its labels, and reopen the
     ],
     /Upload uncoded transcripts/,
   );
+  await btn(page, "Develop labels from passages (inductive)").click();
   await btn(page, "Enter labels manually").click();
   await page.locator("[data-label]").fill("Queue");
   await page.locator("[data-definition]").fill("Time waiting in line");
@@ -607,4 +608,63 @@ test("open the plotted evidence in its transcript, edit it and return to the sam
     page.getByRole("combobox", { name: "Choose a theme or code", exact: true }),
   ).toHaveValue("Cancellation");
   await expect(chart).toContainText("East");
+});
+
+test("the application panel changes transcripts with its keyboard-accessible interview list and keeps each interview's assignments", async ({
+  page,
+}) => {
+  const project = example();
+  project.datasets[0].passages[2].text = "The road closure delayed my bus.";
+  await openProject(page, project);
+  const panel = page.getByRole("region", {
+    name: "3. Apply your labels",
+    exact: true,
+  });
+  const switcher = panel.getByRole("group", {
+    name: "Interviews",
+    exact: true,
+  });
+  const paper = panel.locator("#iv-active-transcript");
+  const east = switcher.getByRole("button", { name: /East/ });
+  const north = switcher.getByRole("button", { name: /North/ });
+  await expect(north).toHaveAttribute("aria-pressed", "true");
+  await expect(
+    paper.getByRole("heading", { name: "North", exact: true }),
+  ).toBeVisible();
+  await expect(paper).not.toContainText("road closure");
+  const [sidebar, content] = await Promise.all([
+    switcher.boundingBox(),
+    paper.boundingBox(),
+  ]);
+  expect(sidebar.x + sidebar.width).toBeLessThanOrEqual(content.x);
+  await east.focus();
+  await east.press("Enter");
+  await expect(east).toBeFocused();
+  await expect(east).toHaveAttribute("aria-pressed", "true");
+  await expect(
+    paper.getByRole("heading", { name: "East", exact: true }),
+  ).toBeVisible();
+  await expect(paper).toContainText("road closure");
+  await btn(paper, "Code manually").click();
+  await dialog(page)
+    .getByRole("checkbox", { name: "Delay", exact: true })
+    .check();
+  await savePassage(page);
+  await btn(paper, "Mark this interview as checked").click();
+  await btn(dialog(page), "Mark as checked").click();
+  await expect(east).toContainText("Checked");
+  await expect(north).toHaveAttribute("aria-pressed", "true");
+  await expect(paper.locator(".iv-chip")).toHaveCount(0);
+  await east.click();
+  await expect(paper.locator(".iv-chip").first()).toHaveText("Delay");
+  await page.setViewportSize({ width: 390, height: 844 });
+  const [narrowList, narrowPaper] = await Promise.all([
+    switcher.boundingBox(),
+    paper.boundingBox(),
+  ]);
+  expect(narrowList.y + narrowList.height).toBeLessThan(narrowPaper.y);
+  await north.click();
+  await expect(
+    paper.getByRole("heading", { name: "North", exact: true }),
+  ).toBeVisible();
 });

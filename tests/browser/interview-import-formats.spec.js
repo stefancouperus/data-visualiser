@@ -55,7 +55,7 @@ for (const add of [false, true]) {
         textFile("Earlier.txt", "A separate conversation."),
       ]);
       await enterResearchGoal(page);
-      await button(page, "+ Add interview").click();
+      await button(page, "Add transcripts").click();
       await page.getByLabel("What are you adding?").selectOption("coded");
       await chooseFiles(page, "Choose files", [tagFile, wordFile]);
     } else {

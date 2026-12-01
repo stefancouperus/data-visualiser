@@ -145,7 +145,7 @@ test("blocked browser recovery storage gives an actionable message and leaves po
   );
   await page.goto("/");
   await openFile(page, seed());
-  await button(page, "Edit labels on selected text").click();
+  await button(page, "Code manually").click();
   await page.getByRole("checkbox", { name: "Delays", exact: true }).check();
   await button(page, "Save passage coding").click();
   await expect(page.locator("[data-iv-storage]")).toContainText(
@@ -169,7 +169,7 @@ test("two tabs editing one recovery revision preserve both versions", async ({
   await openFile(page, seed());
   async function edit(tab, idx, label) {
     await tab.locator("[data-act=iv-select]").nth(idx).click();
-    await button(tab, "Edit labels on selected text").click();
+    await button(tab, "Code manually").click();
     await tab.getByRole("checkbox", { name: label, exact: true }).check();
     await button(tab, "Save passage coding").click();
     await expect(tab.locator("[data-iv-storage]")).toHaveText(

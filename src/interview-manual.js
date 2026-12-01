@@ -88,7 +88,7 @@ export function quotationRanges(index, original) {
     (a, b) => a.start - b.start || a.end - b.end,
   );
 }
-function highlightedText(original, ranges, styles) {
+function highlightedText(original, ranges, styles, canEdit) {
   const points = [
     ...new Set([
       0,
@@ -106,7 +106,7 @@ function highlightedText(original, ranges, styles) {
       const labels = [...new Set(hits.flatMap((r) => [...r.labels]))];
       const first = hits[0];
       const attr =
-        hits.length === 1
+        canEdit && hits.length === 1
           ? `data-iv-quotation="${esc(original.id)}" data-start="${first.start}" data-end="${first.end}"`
           : "";
       return `<mark class="iv-highlight" style="--chip:${styles.get(labelKey(labels[0]))?.colour || "#555555"}" title="${esc(labels.join(", "))}" ${attr}>${text}</mark>`;
@@ -114,7 +114,13 @@ function highlightedText(original, ranges, styles) {
     .join("");
 }
 
-export function transcriptRows(passages, selected, styles, sourceOrdinals) {
+export function transcriptRows(
+  passages,
+  selected,
+  styles,
+  sourceOrdinals,
+  canEdit,
+) {
   const index = transcriptIndex(passages);
   const selectedId = index.positions.get(selected?.id)?.original.id;
   const ordinals = sourceOrdinals || index.numbers;
@@ -138,11 +144,11 @@ export function transcriptRows(passages, selected, styles, sourceOrdinals) {
               "” " +
               [...r.labels].map((label) => chip(label, styles)).join(" "),
             "iv-quotation-button",
-            `data-id="${esc(p.id)}" data-start="${r.start}" data-end="${r.end}" title="Edit labels on this quotation"`,
+            `data-id="${esc(p.id)}" data-start="${r.start}" data-end="${r.end}" title="Edit labels on this quotation" ${canEdit ? "" : "disabled"}`,
           );
         })
         .join("");
-      return `<article class="iv-passage ${p.id === selectedId ? "iv-selected" : ""}" data-iv-id="${esc(p.id)}"><button data-act="iv-select" data-id="${esc(p.id)}" aria-pressed="${p.id === selectedId}">${p.parent ? "Saved quotation" : "Passage"} ${ordinals.get(p.id)}</button><p data-iv-text="${esc(p.id)}">${highlightedText(p, ranges, styles)}</p><div>${p.codes.map((label) => chip(label, styles)).join("")}</div>${links ? '<div class="iv-quotation-list">' + links + "</div>" : ""}${unlocated.length ? "<details><summary>Recorded supporting words</summary><small>The location of these words is ambiguous. Use the passage label to edit the assignment.</small>" + unlocated.map((e) => "<p>" + chip(e.code, styles) + " “" + esc(e.quote) + "”</p>").join("") + "</details>" : ""}</article>`;
+      return `<article class="iv-passage ${p.id === selectedId ? "iv-selected" : ""}" data-iv-id="${esc(p.id)}"><button data-act="iv-select" data-id="${esc(p.id)}" aria-pressed="${p.id === selectedId}">${p.parent ? "Saved quotation" : "Passage"} ${ordinals.get(p.id)}</button><p data-iv-text="${esc(p.id)}">${highlightedText(p, ranges, styles, canEdit)}</p><div>${p.codes.map((label) => chip(label, styles)).join("")}</div>${links ? '<div class="iv-quotation-list">' + links + "</div>" : ""}${unlocated.length ? "<details><summary>Recorded supporting words</summary><small>The location of these words is ambiguous. Use the passage label to edit the assignment.</small>" + unlocated.map((e) => "<p>" + chip(e.code, styles) + " “" + esc(e.quote) + "”</p>").join("") + "</details>" : ""}</article>`;
     })
     .join("");
 }
@@ -349,11 +355,12 @@ export function manageCategories(d, api, refresh) {
 }
 
 export function editPassageLabels(d, s, ps, api, refresh, explicit) {
+  const book = approvedBook(d);
+  if (!s.established || !book.length)
+    throw Error("Approve your codebook in step 2 before applying labels.");
   const styles = labelAppearance(d);
   const targets = selectedTargets(ps, s.passage, explicit);
-  const fixed = s.established && approvedBook(d).length > 0;
-  const book = fixed ? approvedBook(d) : sharedBook(d),
-    originalSource = s.source;
+  const originalSource = s.source;
   const selections = targets.map((t) => new Set(t.codes.map(labelKey)));
   modal(
     targets.length === 1
@@ -379,24 +386,11 @@ export function editPassageLabels(d, s, ps, api, refresh, explicit) {
             `<label class="tick"><input type="checkbox" name="iv-label" value="${i}">${chip(e.label, styles)}</label>`,
         )
         .join("") +
-      (fixed
-        ? "<small>Tick the approved labels that fit these words. To change the codebook, choose Manage labels.</small>"
-        : '<label>New label<input id="iv-new" maxlength="100"></label><label>What does this label mean? (optional)<input id="iv-definition" maxlength="500"></label>'),
+      "<small>Tick the approved labels that fit these words. To change the codebook, choose Manage labels in step 2.</small>",
     () => {
       if (api.current() !== d || s.source !== originalSource)
         throw Error("Open the intended interview and select the text again.");
       const inputs = [...get("modalform").querySelectorAll("[name=iv-label]")];
-      const entered = val("iv-new").trim();
-      const added =
-        book.find((e) => labelKey(e.label) === labelKey(entered))?.label ||
-        entered;
-      if (!added && val("iv-definition").trim())
-        throw Error("Enter a name for the new label.");
-      if (entered && !book.some((e) => e.label === added))
-        api.changeLabel({
-          label: entered,
-          definition: val("iv-definition").trim(),
-        });
       const removed = [];
       let changed = false,
         reviewed = false;
@@ -410,7 +404,6 @@ export function editPassageLabels(d, s, ps, api, refresh, explicit) {
             if (labelKey(current) === labelKey(code)) next.delete(current);
           if (input.checked) next.add(code);
         }
-        if (added) next.add(added);
         const previous = target.codes;
         if (
           next.size === previous.length &&

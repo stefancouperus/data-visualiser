@@ -92,9 +92,9 @@ test("questions about figure labels do not route to passage coding; definitions 
   );
   assert.match(
     workspaceHelp("How can I import my codebook?", [
-      "Extract labels from a codebook",
+      "Extract labels from a codebook (deductive)",
     ]),
-    /approve/,
+    /Use these labels/,
   );
   for (const [q, term] of [
     ["What does a subgroup mean in my visual?", "group"],

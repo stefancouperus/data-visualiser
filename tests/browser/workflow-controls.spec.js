@@ -64,6 +64,7 @@ test("on a narrow screen, the long codebook scrolls independently of its approva
     "The conversation lasted an hour.",
   );
   await enterResearchGoal(page);
+  await button(page, "Develop labels from passages (inductive)").click();
   await button(page, "Enter labels manually").click();
   const dialog = page.getByRole("dialog");
   const fields = dialog.locator("[data-label]");

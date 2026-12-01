@@ -56,6 +56,49 @@ async function openProject(page, project) {
   });
 }
 
+test("setup starts with two methods; each opens its own manual and bot routes", async ({
+  page,
+}) => {
+  await page.addInitScript(() => sessionStorage.setItem("dv-session", "test"));
+  await page.goto("/");
+  const files = page.waitForEvent("filechooser");
+  await button(page, "Upload uncoded transcripts").click();
+  await (await files).setFiles(examples);
+  await enterResearchGoal(page);
+  const stage = page.locator("#iv-step-codebook");
+  const method = (name) => stage.getByRole("button", { name, exact: true });
+  const inductive = method("Develop labels from passages (inductive)");
+  const deductive = method("Extract labels from a codebook (deductive)");
+  await expect(stage.getByRole("button")).toHaveCount(2);
+  await inductive.click();
+  const options = stage.locator(".iv-method-options");
+  await expect(options.getByRole("button")).toHaveCount(2);
+  await expect(method("Enter labels manually")).toBeVisible();
+  await method("Data bot suggests labels").click();
+  const dialog = page.getByRole("dialog");
+  await expect(dialog.locator("[name=iv-source-pick]")).toHaveCount(3);
+  for (const { name } of examples)
+    await expect(dialog.getByLabel(name, { exact: true })).toBeVisible();
+  await dialog
+    .getByLabel("Which interviews should the bot use?")
+    .selectOption("all");
+  await expect(dialog.locator("[data-sample-source]")).toHaveCount(3);
+  await button(dialog, "Close").click();
+  await deductive.click();
+  await expect(options.getByRole("button")).toHaveCount(2);
+  await expect(
+    method("Data bot extracts labels from an uploaded codebook"),
+  ).toBeVisible();
+  await expect(method("Data bot suggests labels")).toHaveCount(0);
+  await method("Enter codebook manually").click();
+  await dialog.locator("[data-label]").fill("Transport costs");
+  await button(dialog, "Use these labels").click();
+  const approved = (await downloadProject(page)).datasets[0];
+  expect(approved.interviews.established).toBe(true);
+  expect(approved.interviews.method).toBe("book");
+  expect(approved.passages.every((p) => p.codes.length === 0)).toBe(true);
+});
+
 test("two named interviews yield an editable, recoverable draft and the approved vocabulary can code all three", async ({
   page,
 }) => {
@@ -123,12 +166,16 @@ test("two named interviews yield an editable, recoverable draft and the approved
   await button(dialog, "Send selected passages").click();
   await expect.poll(() => calls.length).toBe(1);
   await page.locator("[data-act=closebot]").click();
-  await expect(page.locator(".iv-workflow .bot-working")).toBeVisible();
+  await expect(page.locator("#iv-step-codebook .bot-working")).toBeVisible();
   finishFirst();
 
-  const workspace = page.locator(".iv-workflow");
+  const workspace = page.locator("#iv-step-codebook");
   const review = workspace.locator("[data-act=iv-review]");
   await expect(review).toBeVisible();
+  const reviewStatus = page
+    .getByRole("navigation", { name: "Interview coding steps" })
+    .getByText("Manual review required", { exact: true });
+  await expect(reviewStatus).toHaveCSS("color", "rgb(134, 40, 55)");
   await expect(workspace).toContainText(originalLabel);
   const sampling = calls.filter((c) => c.guide.mode === "inductive");
   expect(sampling).toHaveLength(2);
@@ -136,6 +183,12 @@ test("two named interviews yield an editable, recoverable draft and the approved
     new Set(sampling.flatMap((c) => c.passages.map((p) => p.source))),
   ).toEqual(new Set(["Sanne.txt", "Lina.txt"]));
   await review.click();
+  await expect(
+    dialog.getByText("Manual review required", { exact: true }),
+  ).toBeVisible();
+  await expect(button(dialog, "Use these labels")).toHaveClass(
+    /iv-review-action/,
+  );
   const retained = dialog.locator('[data-draft-code="Time pressure"]');
   const rejected = dialog.locator('[data-draft-code="Civic duty"]');
   await retained.locator("[name=iv-draft-label]").fill(approved.label);
@@ -143,7 +196,9 @@ test("two named interviews yield an editable, recoverable draft and the approved
     .locator("[name=iv-draft-definition]")
     .fill(approved.definition);
   await rejected.locator("[name=iv-keep-label]").uncheck();
-  await expect(dialog.locator("[name=iv-code-examples]")).not.toBeChecked();
+  await expect(
+    dialog.locator("[name=iv-code-examples], [name=iv-match]"),
+  ).toHaveCount(0);
   await page.keyboard.press("Escape");
   await expect(workspace).toContainText(approved.label);
   await expect(page.locator("[data-iv-storage]").first()).toContainText(
@@ -167,6 +222,8 @@ test("two named interviews yield an editable, recoverable draft and the approved
   await expect(rejected.locator("[name=iv-keep-label]")).not.toBeChecked();
   await button(dialog, "Close").click();
 
+  // Older drafts could have requested immediate sample coding. Approval is still vocabulary-only.
+  pending.interviews.draft.codeExamples = true;
   await openProject(page, portable);
   await workspace.locator("[data-act=iv-review]").click();
   await expect(retained.locator("[name=iv-draft-label]")).toHaveValue(
@@ -179,10 +236,10 @@ test("two named interviews yield an editable, recoverable draft and the approved
   expect(established.passages.every((p) => p.codes.length === 0)).toBe(true);
   expect(calls).toHaveLength(2);
 
-  await button(workspace, "Code with the bot").click();
+  await button(page, "Code with the bot").click();
   await dialog.locator("#iv-scope").selectOption("all");
   await button(dialog, "Send to bot for coding").click();
-  await review.click();
+  await button(page, "Review suggested coding").click();
   const matching = calls.filter((c) => c.guide.mode === "deductive");
   expect(
     new Set(matching.flatMap((c) => c.passages.map((p) => p.source))),

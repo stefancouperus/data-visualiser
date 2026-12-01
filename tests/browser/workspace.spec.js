@@ -23,6 +23,8 @@ async function upload(page, route, name, data) {
 async function finishInterviews(page) {
   if (await page.locator(".goal-intro").isVisible())
     await enterResearchGoal(page);
+  const importedLabels = page.locator('[data-act="iv-establish"]');
+  if (await importedLabels.isVisible()) await importedLabels.click();
   while (
     await page
       .getByRole("button", {
@@ -114,10 +116,12 @@ test("Word comments and highlights map to the same source passage", async ({
   await expect(page.getByRole("main")).toContainText("1 passages");
   await expect(page.locator("main .scroll")).toContainText("Time");
   await expect(page.locator("main .scroll")).toContainText("Work");
-  await page
-    .getByRole("button", { name: "Edit labels on selected text" })
-    .click();
-  await page.getByLabel("New label").fill("Barriers");
+  await page.locator('[data-act="iv-establish"]').click();
+  await page.getByRole("button", { name: "Manage labels", exact: true }).click();
+  await page.getByLabel("Label name").fill("Barriers");
+  await page.getByRole("button", { name: "Save label", exact: true }).click();
+  await page.getByRole("button", { name: "Code manually", exact: true }).click();
+  await page.getByRole("checkbox", { name: "Barriers", exact: true }).check();
   await page.getByRole("button", { name: "Save passage coding" }).click();
   await expect(page.locator(".iv-passage")).toContainText("Barriers");
   await finishInterviews(page);
@@ -2052,16 +2056,13 @@ test("two interviews share an approved inductive codebook, resume a bot draft an
   await page.locator("[data-act=closebot]").click();
   await btn("Review draft labels").click();
   await expect(page.getByRole("dialog")).toContainText("My fare doubled.");
-  await page.locator("[name=iv-code-examples]").check();
-  await page.locator("[name=iv-match]").last().uncheck();
+  await expect(page.locator("[name=iv-match]")).toHaveCount(0);
   await btn("Use these labels").click();
-  await expect(page.locator(".iv-passage").last()).not.toContainText(
-    "Fare cost",
-  );
+  await expect(page.locator(".iv-passage .iv-chip")).toHaveCount(0);
   await expect(btn("Code with the bot")).toBeEnabled();
   await btn("Mark this interview as checked").click();
   await btn("Mark as checked").click();
-  await btn("+ Add interview").click();
+  await btn("Add transcripts").click();
   const picker = page.waitForEvent("filechooser");
   await btn("Choose files").click();
   await (
@@ -2153,9 +2154,8 @@ test("deductive interview codebook upload, review, whole-transcript matching and
     "The train fare is high.\nI walk in the sunshine.",
   );
   await enterResearchGoal(page);
-  await page
-    .getByRole("button", { name: "Extract labels from a codebook" })
-    .click();
+  await page.getByRole("button", { name: "Extract labels from a codebook (deductive)", exact: true }).click();
+  await page.getByRole("button", { name: "Data bot extracts labels from an uploaded codebook", exact: true }).click();
   await page.locator("#book-file").setInputFiles({
     name: "guide.txt",
     mimeType: "text/plain",
@@ -2174,7 +2174,7 @@ test("deductive interview codebook upload, review, whole-transcript matching and
   await btn("Apply reviewed coding").click();
   await expect(page.locator(".iv-passage").first()).toContainText("train fare");
   await page.locator("button[data-act=iv-select]").last().click();
-  await btn("Edit labels on selected text").click();
+  await btn("Code manually").click();
   await page.locator("[name=iv-label]").check();
   await btn("Save passage coding").click();
   await expect(page.locator(".iv-passage").last()).toContainText("Fare cost");

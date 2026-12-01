@@ -1,4 +1,6 @@
+import { interviewApplication } from "./interview-application.js";
 import { questionLink, questionsForLinks } from "./interview-question-links.js";
+import { interviewSteps, transcriptUploadStep } from "./interview-steps.js";
 import {
   guideForQuestionCategory,
   prepareCategoryReview,
@@ -37,10 +39,13 @@ import {
   discoveryLimit,
 } from "./coding.js";
 import { manageQuestionLinks } from "./interview-question-links-ui.js";
-import { codingControls, bindCodingControls } from "./codebook-ui.js";
+import {
+  codingControls,
+  bindCodingControls,
+  pendingCodebookExtraction,
+} from "./codebook-ui.js";
 import {
   chip,
-  transcriptRows,
   transcriptOrdinals,
   manageLabels,
   manageCategories,
@@ -49,6 +54,7 @@ import {
 import {
   askForm,
   busyIndicator,
+  interviewReviewNotice,
   button as b,
   formselect,
   get,
@@ -140,20 +146,73 @@ function codebookSetup(d, state, labels, sampleReview) {
       (named.length
         ? labelList(d, named, "iv-legend iv-draft-legend")
         : "<p>Add a label or check the source in the editor.</p>") +
-      b("iv-reviewbook", "Review draft labels", "primary", disabled) +
+      (draft.method === "upload"
+        ? interviewReviewNotice(
+            "Check the extracted labels before adding them to your codebook.",
+          )
+        : "") +
+      b(
+        "iv-reviewbook",
+        "Review draft labels",
+        draft.method === "upload" ? "primary iv-review-action" : "primary",
+        disabled,
+      ) +
       "</section>";
   } else {
+    const path =
+      state.setupPath ||
+      (state.method === "book"
+        ? "deductive"
+        : state.method === "inductive"
+          ? "inductive"
+          : "");
+    const extracting = pendingCodebookExtraction(d);
+    const methodButton = (key, title) =>
+      b(
+        "iv-method",
+        title,
+        "",
+        'data-method="' +
+          key +
+          '" aria-pressed="' +
+          (key === path) +
+          '" ' +
+          (extracting ? "disabled" : disabled),
+      );
     setup =
-      '<div class="iv-stage-actions">' +
-      (approved.length
-        ? b("iv-editbook", "Manage labels") +
-          b("iv-categories", "Manage categories", "plain")
-        : b("iv-enterbook", "Enter labels manually", "", disabled)) +
-      b("iv-book", "Extract labels from a codebook", "", disabled) +
-      (!approved.length && !state.draft
-        ? b("iv-sample", "Develop labels from passages (inductive)")
-        : "") +
+      '<div class="iv-stage-actions" role="group" aria-label="How will you develop your codebook?">' +
+      methodButton("inductive", "Develop labels from passages (inductive)") +
+      methodButton("deductive", "Extract labels from a codebook (deductive)") +
       "</div>";
+    if (path === "inductive" || path === "deductive") {
+      const inductive = path === "inductive";
+      setup +=
+        '<div class="iv-method-options" role="group" aria-label="' +
+        (inductive
+          ? "Develop labels from passages"
+          : "Enter or upload your codebook") +
+        '">' +
+        b(
+          "iv-enterbook",
+          inductive ? "Enter labels manually" : "Enter codebook manually",
+          "",
+          'data-method="' + path + '" ' + (extracting ? "disabled" : disabled),
+        ) +
+        '<div class="iv-method-bot">' +
+        b(
+          inductive ? "iv-sample" : "iv-book",
+          inductive
+            ? "Data bot suggests labels"
+            : "Data bot extracts labels from an uploaded codebook",
+          "",
+          'aria-describedby="iv-bot-method-review" ' + disabled,
+        ) +
+        '<small id="iv-bot-method-review"><strong class="iv-review-label">Manual review required.</strong> ' +
+        (inductive
+          ? "Choose which interviews and passages the bot reads. Check its suggested labels."
+          : "Check the labels and categories extracted from your file.") +
+        "</small></div></div>";
+    }
   }
   let list = "";
   if (labels.length) {
@@ -185,18 +244,15 @@ function codebookSetup(d, state, labels, sampleReview) {
           disabled,
         )
       : "";
-  const inductive =
-    approved.length && !draft && !state.draft && state.method === "inductive"
-      ? b("iv-sample", "Look for additional labels (inductive)", "plain")
-      : "";
   return (
-    '<section class="iv-stage"><h2>1. Set up your codebook</h2>' +
-    (!draft && !sampleReview && !approved.length
-      ? "<p>Enter your own labels, extract them from a codebook, or develop them from interview passages.</p>"
-      : "") +
-    (approved.length && !draft && !sampleReview ? list + setup : setup + list) +
-    (approved.length && draft
-      ? b("iv-editbook", "Manage labels", "plain")
+    '<section class="iv-stage iv-tools" id="iv-step-codebook"><h2>2. Set up your codebook</h2>' +
+    setup +
+    list +
+    (approved.length
+      ? '<div class="iv-stage-actions">' +
+        b("iv-editbook", "Manage labels", "plain") +
+        b("iv-categories", "Manage categories", "plain") +
+        "</div>"
       : "") +
     confirmation +
     (approved.some((entry) => entry.category) || d.coding?.questionLinks?.length
@@ -207,7 +263,6 @@ function codebookSetup(d, state, labels, sampleReview) {
           disabled,
         )
       : "") +
-    inductive +
     "</section>"
   );
 }
@@ -225,24 +280,13 @@ function applyCodebookTitle(d) {
 }
 export function interviewScreen(d, storageStatus = "") {
   rememberLabelAppearance(d);
-  const s = interviews(d),
-    sourcePassages = d.passages.filter((p) => p.source === s.source),
-    index = transcriptIndex(sourcePassages),
-    included = codingSelection(index.originals),
-    ps = sourcePassages.filter((p) =>
-      included.has(index.positions.get(p.id).original.id),
-    ),
-    book = sharedBook(d);
-  const done = s.done.includes(s.source),
-    selected = ps.find((p) => p.id === s.passage) || ps[0];
+  const s = interviews(d);
+  const book = sharedBook(d);
   const activity = interviewActivity(d),
     job = jobs.get(d),
     draft = s.draft;
   const draftSources = draft ? draft.sources || [draft.source] : [];
-  const locked = !!draft,
-    remaining = d.sources.filter((source) => !s.done.includes(source)).length;
   const shared = s.established && approvedBook(d).length > 0;
-  const disabled = shared ? "" : "disabled";
   let reviewPanel = "";
   if (draft) {
     const ready = !job && draft.next === draft.total;
@@ -257,31 +301,30 @@ export function interviewScreen(d, storageStatus = "") {
         )
       : [];
     const preview = rows.filter((row) => row.keep);
+    const requiresReview =
+      ready && (draft.matches.length > 0 || draft.unresolved?.length > 0);
     reviewPanel = `<section class="iv-review" aria-live="polite">
       <h3>${draft.sample ? (ready ? "Draft labels to review" : "Developing labels from passages") : draft.reviewPass === "missed" ? "Second look for missed labels" : "Bot coding draft"}</h3>
       ${activity ? busyIndicator(activity, false) : ""}
-      <p>${draft.next} of ${draft.total} batches processed · ${draft.matches.length} new suggested matches${draft.unresolved?.length ? " · " + draft.unresolved.length + " category decisions to review" : ""}</p>
+      ${requiresReview ? interviewReviewNotice(draft.sample ? "Check the suggested labels before adding them to your codebook." : "Check the suggested matches before applying labels to the transcripts.", "iv-pending-review") : ""}
+      <p>${draft.next} of ${draft.total} batches processed · ${draft.sample ? rows.length + (rows.length === 1 ? " suggested label" : " suggested labels") : draft.matches.length + " suggested matches"}${draft.unresolved?.length ? " · " + draft.unresolved.length + " category decisions to review" : ""}</p>
       <small>Interviews in this draft: ${draftSources.map(esc).join(", ")}</small>
       ${preview.length ? labelList(d, preview, "iv-legend iv-draft-legend") : ""}
       ${draft.error ? "<p>" + esc(draft.error) + "</p>" : ""}
-      ${job ? b("iv-stop", "Pause after this batch", "", job.stop || draft.next >= draft.total ? "disabled" : "") : ready ? b("iv-review", reviewLabel, "primary") : b("iv-resume", "Resume coding")}
+      ${job ? b("iv-stop", "Pause after this batch", "", job.stop || draft.next >= draft.total ? "disabled" : "") : ready ? b("iv-review", reviewLabel, requiresReview ? "primary iv-review-action" : "primary", requiresReview ? 'aria-describedby="iv-pending-review"' : "") : b("iv-resume", "Resume coding")}
       ${job ? "" : b("iv-discard", "Discard draft", "plain")}</section>`;
   }
-  const applyStage = `<section class="iv-stage"><h2 id="iv-application" tabindex="-1">2. Apply your labels</h2>
-  <p>${shared ? "Choose a passage to code yourself, or ask the bot to look for your approved labels in one or more interviews." : "Approve your codebook in step 1 to use its labels here."}</p>
-  ${shared && d.coding?.bookDraft ? "<p><strong>Your approved labels are in use.</strong> Review your draft in step 1 to use the revised labels.</p>" : ""}
-  <div class="iv-stage-actions">${b("iv-apply-manual", "Code manually", "", disabled)}${b("iv-auto", "Code with the bot", "", shared && !locked ? "" : "disabled")}${shared ? b("iv-second-look", "Check for missed labels", "plain", locked ? "disabled" : "") : ""}</div>
-  ${draft && !draft.sample ? reviewPanel : ""}
-  </section>`;
-  const canFinish = !remaining && d.sources.length && !locked;
-  return `<div class="iv-progress"><div><strong>${d.sources.length - remaining} of ${d.sources.length} interviews checked</strong><progress value="${d.sources.length - remaining}" max="${d.sources.length}"></progress></div>${b("iv-finish", "Coding complete · explore themes", "primary", canFinish ? "" : "disabled")}</div>
-  <div class="iv-workflow iv-tools">${codebookSetup(d, s, book, draft?.sample ? reviewPanel : "")}${applyStage}</div>
-  <div class="iv-grid iv-reading-grid"><aside class="iv-side"><h2>Interviews</h2>${d.sources.map((source, i) => b("iv-source", esc(source) + "<small>" + (draftSources.includes(source) ? "Draft in progress" : s.done.includes(source) ? "✓ Checked" : "To check") + "</small>", "iv-source", `data-index="${i}" aria-pressed="${source === s.source}"`)).join("")}
-  ${b("iv-add", "+ Add interview", "", locked ? "disabled" : "")} ${b("download", "Save coding project", "plain")} ${b("codedword", "Download coded interviews (.docx)", "plain")}<small data-iv-storage role="status">${esc(storageStatus || "Coding changes create a recovery copy in this browser. Reopen or remove it from Upload.")}</small></aside>
-  <section class="iv-paper"><header><small>${d.excerptSources?.includes(s.source) ? "Imported passages" : "Transcript"}</small><h2>${esc(s.source)}</h2><p>${included.size} of ${index.originals.length} passages included for coding. ${b("iv-inclusion", "Choose passages for coding", "plain", locked ? "disabled" : "")}</p><p>${included.size ? "Choose a passage or highlight the words you want to label." : "Choose passages above to include text in coding."}</p>${selected ? '<div class="iv-manual-tools">' + b("iv-manual", "Edit labels on selected text") + (book.length ? '<a class="iv-label-jump" href="#iv-project-labels">Project labels</a>' : "") + "</div>" : ""}${d.excerptSources?.includes(s.source) ? "<small>Check the coverage of your export. Only the imported passages can be coded or compared.</small>" : ""}</header>
-  <div class="iv-text">${transcriptRows(ps, selected, labelAppearance(d), index.numbers)}</div>
-  ${done ? "<p>✓ You have checked this interview.</p>" : b("iv-done", "Mark this interview as checked", "", locked || !book.length || (!shared && d.coding?.bookDraft) ? "disabled" : "")}</section>
-</div>`;
+  return (
+    interviewSteps(d, s, shared) +
+    transcriptUploadStep(d, s) +
+    codebookSetup(d, s, book, draft?.sample ? reviewPanel : "") +
+    interviewApplication(d, s, {
+      shared,
+      reviewPanel: draft && !draft.sample ? reviewPanel : "",
+      storageStatus,
+      activity,
+    })
+  );
 }
 // Every new batch operation previews its scope before any text is sent.
 function codingScope(
@@ -299,7 +342,9 @@ function codingScope(
   const scope =
     d.sources.length > 1 && ["all", "selected"].includes(request?.scope)
       ? request.scope
-      : "current";
+      : sample && !request?.scope && d.sources.length > 1
+        ? "selected"
+        : "current";
   const initialSources = new Set(request?.sources ?? [source]);
   const requestedIds = request?.passageIds ? new Set(request.passageIds) : null;
   const lists = new Map(d.sources.map((name) => [name, []]));
@@ -363,9 +408,9 @@ function codingScope(
     (secondLook
       ? "<p>The bot rereads passages with and without labels. It checks each possible addition against the answer and the codebook before showing it to you. A check may find none. Your existing coding stays in place.</p>"
       : "") +
-      `<p>The university Data bot will receive ${sample ? "the passages you select and your existing labels" : "the included passages you select and your shared codebook"}. You will review its suggestions before any coding is applied.</p>` +
+      `<p>The university Data bot will receive ${sample ? "the passages you select and your existing labels" : "the included passages you select and your shared codebook"}. ${sample ? "Review the labels before adding them to your codebook. Passage coding comes in step 3." : "Review its suggestions before applying them to passages."}</p>` +
       (sample
-        ? `<p>${labelAllowance ? "The bot can suggest up to " + labelAllowance + " new labels in this sample." : "Your codebook has reached the bot’s limit for discovering new labels. It can still suggest matches for existing labels."} One label can fit several passages.</p>` +
+        ? `<p>${labelAllowance ? "The bot can suggest up to " + labelAllowance + " new labels in this sample." : "Your codebook has reached the bot’s limit for discovering new labels. You can compare the selected passages with your existing labels."} One label can fit several passages.</p>` +
           (state.established
             ? "<p>If you accept a new label, it joins your shared codebook. You will then need to check all interviews again so each has been assessed using the same labels.</p>"
             : "")
@@ -424,7 +469,11 @@ function codingScope(
       if (!sources.length) throw Error("Choose at least one interview.");
       const ids = draft ? draft.ids : selectedIds();
       if (!draft && !ids.length)
-        throw Error("Select at least one passage to code.");
+        throw Error(
+          sample
+            ? "Select at least one passage for developing labels."
+            : "Select at least one passage to code.",
+        );
       if (
         sample &&
         !draft &&
@@ -573,7 +622,6 @@ export async function interviewAction(act, el, d, api) {
       "iv-source",
       "iv-select",
       "iv-manual",
-      "iv-apply-manual",
       "iv-excerpt",
       "iv-editbook",
       "iv-categories",
@@ -588,11 +636,48 @@ export async function interviewAction(act, el, d, api) {
     s.done = s.done.filter((name) => !names.includes(name));
     s.finished = false;
   }
-  if (act === "iv-source") {
-    s.source = d.sources[Number(el.dataset.index)];
-    s.passage = null;
+  if (act === "iv-source" || act === "iv-select") {
+    if (act === "iv-source") {
+      const source = d.sources[Number(el.dataset.index)];
+      if (!source) return;
+      if (s.source !== source) {
+        s.source = source;
+        s.passage = null;
+      }
+    } else {
+      s.passage = el.dataset.id;
+    }
+    refresh(false);
+    const selector =
+      act === "iv-source"
+        ? `[data-act="iv-source"][data-index="${Number(el.dataset.index)}"]`
+        : `[data-act="iv-select"][data-id="${CSS.escape(el.dataset.id)}"]`;
+    document.querySelector(selector)?.focus({ preventScroll: true });
+    return;
   }
-  if (act === "iv-select") s.passage = el.dataset.id;
+  if (d.coding?.bookDraft && act === "iv-sample")
+    throw Error(
+      "Review or discard your codebook draft before asking for new labels.",
+    );
+  if (
+    pendingCodebookExtraction(d) &&
+    ["iv-method", "iv-sample", "iv-enterbook"].includes(act)
+  )
+    throw Error(
+      "The Data bot is reading your codebook. Reopen the extraction to check its progress.",
+    );
+  if (act === "iv-method") {
+    const path = el.dataset.method;
+    if (!["inductive", "deductive"].includes(path)) return;
+    if (d.coding?.bookDraft)
+      throw Error("Review or discard the current codebook draft first.");
+    s.setupPath = path;
+    refresh();
+    document
+      .querySelector('[data-act="iv-method"][aria-pressed="true"]')
+      ?.focus({ preventScroll: true });
+    return;
+  }
   if (act === "iv-question-links") return manageQuestionLinks(d, api, refresh);
   if (act === "iv-inclusion") {
     const originals = transcriptIndex(ps).originals;
@@ -619,6 +704,10 @@ export async function interviewAction(act, el, d, api) {
     if (act === "iv-book" && !d.coding?.bookDraft) {
       if (!(await api.ensureAccess(title)) || api.current() !== d) return;
     }
+    if (act === "iv-book") s.setupPath = "deductive";
+    if (act === "iv-enterbook")
+      s.setupPath =
+        el.dataset.method === "inductive" ? "inductive" : "deductive";
     const previous = JSON.stringify(approvedBook(d));
     modal(
       title,
@@ -630,7 +719,7 @@ export async function interviewAction(act, el, d, api) {
       () => {
         const approved = approvedBook(d);
         establish(d, approved);
-        s.method = "book";
+        s.method = manual && s.setupPath === "inductive" ? "inductive" : "book";
         if (JSON.stringify(approved) !== previous) changed(d.sources);
         get("dialog").close();
         refresh();
@@ -647,7 +736,7 @@ export async function interviewAction(act, el, d, api) {
     );
     return;
   }
-  if (act === "iv-apply-manual" || act === "iv-manual" || act === "iv-excerpt")
+  if (act === "iv-manual" || act === "iv-excerpt") {
     return editPassageLabels(
       d,
       s,
@@ -656,16 +745,17 @@ export async function interviewAction(act, el, d, api) {
       refresh,
       act === "iv-excerpt" ? el.dataset : null,
     );
+  }
   if (act === "iv-done") {
+    if (!s.established || !approvedBook(d).length)
+      throw Error(
+        "Approve your codebook in step 2 before checking the interview.",
+      );
     const ok = await askForm(
       "Finish checking this interview?",
       "<p>Confirm that you have checked the included passages in <strong>" +
         esc(s.source) +
-        "</strong>. Passages without a suitable label can remain uncoded." +
-        (!s.established
-          ? " The labels shown in the legend will become your shared codebook."
-          : "") +
-        "</p>",
+        "</strong>. Passages without a suitable label can remain uncoded.</p>",
       () => true,
       "Mark as checked",
     );
@@ -676,6 +766,12 @@ export async function interviewAction(act, el, d, api) {
       s.source = next;
       s.passage = null;
     }
+    refresh();
+    const target = next
+      ? `[data-act="iv-source"][data-index="${d.sources.indexOf(next)}"]`
+      : '[data-act="iv-finish"]';
+    document.querySelector(target)?.focus();
+    return;
   }
   if (act === "iv-finish") return api.finish();
   if (act === "iv-stop") {
@@ -740,6 +836,7 @@ export async function interviewAction(act, el, d, api) {
     )
       return;
     if (!resuming) {
+      if (sample) s.setupPath = "inductive";
       if (sample && !s.established) s.method = "inductive";
       d.coding = {
         ...d.coding,
@@ -751,7 +848,6 @@ export async function interviewAction(act, el, d, api) {
         sources: selection.sources,
         sample,
         ...(secondLook ? { reviewPass: "missed" } : {}),
-        ...(sample ? { codeExamples: false } : {}),
         originalOnly: !selection.withQuotations,
         includeQuestions: selection.includeQuestions,
         ids: selection.ids,
@@ -1003,14 +1099,13 @@ export async function interviewAction(act, el, d, api) {
     const rows = draft.sample
       ? sampleLabels(matches, book, draft.labelEdits)
       : [];
-    // Old drafts saved per-quotation decisions before label approval became independent.
-    const codeExamples = () =>
-      !draft.sample ||
-      (draft.codeExamples ?? ("rejected" in draft || "manual" in draft));
     const canAdd = (p, label) =>
       !effective(p).codes.includes(label) &&
       !(byPassage.get(p.id) || []).some(({ m }) => m.code === label);
     const emptySample = draft.sample && !rows.length && !book.length;
+    const requiresReview = draft.sample
+      ? rows.length > 0
+      : matches.length > 0 || decisions.length > 0;
     const repeats =
       (draft.excluded?.duplicate || 0) + (reviewExcluded.duplicate || 0);
     const otherExcluded =
@@ -1072,10 +1167,12 @@ export async function interviewAction(act, el, d, api) {
               "</small></p>"
             : "") +
           items
-            .map(
-              ({ m, index }) =>
-                `<label class="iv-match"><input type="checkbox" name="iv-match" value="${index}" ${rejected.has(key(m.id, m.code)) ? "" : "checked"}><span><small>Passage ${positions.get(m.id)}</small>${proposalLabel(m)}<q>${esc(m.quote)}</q><small>${esc(m.reason)}</small></span></label>`,
-            )
+            .map(({ m, index }) => {
+              const evidence = `<span><small>Passage ${positions.get(m.id)}</small>${proposalLabel(m)}<q>${esc(m.quote)}</q><small>${esc(m.reason)}</small></span>`;
+              if (draft.sample)
+                return `<div class="iv-match" data-preview-match="${index}">${evidence}</div>`;
+              return `<label class="iv-match"><input type="checkbox" name="iv-match" value="${index}" ${rejected.has(key(m.id, m.code)) ? "" : "checked"}>${evidence}</label>`;
+            })
             .join("") +
           choices
             .map((index) => {
@@ -1108,7 +1205,7 @@ export async function interviewAction(act, el, d, api) {
           '<details data-review-passage="' +
           target +
           '"><summary>Read full passage' +
-          (book.length ? " and check for missed labels" : "") +
+          (!draft.sample && book.length ? " and check for missed labels" : "") +
           "</summary>" +
           (questions.has(p.parent || p.id)
             ? "<p><small>Interviewer question supplied as context</small><br>" +
@@ -1125,7 +1222,8 @@ export async function interviewAction(act, el, d, api) {
                 .join(" ") +
               "</p>"
             : "") +
-          "<div data-missed-labels></div></details></section>",
+          (draft.sample ? "" : "<div data-missed-labels></div>") +
+          "</details></section>",
       );
     });
     modal(
@@ -1134,9 +1232,17 @@ export async function interviewAction(act, el, d, api) {
         : secondLook
           ? "Review possible missed labels"
           : "Review the suggested coding",
-      `<p>${matches.length} proposed assignments across ${byPassage.size} of ${targets.length} passages in ${sources.length === 1 ? "<strong>" + esc(sources[0]) + "</strong>" : sources.length + " interviews"}.</p>` +
+      (requiresReview
+        ? interviewReviewNotice(
+            draft.sample
+              ? "Choose which labels to add to your codebook."
+              : "Check the proposed labels against the passages. Confirm only the matches you accept.",
+            "iv-review-in-dialog",
+          )
+        : "") +
+        `<p>${draft.sample ? rows.length + " suggested " + (rows.length === 1 ? "label" : "labels") : matches.length + " proposed assignments"} across ${byPassage.size} of ${targets.length} passages in ${sources.length === 1 ? "<strong>" + esc(sources[0]) + "</strong>" : sources.length + " interviews"}.</p>` +
         (draft.sample
-          ? sampleLabelEditor(rows, codeExamples(), styles)
+          ? sampleLabelEditor(rows, styles)
           : secondLook
             ? "<p>Tick only additions whose meaning is supported by the quotation. You can finish with none selected. Finishing applies the ticked labels and records the other suggestions as declined for these passages. Closing this window leaves the draft open.</p>"
             : "<p>Read the full passage to check the meaning. Untick unsuitable suggestions and check for missed labels.</p>") +
@@ -1155,9 +1261,9 @@ export async function interviewAction(act, el, d, api) {
           : "") +
         (!decisions.length && !matches.length && !repeats && !otherExcluded
           ? "<p>The bot returned no new matches. Read the passages below. " +
-            (book.length
-              ? "You can add any shared labels you think fit."
-              : "You can try another sample or add your own label in the transcript.") +
+            (draft.sample
+              ? "Try another sample or enter labels manually."
+              : "You can add any shared labels you think fit.") +
             "</p>"
           : "") +
         (!matches.length && alreadyCoded
@@ -1185,28 +1291,30 @@ export async function interviewAction(act, el, d, api) {
           );
           return;
         }
-        const vocabulary = draft.sample ? reviewVocabulary(book, rows) : null;
-        const included = new Map(
-          rows
-            .filter((row) => row.keep)
-            .map((row) => [labelKey(row.original), row]),
+        if (draft.sample) {
+          const vocabulary = reviewVocabulary(book, rows);
+          const bookChanged =
+            !s.established ||
+            JSON.stringify(vocabulary) !== JSON.stringify(book);
+          establish(d, vocabulary);
+          if (bookChanged) changed(d.sources);
+          delete s.draft;
+          pruneEmptyQuotations(d);
+          await api.checkpoint();
+          refresh(false);
+          get("iv-application")?.focus();
+          notice(
+            vocabulary.length +
+              (vocabulary.length === 1
+                ? " label approved."
+                : " labels approved.") +
+              " Choose how to apply your labels in step 3.",
+          );
+          return;
+        }
+        const picked = matches.filter(
+          (match) => !rejected.has(key(match.id, match.code)),
         );
-        const picked = codeExamples()
-          ? matches.flatMap((match) => {
-              if (rejected.has(key(match.id, match.code))) return [];
-              if (!draft.sample) return [match];
-              const row = included.get(labelKey(match.code));
-              return row
-                ? [
-                    {
-                      ...match,
-                      code: row.label.trim(),
-                      definition: row.definition.trim(),
-                    },
-                  ]
-                : [];
-            })
-          : [];
         for (const row of decisions) {
           const selected = row.options.find(
             (entry) => entry.label === row.choice,
@@ -1224,14 +1332,8 @@ export async function interviewAction(act, el, d, api) {
             });
           }
         }
-        if (picked.length) {
-          applyCodingBatch(
-            d,
-            picked,
-            vocabulary ? { ...guide, vocabulary } : guide,
-          );
-        }
-        if (!draft.sample && rejected.size) {
+        if (picked.length) applyCodingBatch(d, picked, guide);
+        if (rejected.size) {
           const entries = new Map(book.map((entry) => [entry.label, entry]));
           for (const match of matches) {
             if (
@@ -1247,7 +1349,7 @@ export async function interviewAction(act, el, d, api) {
         }
         const appliedIds = new Set(picked.map((m) => m.id));
         let added = 0;
-        for (const p of codeExamples() ? targets : []) {
+        for (const p of targets) {
           for (const { label } of book) {
             if (
               manual.has(key(p.id, label)) &&
@@ -1263,13 +1365,7 @@ export async function interviewAction(act, el, d, api) {
         }
         delete s.draft;
         pruneEmptyQuotations(d);
-        const bookChanged =
-          draft.sample &&
-          (!s.established ||
-            JSON.stringify(vocabulary) !== JSON.stringify(book));
-        if (draft.sample) establish(d, vocabulary);
-        if (bookChanged) changed(d.sources);
-        else if (appliedIds.size)
+        if (appliedIds.size)
           changed([
             ...new Set(
               targets.filter((p) => appliedIds.has(p.id)).map((p) => p.source),
@@ -1286,20 +1382,10 @@ export async function interviewAction(act, el, d, api) {
           ]);
         await api.checkpoint();
         refresh(false);
-        if (draft.sample) get("iv-application")?.focus();
         notice(
-          draft.sample
-            ? vocabulary.length +
-                (vocabulary.length === 1
-                  ? " label approved. "
-                  : " labels approved. ") +
-                (picked.length + added
-                  ? picked.length + added + " sample assignments saved. "
-                  : "") +
-                "Choose how to apply the codebook in step 2."
-            : secondLook && !appliedIds.size
-              ? "Second look complete. No additional labels were applied."
-              : picked.length +
+          secondLook && !appliedIds.size
+            ? "Second look complete. No additional labels were applied."
+            : picked.length +
                 added +
                 " label assignments applied. Check each interview before marking it as checked.",
         );
@@ -1311,6 +1397,11 @@ export async function interviewAction(act, el, d, api) {
           : "Apply reviewed coding",
     );
     const form = get("modalform");
+    if (requiresReview) {
+      const approve = form.querySelector('[type="submit"]');
+      approve.classList.add("iv-review-action");
+      approve.setAttribute("aria-describedby", "iv-review-in-dialog");
+    }
     if (draft.sample)
       bindSampleLabelEditor(
         form,
@@ -1325,7 +1416,9 @@ export async function interviewAction(act, el, d, api) {
         },
         styles,
       );
-    for (const details of form.querySelectorAll("[data-review-passage]")) {
+    for (const details of form.querySelectorAll(
+      "[data-review-passage]:has([data-missed-labels])",
+    )) {
       details.ontoggle = () => {
         if (!details.open || details.dataset.filled) return;
         details.dataset.filled = "true";

@@ -103,7 +103,7 @@ test("participant information can be linked without entering a survey workspace"
   await button(page, "Continue").click();
   await button(page, "Continue").click();
   await expect(page.getByRole("dialog")).toContainText("Review source matches");
-  await expect(page.getByLabel("Morgan")).toHaveValue("Morgan");
+  await expect(page.getByRole("dialog").getByRole("combobox", { name: /Morgan/ })).toHaveValue("Morgan");
   await button(page, "Apply").click();
   await expect(page.locator("#notice")).toContainText("1 sources linked");
   await expect(page.locator(".workflow-method")).toHaveText(

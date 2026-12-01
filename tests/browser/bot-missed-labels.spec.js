@@ -98,6 +98,8 @@ test("a chat request opens a voluntary second look over the chosen interviews an
     .getByRole("button", { name: "Review suggested coding" })
     .click();
   await expect(page.locator("[name=iv-match]")).toHaveCount(1);
+  await expect(page.getByRole("dialog").getByText("Manual review required", { exact: true })).toBeVisible();
+  await expect(button("Finish review")).toHaveAccessibleDescription(/Manual review required/);
   expect(checks).toHaveLength(1);
   expect(JSON.stringify(checks[0])).not.toContain(two);
   expect(JSON.stringify(checks[0])).not.toContain("Atmosphere");

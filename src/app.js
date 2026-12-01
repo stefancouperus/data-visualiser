@@ -145,6 +145,8 @@ import { selectedInterviewMapRequest } from "./interview-maps.js";
 import { chooseInterviewMap, interviewPreviews } from "./interview-previews.js";
 import { restoreInterviewFigures } from "./interview-figures.js";
 import { figureStudio } from "./figure-studio.js";
+import { interviewSteps, transcriptUploadStep } from "./interview-steps.js";
+import "./interview-steps.css";
 import { chooseFigureDownload } from "./figure-download.js";
 import { surveyPreviews, drawChartThumbnails } from "./survey-previews.js";
 import {
@@ -289,6 +291,7 @@ import {
   icon,
   activityIcon,
   busyIndicator,
+  interviewReviewNotice,
   mark,
   button as b,
   opts,
@@ -708,6 +711,8 @@ function botChat() {
     !context.both &&
     canSpotPatterns(dataset, context.view);
   const reviewReady = draft && draft.next === draft.total && draft.total > 0;
+  const pendingInterviewSuggestions = suggestions.length > 0 && isInterview(dataset);
+  const reviewRequiresConfirmation = reviewReady && (draft.matches?.length > 0 || draft.unresolved?.length > 0);
   const chatPrompt =
     spotPatterns && dataset.kind === "table"
       ? "Ask about a pattern or name the answers you want to count together…"
@@ -722,19 +727,20 @@ function botChat() {
     .join("");
   return `${projectFocusControls()}<section class="bot-conversation" aria-label="Chat"><h3>Chat</h3><div class="chatlog" role="log" aria-label="Conversation">${messages}</div><div id="bot-task-status" role="status"></div>
     ${proposal ? b("botdraw", "Make this chart", "primary") + (proposal.groupSuggestion ? b("declinegroups", "No thanks", "plain") : "") : ""}
-    ${suggestions.length ? b("applycodes", "Apply all suggested labels", "primary") : ""}${suggestions.map((s, i) => `<div class="card"><b>${esc(s.code)}</b><small>${esc(s.source)}</small><p>“${esc(s.quote)}”</p><small>${esc(s.reason)}</small><div>${b("acceptcode", "Review label", "", 'data-i="' + i + '"')} ${b("dismisscode", "Dismiss", "plain", 'data-i="' + i + '"')}</div></div>`).join("")}
+    ${pendingInterviewSuggestions ? interviewReviewNotice("Check the suggested labels against their quotations before applying them.") : ""}
+    ${suggestions.length ? b("applycodes", "Apply all suggested labels", pendingInterviewSuggestions ? "primary iv-review-action" : "primary") : ""}${suggestions.map((s, i) => `<div class="card"><b>${esc(s.code)}</b><small>${esc(s.source)}</small><p>“${esc(s.quote)}”</p><small>${esc(s.reason)}</small><div>${b("acceptcode", "Review label", "", 'data-i="' + i + '"')} ${b("dismisscode", "Dismiss", "plain", 'data-i="' + i + '"')}</div></div>`).join("")}
     ${captionDraft ? b("applycaption", "Add caption to figure") : ""}
     ${chosen.size || scope.length ? `<div class="bot-included"><small>Included with your message · ${chosen.size} selected passages · ${scope.length} whole sources</small>${b("clearevidence", "Clear included text", "plain")}</div>` : ""}
     <textarea id="question" rows="2" aria-label="Ask about your project" maxlength="4000" placeholder="${chatPrompt}">${esc(lastQuestion)}</textarea><div class="bar">${b("send", "Send", "primary", requesting ? "disabled" : "")}${spotPatterns ? b("botpatterns", "Spot patterns", "", `data-i="${context.panel}" ${requesting ? "disabled" : ""}`) : ""}</div></section>
     ${
       reviewReady
-        ? '<div class="bot-hint" role="status"><span>' +
-          (draft.sample ? "Draft labels ready" : "Coding draft ready") +
+        ? '<div class="bot-hint" role="status"><span' + (reviewRequiresConfirmation ? ' class="iv-review-label"' : "") + '>' +
+          (reviewRequiresConfirmation ? "Manual review required" : draft.sample ? "Draft labels ready" : "Coding draft ready") +
           "</span>" +
           b(
             "iv-review",
             draft.sample ? "Review draft labels" : "Review suggested coding",
-            "primary",
+            reviewRequiresConfirmation ? "primary iv-review-action" : "primary",
           ) +
           "</div>"
         : requesting
@@ -1337,7 +1343,8 @@ function render(figureLog) {
       content += `<div id="document-codebook">${documentCodebook(d)}</div>`;
     if (step === 1 && interview) {
       content += goalMethod
-        ? goalIntroScreen()
+        ? interviewSteps(d, interviews(d), false, true) +
+          transcriptUploadStep(d, interviews(d)) + goalIntroScreen()
         : goalSummary(project) +
           interviewScreen(d, codingSaveStatus.get(project)?.message) +
           '<details class="iv-import"><summary>Import details and source information</summary>' +
@@ -2241,9 +2248,10 @@ function botContext(question = "", intent = "") {
         ? {
             openInterview: interviews(d).source,
             checkedInterviews: interviews(d).done.length,
-            approvedLabels: approvedBook(d).map((entry) => entry.label),
-            hasCodebookDraft: !!d.coding?.bookDraft,
-            hasCodingDraft: !!interviews(d).draft,
+            codebookMethod: interviews(d).setupPath || interviews(d).method || undefined,
+            approvedLabels: interviews(d).established ? approvedBook(d).map((entry) => entry.label) : [],
+            hasCodebookDraft: !!d.coding?.bookDraft || !!interviews(d).draft?.sample,
+            hasCodingDraft: !!interviews(d).draft && !interviews(d).draft.sample,
           }
         : {}),
     };
@@ -4922,6 +4930,16 @@ function changeInterviewLabel(d, change) {
   return changed;
 }
 async function handleInterview(act, el, d) {
+  if (act === "iv-jump") {
+    const section = document.getElementById(el.dataset.target);
+    const heading = section?.querySelector("h2");
+    if (heading) {
+      heading.tabIndex = -1;
+      heading.focus({ preventScroll: true });
+      section.scrollIntoView({ block: "start" });
+    }
+    return;
+  }
   const owner = project;
   const { signal } = projectSession;
   const checkpoint = () => checkpointInterview(owner, d);
@@ -4975,13 +4993,13 @@ async function handleInterview(act, el, d) {
     },
     add: async () => {
       const route = await askForm(
-        "Add an interview",
+        "Add interview transcripts",
         formselect(
           "iv-format",
           "What are you adding?",
           [
-            ["text", "An uncoded transcript"],
-            ["coded", "An interview with existing labels"],
+            ["text", "One or more uncoded transcripts"],
+            ["coded", "One or more transcripts with existing labels"],
             ["folder-text", "A folder of uncoded transcripts"],
             ["folder-coded", "A folder of transcripts with existing labels"],
           ],
@@ -5852,7 +5870,9 @@ async function action(act, el) {
         botfilehelp:
           "For a questionnaire, choose your Qualtrics export or a table of responses. For interviews, choose transcripts or coded passages. To continue a previous project, choose Open a saved project and select your downloaded project file.",
         bottexthelp: isInterview(d)
-          ? "Highlight the speaker’s words, or select a whole passage. Choose Edit labels on selected text to add or remove labels there. Manage labels changes the shared list for these interviews."
+          ? interviews(d).established
+            ? "In step 3, choose an interview on the left. Select a passage or highlight a quotation, then choose Code manually. Code with the bot lets you select one or more interviews and review the proposed assignments."
+            : "In step 2, choose whether to develop labels from your passages or use an existing codebook. Either route allows manual entry or help from the Data bot. Approve your labels here, then apply them in step 3."
           : "Read a passage with its surrounding words. If it is already coded, check whether its labels capture what the speaker means. If you are starting from scratch, you can build labels from the passages or apply a codebook you already have.",
         botsavehelp:
           "Choose Download project with data. To continue on this or another computer, choose Open a saved project on Upload and select that file.",
@@ -6178,7 +6198,7 @@ async function action(act, el) {
             reply =
               "Your saved draft will continue from the first unfinished batch using your original selection.";
           }
-        } else if (d.coding?.bookDraft && !discover) {
+        } else if (d.coding?.bookDraft) {
           command = "iv-reviewbook";
           reply =
             "Review the draft labels in your codebook first. Once you approve them, choose Code manually or Code with the bot.";
@@ -6222,7 +6242,7 @@ async function action(act, el) {
             : null;
           reply = command
             ? "Upload your codebook and review the extracted labels. Once you approve them, choose Code with the bot."
-            : "Under Set up your codebook, choose Enter labels manually or Extract labels from a codebook. After approval, choose Code with the bot to select your interviews.";
+            : "In step 2, choose Extract labels from a codebook (deductive). Enter the codebook manually or ask the Data bot to extract labels from your file. After approval, step 3 lets you apply those labels.";
         } else {
           s.method = "inductive";
           command = "iv-sample";
@@ -6234,7 +6254,7 @@ async function action(act, el) {
           selection.minimum > d.sources.length
         ) {
           reply =
-            "This collection has only one interview. Choose + Add interview to include a second one, then ask me again.";
+            "This collection has only one interview. Choose Add transcripts in step 1 to include a second one, then ask me again.";
           command = null;
         }
         history.push({ role: "assistant", content: reply });
@@ -6385,6 +6405,7 @@ async function action(act, el) {
         );
       modal(
         "Review suggested code",
+        (isInterview(d) ? interviewReviewNotice("Check the label against this quotation before applying it.") : "") +
         `<p>“${esc(s.quote)}”</p><p>${esc(s.reason)}</p>${
           deductive
             ? formselect(
@@ -6422,7 +6443,9 @@ async function action(act, el) {
           suggestions.splice(i, 1);
           render();
         },
+        isInterview(d) ? "Apply reviewed label" : undefined,
       );
+      if (isInterview(d)) get("modalform").querySelector('[type="submit"]').classList.add("iv-review-action");
       const updateMeaning = () => {
         const known = guide.vocabulary.find((e) => e.label === val("approved"));
         const field = get("approved-meaning");
@@ -6755,7 +6778,7 @@ document.addEventListener("drop", async (event) => {
   }
 });
 document.addEventListener("mousedown", (e) => {
-  if (e.target.closest('[data-act="iv-manual"], [data-act="iv-apply-manual"]'))
+  if (e.target.closest('[data-act="iv-manual"]'))
     e.preventDefault();
 });
 document.addEventListener("click", async (e) => {

@@ -100,6 +100,8 @@ async function recordBot(page, { failSecond = false } = {}) {
 }
 
 async function choose(page, action, scope, selected = []) {
+  if (action === "iv-sample")
+    await button(page, "Develop labels from passages (inductive)").click();
   await page.locator(`[data-act=${action}]`).click();
   await page.locator("#iv-scope").selectOption(scope);
   if (scope === "selected") {
@@ -228,19 +230,19 @@ test("pooled discovery includes and reviews one passage from each of eleven inte
   await expect(page.locator("[name=iv-example]:checked")).toHaveCount(11);
   await submit(page);
   await button(page, "Review draft labels").click();
-  await page.locator("[name=iv-code-examples]").check();
+  await expect(page.locator("[name=iv-code-examples]")).toHaveCount(0);
   const sent = calls.flatMap(({ passages }) => passages);
   expect(sent).toHaveLength(sources.length);
   expect(sent.map((p) => p.source).sort()).toEqual([...sources].sort());
   for (const source of sources) {
     await expect(
-      page.locator(`[data-review-source="${source}"] [name=iv-match]:checked`),
+      page.locator(`[data-review-source="${source}"] [data-preview-match]`),
     ).toHaveCount(1);
   }
   await button(page, "Use these labels").click();
-  const accepted = assignments((await save(page)).datasets[0]);
-  expect(accepted).toHaveLength(sources.length);
-  expect(accepted.map((p) => p.source).sort()).toEqual([...sources].sort());
+  const approved = (await save(page)).datasets[0];
+  expect(approved.coding.book.length).toBeGreaterThan(0);
+  expect(assignments(approved)).toEqual([]);
 });
 
 test("one shared-codebook run stays with the current interview, including when another interview has identical words", async ({
@@ -314,7 +316,7 @@ test("an all-interview draft reopens at the failed batch and keeps its original 
   await choose(page, "iv-auto", "all");
   await submit(page);
   await expect(button(page, "Resume coding")).toBeVisible();
-  await expect(button(page, "+ Add interview")).toBeDisabled();
+  await expect(button(page, "Add transcripts")).toBeDisabled();
   const portable = await save(page);
   const saved = portable.datasets[0];
   expect(saved.interviews.draft.next).toBe(1);
@@ -374,12 +376,9 @@ test("inductive sampling combines chosen interviews, honours the passage choices
   );
   expect(calls.every((c) => c.guide.mode === "inductive")).toBe(true);
   await button(page, "Review draft labels").click();
-  await page.locator("[name=iv-code-examples]").check();
+  await expect(page.locator("[name=iv-code-examples]")).toHaveCount(0);
   await button(page, "Use these labels").click();
-  expect(assignments((await save(page)).datasets[0])).toEqual([
-    expected("North", waits, "Delays"),
-    expected("East", fare, "Fares"),
-  ]);
+  expect(assignments((await save(page)).datasets[0])).toEqual([]);
   await expect(button(page, "Code with the bot")).toBeEnabled();
   const first = calls.length;
   await choose(page, "iv-auto", "all");
@@ -766,7 +765,7 @@ test("a confirmed interviewer tag supplies questions as optional read-only conte
   ).toEqual([["Clubs › Monthly"], ["Councils › Monthly"]]);
 });
 
-test("approving an inductive label on part of a long answer saves only that quoted assignment", async ({
+test("a long-answer sample supplies evidence for the codebook before separately applying it", async ({
   page,
 }) => {
   await page.addInitScript(() => sessionStorage.setItem("dv-session", "test"));
@@ -789,11 +788,19 @@ test("approving an inductive label on part of a long answer saves only that quot
       false,
     ),
   );
+  await button(page, "Develop labels from passages (inductive)").click();
   await page.locator("[data-act=iv-sample]").click();
   await submit(page);
   await button(page, "Review draft labels").click();
-  await page.locator("[name=iv-code-examples]").check();
+  await expect(page.locator("[name=iv-code-examples]")).toHaveCount(0);
   await button(page, "Use these labels").click();
+  const vocabulary = (await save(page)).datasets[0];
+  expect(vocabulary.coding.book.map((entry) => entry.label)).toEqual(["Cost"]);
+  expect(assignments(vocabulary)).toEqual([]);
+  await button(page, "Code with the bot").click();
+  await button(page, "Send to bot for coding").click();
+  await button(page, "Review suggested coding").click();
+  await apply(page);
   const d = (await save(page)).datasets[0];
   expect(d.passages).toHaveLength(2);
   expect(

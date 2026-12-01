@@ -48,6 +48,7 @@ test("the inline bot asks for the goal before coding and uses it for the selecte
   await field.fill(goal);
   await button(page, "Continue to coding").click();
   await expect(page.locator(".workspace-goal")).toContainText(goal);
+  await page.locator('[data-act="iv-method"][data-method="inductive"]').click();
   await page.locator('[data-act="iv-sample"]').click();
   await expect(page.locator("#iv-focus")).toHaveValue(goal);
   expect(requests).toHaveLength(0);

@@ -1,0 +1,105 @@
+.iv-step-nav ol {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
+  gap: 0.6rem;
+  list-style: none;
+  margin: 0.75rem 0 1rem;
+  padding: 0;
+}
+.iv-step-nav .iv-step-link {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+  padding: 0.65rem 0.8rem;
+  text-align: left;
+}
+.iv-step-link strong,
+.iv-step-link small {
+  display: block;
+}
+.iv-step-link small {
+  margin: 0.15rem 0 0;
+}
+.iv-step-link small:not(.iv-review-label) {
+  color: var(--muted);
+  font-weight: 400;
+}
+.iv-step-number {
+  display: grid;
+  place-items: center;
+  flex: 0 0 1.8rem;
+  height: 1.8rem;
+  border-radius: 50%;
+  color: var(--choice-ink);
+  background: var(--choice-tint);
+  font-variant-numeric: tabular-nums;
+}
+.iv-upload-stage {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.5rem 1rem;
+  margin-bottom: 0.85rem;
+}
+.iv-upload-stage details {
+  margin: 0.25rem 0 0;
+}
+.iv-upload-stage ul {
+  margin: 0.4rem 0;
+  padding-left: 1.3rem;
+}
+#iv-step-codebook {
+  margin-bottom: 0.85rem;
+}
+#iv-step-codebook .iv-stage-actions button,
+#iv-step-codebook .iv-method-options button {
+  width: auto;
+  margin: 0;
+}
+#iv-step-codebook [data-act="iv-method"] {
+  flex: 1 1 15rem;
+  min-height: 2.8rem;
+}
+#iv-step-codebook [data-act="iv-method"][aria-pressed="true"] {
+  border-color: var(--choice-ink);
+  box-shadow: inset 0 0 0 1px var(--choice-ink);
+  background: var(--choice-tint);
+  color: var(--choice-ink);
+}
+.iv-method-options {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 0.45rem;
+  border-left: 3px solid var(--choice-border);
+  padding: 0.3rem 0.8rem;
+  margin: 0.65rem 0;
+}
+.iv-method-bot {
+  display: grid;
+  justify-items: start;
+  gap: 0.25rem;
+  flex: 0 1 30rem;
+  max-width: 100%;
+}
+.iv-method-bot small {
+  margin: 0;
+}
+[id^="iv-step-"] {
+  scroll-margin-block-start: 0.75rem;
+}
+@media (max-width: 600px) {
+  .iv-step-nav ol {
+    grid-template-columns: 1fr;
+    gap: 0.3rem;
+  }
+  .iv-step-nav .iv-step-link {
+    padding: 0.35rem 0.65rem;
+  }
+  .iv-step-link small {
+    display: inline;
+  }
+}
