@@ -24,7 +24,7 @@ const controlActions = new Set(
     "change-interview-themes charttype compare answers passages sharedpassages botpatterns " +
     "editfigure figurestyle savevisual studio-export downloadfigure previewexport copyfig " +
     "download settings wordreport worklog codedword loadvisual " +
-    "iv-jump iv-add iv-method iv-inclusion iv-manual iv-enterbook iv-book iv-editbook iv-categories iv-sample iv-reviewbook " +
+    "iv-jump iv-add iv-method iv-change-strategy iv-inclusion iv-manual iv-enterbook iv-book iv-editbook iv-categories iv-sample iv-reviewbook " +
     "iv-auto iv-review iv-resume iv-second-look iv-done iv-finish"
   ).split(/\s+/),
 );
@@ -123,6 +123,12 @@ export function workspaceHelp(question, controls) {
   }
   if (!/\b(?:how|where|can i|could i|do i|help me)\b/.test(q)) return;
   if (
+    has("Change strategy") &&
+    /\b(?:change|switch|different|another|go back)\b/.test(q) &&
+    /\b(?:strateg(?:y|ies)|inductive|deductive|codebook method)\b/.test(q)
+  )
+    return "In Step 2, choose Change strategy and select inductive or deductive. Your approved labels and passage coding stay in place. If you have an unfinished draft, you can return to it before starting a new one.";
+  if (
     has("Download figure") &&
     /\b(?:download|export)\b/.test(q) &&
     /\b(?:one|some|selected|individual|single|which)\b/.test(q) &&
@@ -145,17 +151,20 @@ export function workspaceHelp(question, controls) {
     }
     if (
       (has("Extract labels from a codebook (deductive)") ||
-        has("Data bot extracts labels from an uploaded codebook")) &&
+        has("Data bot extracts labels from an uploaded codebook") ||
+        has("Change strategy")) &&
       /\b(?:upload|import|extract)\b/.test(q) &&
       /\bcode ?book\b/.test(q)
     )
-      return "In step 2, choose Extract labels from a codebook (deductive), then Data bot extracts labels from an uploaded codebook. Check the categories and labels and choose Use these labels. In step 3 you can apply them manually or ask the bot to suggest matches.";
+      return "In step 2, choose Extract labels from a codebook (deductive). If another strategy is selected, choose Change strategy first. Choose Data bot extracts labels from an uploaded codebook, check the categories and labels, then choose Use these labels. In step 3 you can apply them manually or ask the bot to suggest matches.";
     if (
-      has("Develop labels from passages (inductive)") &&
+      (has("Develop labels from passages (inductive)") ||
+        has("Data bot suggests labels") ||
+        has("Change strategy")) &&
       /\b(?:inductive|develop|generate|suggest|discover)\b/.test(q) &&
       /\b(?:labels?|themes?|codes?)\b/.test(q)
     )
-      return "In step 2, choose Develop labels from passages (inductive). You can enter labels manually or choose Data bot suggests labels. Select which interviews and passages it should read, then review the proposed labels. Approval adds them to the shared codebook. Choose Apply your labels in step 3 to start coding.";
+      return "In step 2, choose Develop labels from passages (inductive). If another strategy is selected, choose Change strategy first. You can enter labels manually or choose Data bot suggests labels. Select which interviews and passages it should read, then review the proposed labels. Approval adds them to the shared codebook. Choose Apply your labels in step 3 to start coding.";
     if (
       has("Manage labels") &&
       /\b(?:rename|edit)\b/.test(q) &&

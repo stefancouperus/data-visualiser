@@ -65,6 +65,7 @@ test("students can assemble a collection before choosing a codebook and jump bet
   await expect(
     button(setup, "Data bot extracts labels from an uploaded codebook"),
   ).toBeVisible();
+  await button(setup, "Change strategy").click();
   await button(setup, "Develop labels from passages (inductive)").click();
   await expect(button(setup, "Enter labels manually")).toBeVisible();
   await expect(button(setup, "Data bot suggests labels")).toBeVisible();
@@ -100,4 +101,93 @@ test("students can assemble a collection before choosing a codebook and jump bet
   await expect(
     apply.getByRole("heading", { name: "3. Apply your labels" }),
   ).toBeFocused();
+});
+
+test("changing codebook strategy preserves the student's approved label and passage coding", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await selectFiles(page, button(page, "Upload uncoded transcripts"), [
+    transcript("Library.txt", "I use the library after work."),
+  ]);
+  await enterResearchGoal(page);
+  const setup = page.locator("#iv-step-codebook");
+  const apply = page.locator("#iv-step-apply");
+  const dialog = page.getByRole("dialog");
+  const change = button(setup, "Change strategy");
+  const inductive = button(setup, "Develop labels from passages (inductive)");
+  const deductive = button(setup, "Extract labels from a codebook (deductive)");
+  await deductive.click();
+  await expect(change).toBeFocused();
+  await expect(inductive).toBeHidden();
+  await button(setup, "Enter codebook manually").click();
+  await button(dialog, "Close").click();
+  await change.click();
+  await expect(inductive).toBeVisible();
+  await expect(deductive).toBeVisible();
+  await inductive.click();
+  await button(setup, "Enter labels manually").click();
+  await dialog.locator("[data-label]").fill("Evening visits");
+  await button(dialog, "Use these labels").click();
+  await button(apply, "Code manually").click();
+  await dialog.getByLabel("Evening visits", { exact: true }).check();
+  await button(dialog, "Save passage coding").click();
+  await expect(apply.locator(".iv-text .iv-chip")).toHaveText("Evening visits");
+
+  await button(page, "Step 2. Set up your codebook").click();
+  await change.click();
+  await deductive.click();
+  await expect(button(setup, "Enter codebook manually")).toBeVisible();
+  await expect(setup.locator(".iv-project-vocabulary")).toContainText(
+    "Evening visits",
+  );
+  await page.reload();
+  await expect(button(setup, "Enter codebook manually")).toBeVisible();
+  await button(page, "Step 3. Apply your labels").click();
+  await expect(apply.locator(".iv-text .iv-chip")).toHaveText("Evening visits");
+  await page.goBack();
+  await expect(button(setup, "Enter codebook manually")).toBeVisible();
+});
+
+test("an unfinished draft survives switching and refresh until the student explicitly replaces it", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await selectFiles(page, button(page, "Upload uncoded transcripts"), [
+    transcript("Trips.txt", "I travel by train because I can read on board."),
+  ]);
+  await enterResearchGoal(page);
+  const setup = page.locator("#iv-step-codebook");
+  const dialog = page.getByRole("dialog");
+  await button(setup, "Develop labels from passages (inductive)").click();
+  await button(setup, "Enter labels manually").click();
+  await dialog.locator("[data-label]").fill("Time for reading");
+  await button(dialog, "Close").click();
+  const change = button(setup, "Change strategy");
+  const deductive = button(setup, "Extract labels from a codebook (deductive)");
+  await change.click();
+  await deductive.click();
+  const saved = button(setup, "Return to inductive draft");
+  await expect(saved).toBeVisible();
+  await page.reload();
+  await saved.click();
+  await button(setup, "Review draft labels").click();
+  await expect(dialog.locator("[data-label]")).toHaveValue("Time for reading");
+  await button(dialog, "Close").click();
+  await change.click();
+  await deductive.click();
+  const manual = button(setup, "Enter codebook manually");
+  await manual.click();
+  await expect(button(dialog, "Discard draft and continue")).toBeVisible();
+  await button(dialog, "Close").click();
+  await expect(saved).toBeVisible();
+  await manual.click();
+  await button(dialog, "Discard draft and continue").click();
+  await expect(dialog.locator("[data-label]")).toHaveValue("");
+  await dialog.locator("[data-label]").fill("Journey purpose");
+  await button(dialog, "Use these labels").click();
+  await button(page, "Step 2. Set up your codebook").click();
+  const labels = setup.locator(".iv-project-vocabulary");
+  await expect(labels).toContainText("Journey purpose");
+  await expect(labels).not.toContainText("Time for reading");
 });

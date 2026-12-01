@@ -84,7 +84,20 @@
   width: auto;
   margin: 0;
 }
-#iv-step-codebook [data-act="iv-method"] {
+.iv-strategy-summary,
+.iv-other-strategy {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.4rem 0.8rem;
+  margin: 0.6rem 0;
+}
+#iv-step-codebook .iv-strategy-summary button,
+#iv-step-codebook .iv-other-strategy button {
+  margin: 0;
+  width: auto;
+}
+#iv-step-codebook .iv-stage-actions [data-act="iv-method"] {
   flex: 1 1 15rem;
   min-height: 2.8rem;
 }

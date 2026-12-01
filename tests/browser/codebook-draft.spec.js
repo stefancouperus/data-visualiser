@@ -55,6 +55,8 @@ test("extraction finishes after closing, drafts survive recovery and approval ex
   await button(page, "Extract labels").click();
   const request = await received;
   await button(page, "Close").click();
+  await button(page, "Change strategy").click();
+  await button(page, "Develop labels from passages (inductive)").click();
   await request.fulfill({
     json: {
       answer: JSON.stringify({
@@ -67,6 +69,8 @@ test("extraction finishes after closing, drafts survive recovery and approval ex
     },
   });
   const sidebar = page.locator(".iv-tools");
+  await expect(button(sidebar, "Data bot suggests labels")).toBeVisible();
+  await button(sidebar, "Return to deductive draft").click();
   await expect(sidebar).toContainText("Draft labels to review");
   await expect(sidebar).toContainText("Disruption");
   await expect(sidebar).toContainText("Financial impact");

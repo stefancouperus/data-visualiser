@@ -315,6 +315,7 @@ export function bindCodingControls(
   function startManual() {
     setDraft({
       method: "manual",
+      ...(d.interviews?.setupPath && { strategy: d.interviews.setupPath }),
       name: "Manual codebook",
       entries: [empty()],
       sourceText: "",

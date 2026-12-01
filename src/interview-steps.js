@@ -8,6 +8,14 @@ export function interviewSetupPath(state) {
   if (state.method === "book") return "deductive";
   return state.method === "inductive" ? "inductive" : "";
 }
+export function codebookDraftStrategy(dataset, state) {
+  if (state.draft?.sample) return "inductive";
+  const draft = dataset.coding?.bookDraft;
+  if (!draft) return "";
+  if (draft.method === "upload") return "deductive";
+  if (["inductive", "deductive"].includes(draft.strategy)) return draft.strategy;
+  return interviewSetupPath(state) || "deductive";
+}
 export function activeInterviewSection(dataset, state, awaitingGoal = false) {
   if (isInterviewSection(state.section)) return state.section;
   if (awaitingGoal) return "iv-step-upload";

@@ -163,6 +163,7 @@ test("an expired session asks again and cancelling leaves manual coding availabl
   await expectCodeAlone(dialog);
   await button(dialog, "Close").click();
   await expect(dialog).toBeHidden();
+  await button(page, "Change strategy").click();
   await button(page, "Develop labels from passages (inductive)").click();
   await button(page, "Enter labels manually").click();
   await expect(dialog.locator("[data-label]").first()).toBeVisible();
@@ -193,6 +194,7 @@ test("a late sign-in reply cannot reopen the extraction task after the student c
   const route = await pending;
   await button(dialog, "Close").click();
   await expect(dialog).toBeHidden();
+  await button(page, "Change strategy").click();
   await button(page, "Develop labels from passages (inductive)").click();
   await button(page, "Enter labels manually").click();
   await expect(dialog.locator("[data-label]").first()).toBeVisible();

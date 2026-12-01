@@ -155,6 +155,7 @@ import {
 import {
   activeInterviewSection,
   focusInterviewSection,
+  interviewSetupPath,
   isInterviewSection,
 } from "./interview-steps.js";
 import "./interview-steps.css";
@@ -6497,7 +6498,7 @@ async function action(act, el) {
           reply = missed
             ? "Choose which interviews to check for missed applications of the labels you confirmed."
             : "Choose which interviews I should check for the labels you confirmed.";
-        } else if (!discover && (s.method === "book" || useBook)) {
+        } else if (!discover && (interviewSetupPath(s) === "deductive" || useBook)) {
           s.method = "book";
           s.setupPath = "deductive";
           adviceSection = "iv-step-codebook";

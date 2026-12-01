@@ -96,6 +96,10 @@ test("questions about figure labels do not route to passage coding; definitions 
     ]),
     /Use these labels/,
   );
+  assert.match(
+    workspaceHelp("How do I switch from inductive to deductive coding?", ["Change strategy"]),
+    /Step 2, choose Change strategy/,
+  );
   for (const [q, term] of [
     ["What does a subgroup mean in my visual?", "group"],
     ["What do you mean by a filter?", "filter"],

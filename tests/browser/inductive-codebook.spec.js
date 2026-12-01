@@ -84,6 +84,7 @@ test("setup starts with two methods; each opens its own manual and bot routes", 
     .selectOption("all");
   await expect(dialog.locator("[data-sample-source]")).toHaveCount(3);
   await button(dialog, "Close").click();
+  await button(stage, "Change strategy").click();
   await deductive.click();
   await expect(options.getByRole("button")).toHaveCount(2);
   await expect(

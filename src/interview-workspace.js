@@ -2,6 +2,7 @@ import { interviewApplication } from "./interview-application.js";
 import { questionLink, questionsForLinks } from "./interview-question-links.js";
 import {
   activeInterviewSection,
+  codebookDraftStrategy,
   interviewSetupPath,
   interviewWorkspaceFrame,
   revealInterviewBookmark,
@@ -83,6 +84,7 @@ import {
 } from "./interviews.js";
 
 const jobs = new WeakMap();
+const choosingStrategy = new WeakSet();
 export function interviewActivity(d) {
   const job = jobs.get(d);
   if (!job || job.draft !== d.interviews?.draft) return "";
@@ -139,15 +141,67 @@ function labelList(d, entries, className = "iv-legend") {
   return '<div class="' + className + '">' + content + "</div>";
 }
 
+const strategyNames = {
+  inductive: "Develop labels from passages (inductive)",
+  deductive: "Extract labels from a codebook (deductive)",
+};
+
+function strategyPicker(d, selected) {
+  if (!selected || choosingStrategy.has(d)) {
+    const buttons = Object.entries(strategyNames).map(([key, title]) =>
+      b(
+        "iv-method",
+        title,
+        "",
+        `data-method="${key}" aria-pressed="${key === selected}"`,
+      ),
+    );
+    return (
+      '<div class="iv-stage-actions" role="group" aria-label="Choose your codebook strategy">' +
+      buttons.join("") +
+      "</div>"
+    );
+  }
+  return (
+    '<div class="iv-strategy-summary"><strong>' +
+    strategyNames[selected] +
+    "</strong>" +
+    b("iv-change-strategy", "Change strategy") +
+    "</div>"
+  );
+}
+
 function codebookSetup(d, state, labels, sampleReview) {
   const draft = d.coding?.bookDraft;
   const approved = state.established ? approvedBook(d) : [];
   const disabled = state.draft ? "disabled" : "";
-  let setup = "";
-  if (sampleReview) setup = sampleReview;
-  else if (draft) {
+  const extracting = pendingCodebookExtraction(d);
+  const origin =
+    codebookDraftStrategy(d, state) || (extracting ? "deductive" : "");
+  const path = interviewSetupPath(state) || origin;
+  const otherDraft = origin && path !== origin;
+  const picking = !path || choosingStrategy.has(d);
+  let setup = strategyPicker(d, path);
+  if (!picking && otherDraft) {
+    setup +=
+      '<div class="iv-other-strategy"><small>' +
+      (extracting || interviewActivity(d)
+        ? "The bot is working on your "
+        : "You have an unfinished ") +
+      origin +
+      " draft.</small> " +
+      b(
+        "iv-method",
+        "Return to " + origin + " draft",
+        "plain",
+        'data-method="' + origin + '"',
+      ) +
+      "</div>";
+  }
+  if (!picking && !otherDraft && sampleReview) setup += sampleReview;
+  else if (!picking && !otherDraft && draft) {
     const named = draft.entries.filter((entry) => entry.label.trim());
-    setup =
+    setup +=
       '<section class="iv-book-draft"><h3>Draft labels to review</h3>' +
       (draft.name ? "<small>" + esc(draft.name) + "</small>" : "") +
       (named.length
@@ -165,55 +219,47 @@ function codebookSetup(d, state, labels, sampleReview) {
         disabled,
       ) +
       "</section>";
-  } else {
-    const path = interviewSetupPath(state);
-    const extracting = pendingCodebookExtraction(d);
-    const methodButton = (key, title) =>
+  } else if (!picking) {
+    const inductive = path === "inductive";
+    const codingDraft = state.draft && !state.draft.sample;
+    const busy =
+      codingDraft || interviewActivity(d) || (otherDraft && extracting);
+    setup +=
+      '<div class="iv-method-options" role="group" aria-label="' +
+      (inductive
+        ? "Develop labels from passages"
+        : "Enter or upload your codebook") +
+      '">' +
       b(
-        "iv-method",
-        title,
+        "iv-enterbook",
+        inductive ? "Enter labels manually" : "Enter codebook manually",
         "",
-        'data-method="' +
-          key +
-          '" aria-pressed="' +
-          (key === path) +
-          '" ' +
-          (extracting ? "disabled" : disabled),
-      );
-    setup =
-      '<div class="iv-stage-actions" role="group" aria-label="How will you develop your codebook?">' +
-      methodButton("inductive", "Develop labels from passages (inductive)") +
-      methodButton("deductive", "Extract labels from a codebook (deductive)") +
-      "</div>";
-    if (path === "inductive" || path === "deductive") {
-      const inductive = path === "inductive";
+        'data-method="' + path + '" ' + (busy || extracting ? "disabled" : ""),
+      ) +
+      '<div class="iv-method-bot">' +
+      b(
+        inductive ? "iv-sample" : "iv-book",
+        inductive
+          ? "Data bot suggests labels"
+          : "Data bot extracts labels from an uploaded codebook",
+        "",
+        'aria-describedby="iv-bot-method-review" ' + (busy ? "disabled" : ""),
+      ) +
+      '<small id="iv-bot-method-review"><strong class="iv-review-label">Manual review required.</strong> ' +
+      (inductive
+        ? "Choose which interviews and passages the bot reads. Check its suggested labels."
+        : "Check the labels and categories extracted from your file.") +
+      "</small></div></div>";
+    if (codingDraft)
       setup +=
-        '<div class="iv-method-options" role="group" aria-label="' +
-        (inductive
-          ? "Develop labels from passages"
-          : "Enter or upload your codebook") +
-        '">' +
+        "<p>" +
         b(
-          "iv-enterbook",
-          inductive ? "Enter labels manually" : "Enter codebook manually",
-          "",
-          'data-method="' + path + '" ' + (extracting ? "disabled" : disabled),
+          "iv-jump",
+          "Review coding in Step 3",
+          "plain",
+          'data-target="iv-step-apply"',
         ) +
-        '<div class="iv-method-bot">' +
-        b(
-          inductive ? "iv-sample" : "iv-book",
-          inductive
-            ? "Data bot suggests labels"
-            : "Data bot extracts labels from an uploaded codebook",
-          "",
-          'aria-describedby="iv-bot-method-review" ' + disabled,
-        ) +
-        '<small id="iv-bot-method-review"><strong class="iv-review-label">Manual review required.</strong> ' +
-        (inductive
-          ? "Choose which interviews and passages the bot reads. Check its suggested labels."
-          : "Check the labels and categories extracted from your file.") +
-        "</small></div></div>";
-    }
+        " before starting another codebook draft.</p>";
   }
   let list = "";
   if (labels.length) {
@@ -671,6 +717,91 @@ export async function interviewAction(act, el, d, api) {
     if (persist && act !== "iv-select" && act !== "iv-source") api.checkpoint();
     if (api.current() === d) api.render();
   };
+  const savedDraft = d.coding?.bookDraft;
+  const origin = codebookDraftStrategy(d, s);
+  if (act === "iv-change-strategy" || act === "iv-method") {
+    if (act === "iv-change-strategy") {
+      choosingStrategy.add(d);
+      refresh(false);
+      const picker = get("iv-step-codebook");
+      (
+        picker?.querySelector('[data-act="iv-method"][aria-pressed="true"]') ||
+        picker?.querySelector('[data-act="iv-method"]')
+      )?.focus({ preventScroll: true });
+    } else {
+      const path = el.dataset.method;
+      if (!Object.hasOwn(strategyNames, path)) return;
+      // Older manual drafts have no record of the strategy they belong to.
+      if (savedDraft?.method === "manual" && !savedDraft.strategy)
+        savedDraft.strategy = origin;
+      s.setupPath = path;
+      choosingStrategy.delete(d);
+      refresh();
+      get("iv-step-codebook")
+        ?.querySelector('[data-act="iv-change-strategy"]')
+        ?.focus({ preventScroll: true });
+    }
+    return;
+  }
+  const newPath =
+    act === "iv-enterbook"
+      ? el.dataset.method
+      : act === "iv-sample"
+        ? "inductive"
+        : act === "iv-book"
+          ? "deductive"
+          : "";
+  if (newPath && s.draft && !s.draft.sample)
+    throw Error(
+      "Review or discard the current coding draft in Step 3 before starting a new codebook draft.",
+    );
+  if (newPath && origin && newPath !== origin) {
+    if (interviewActivity(d) || pendingCodebookExtraction(d))
+      throw Error(
+        "The Data bot is still working. You can start a new draft when it finishes.",
+      );
+    if (
+      act !== "iv-enterbook" &&
+      (!(await api.ensureAccess(
+        act === "iv-sample"
+          ? "Suggest labels from selected passages"
+          : "Extract labels from a codebook",
+      )) ||
+        api.current() !== d)
+    )
+      return;
+    const sample = s.draft?.sample ? s.draft : null;
+    const hasWork =
+      sample ||
+      savedDraft.method === "upload" ||
+      savedDraft.entries.length > 1 ||
+      savedDraft.categories?.length ||
+      savedDraft.entries.some((e) => e.label.trim() || e.definition.trim());
+    if (
+      hasWork &&
+      !(await askForm(
+        "Replace your unfinished " + origin + " draft?",
+        "<p>Starting a new draft will discard the unapproved " +
+          origin +
+          " draft. Your approved codebook and the labels already applied to passages are kept.</p>",
+        () => true,
+        "Discard draft and continue",
+      ))
+    )
+      return;
+    if (
+      api.current() !== d ||
+      savedDraft !== d.coding?.bookDraft ||
+      sample !== (s.draft?.sample ? s.draft : null)
+    )
+      return;
+    if (sample) {
+      delete s.draft;
+      pruneEmptyQuotations(d);
+    } else delete d.coding.bookDraft;
+    s.setupPath = newPath;
+    refresh();
+  }
   if (
     s.draft &&
     ![
@@ -714,22 +845,20 @@ export async function interviewAction(act, el, d, api) {
     );
   if (
     pendingCodebookExtraction(d) &&
-    ["iv-method", "iv-sample", "iv-enterbook"].includes(act)
+    ["iv-sample", "iv-enterbook"].includes(act)
   )
     throw Error(
       "The Data bot is reading your codebook. Reopen the extraction to check its progress.",
     );
-  if (act === "iv-method") {
-    const path = el.dataset.method;
-    if (!["inductive", "deductive"].includes(path)) return;
-    if (d.coding?.bookDraft)
-      throw Error("Review or discard the current codebook draft first.");
-    s.setupPath = path;
-    refresh();
-    document
-      .querySelector('[data-act="iv-method"][aria-pressed="true"]')
-      ?.focus({ preventScroll: true });
-    return;
+  if (
+    act === "iv-reviewbook" ||
+    (["iv-review", "iv-resume"].includes(act) && s.draft?.sample)
+  ) {
+    if (origin && (s.setupPath !== origin || choosingStrategy.has(d))) {
+      s.setupPath = origin;
+      choosingStrategy.delete(d);
+      refresh();
+    }
   }
   if (act === "iv-question-links") return manageQuestionLinks(d, api, refresh);
   if (act === "iv-inclusion") {
@@ -762,10 +891,11 @@ export async function interviewAction(act, el, d, api) {
     if (act === "iv-book" && !d.coding?.bookDraft) {
       if (!(await api.ensureAccess(title)) || api.current() !== d) return;
     }
-    if (act === "iv-book") s.setupPath = "deductive";
-    if (act === "iv-enterbook")
-      s.setupPath =
-        el.dataset.method === "inductive" ? "inductive" : "deductive";
+    if (newPath && (newPath !== s.setupPath || choosingStrategy.has(d))) {
+      s.setupPath = newPath;
+      choosingStrategy.delete(d);
+      refresh();
+    }
     const previous = JSON.stringify(approvedBook(d));
     modal(
       title,
@@ -891,7 +1021,10 @@ export async function interviewAction(act, el, d, api) {
     )
       return;
     if (!resuming) {
-      if (sample) s.setupPath = "inductive";
+      if (sample) {
+        s.setupPath = "inductive";
+        choosingStrategy.delete(d);
+      }
       if (sample && !s.established) s.method = "inductive";
       d.coding = {
         ...d.coding,
