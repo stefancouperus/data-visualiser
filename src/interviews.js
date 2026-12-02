@@ -288,13 +288,19 @@ function samplePool(originals) {
 // Distribute the available places across interviews. Within each interview,
 // spread those places through the text, then interleave the people selected.
 export function balancedSample(d, sources, limit = 10) {
-  const originals = d.passages.filter((p) => !p.parent);
-  const eligible = codingSelection(originals);
-  const groups = [...new Set(sources)].map((source) =>
-    samplePool(originals.filter((p) => p.source === source)).filter((p) =>
-      eligible.has(p.id),
-    ),
-  );
+  const bySource = new Map(sources.map((source) => [source, []]));
+  for (const p of d.passages) {
+    if (!p.parent) bySource.get(p.source)?.push(p);
+  }
+  const groups = [...bySource.values()].map((originals) => {
+    const eligible = codingSelection(originals);
+    const preferred = new Set(samplePool(originals).map((p) => p.id));
+    const inScope = originals.filter((p) => eligible.has(p.id));
+    const pool = inScope.filter(
+      (p) => p.codingIncluded === true || preferred.has(p.id),
+    );
+    return pool.length ? pool : inScope;
+  });
   const counts = groups.map(() => 0);
   let remaining = Math.min(
     limit,

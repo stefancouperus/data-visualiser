@@ -50,28 +50,54 @@ export function figurePreviews(
     </section>${tail}</div>`;
 }
 
-// Thumbnails use the same calculations as the large figure. Detached images
-// keep evidence links and keyboard focus in the full-size preview.
-export function drawChartThumbnails(view, summarise) {
+// Only share calculations whose records, denominator, ordering and notes agree.
+// In particular, a joint-answer grid is not a table of the most common pairs,
+// and a 100% stack can express a different measure from the selected bars.
+function analysisKey(kind, v) {
+  const { task, chart } = v;
+  if (task === "model") return "model";
+  if (kind === "text")
+    return ["bars", "dots", "grid", "table", "stack"].includes(chart)
+      ? "frequencies"
+      : chart;
+  if (chart === "line" || chart === "scatter") return "paired observations";
+  if (
+    ["bars", "dots", "small", "table"].includes(chart) ||
+    (chart === "grid" && (task !== "patterns" || v.groupBy)) ||
+    (chart === "stack" && task !== "patterns" && v.measure === "percent")
+  )
+    return "frequencies";
+  return chart;
+}
+
+// Each render gets a fresh gallery. A filter, exclusion or new dataset can
+// never pick up results from the previous selection.
+export function galleryAnalyses(kind, view, summarise, selected) {
+  const results = new Map();
+  if (selected) results.set(analysisKey(kind, view), selected);
+  return (alternative) => {
+    const key = analysisKey(kind, alternative);
+    if (!results.has(key)) results.set(key, summarise(alternative));
+    return results.get(key);
+  };
+}
+
+export function drawChartThumbnails(view, summarise, selected) {
   const slots = [...document.querySelectorAll("[data-thumbnail]")];
-  // Bars, dots, tables and heatmaps of an interview selection all use the
-  // same count records. Reuse that work for this gallery; a new selection
-  // receives a fresh gallery and its own calculations.
-  let interviewCounts;
+  if (!slots.length) return;
+  const kind = slots[0].closest("[data-preview-kind]").dataset.previewKind;
+  const analysisFor = galleryAnalyses(kind, view, summarise, selected);
   let index = 0;
   function next() {
     const slot = slots[index++];
     if (!slot?.isConnected) return;
     const alternative = { ...view, chart: slot.dataset.thumbnail };
     try {
-      const kind = slot.closest("[data-preview-kind]").dataset.previewKind;
-      const sharesCounts =
-        kind === "text" &&
-        ["bars", "dots", "grid", "stack", "table"].includes(alternative.chart);
-      const analysis = sharesCounts
-        ? (interviewCounts ??= summarise(alternative))
-        : summarise(alternative);
-      const { svg, note } = surveyThumbnail(analysis, alternative, kind);
+      const { svg, note } = surveyThumbnail(
+        analysisFor(alternative),
+        alternative,
+        kind,
+      );
       const image = document.createElement("img");
       image.alt = "";
       image.src =
@@ -90,5 +116,5 @@ export function drawChartThumbnails(view, summarise) {
     }
     if (index < slots.length) requestAnimationFrame(next);
   }
-  if (slots.length) requestAnimationFrame(next);
+  requestAnimationFrame(next);
 }

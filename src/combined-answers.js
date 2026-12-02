@@ -70,6 +70,7 @@ export function combinedAnswerTotals(
   selections,
   byGroup = false,
   mode = "separate",
+  displayName = (_field, label) => label,
 ) {
   const joint = mode === "all" || mode === "any";
   if (joint && new Set(selections.map((s) => s.field)).size < 2)
@@ -99,7 +100,23 @@ export function combinedAnswerTotals(
             originalAnswerOptions(d, v, field, label),
           ),
         );
-    return { f, labels, original, groups };
+    const captions = new Map(
+      [...labels].map((label) => [label, originalOnly ? label : displayName(f, label)]),
+    );
+    const used = new Set();
+    const duplicate = new Set();
+    for (const caption of captions.values()) {
+      const key = normal(caption);
+      if (used.has(key)) duplicate.add(key);
+      used.add(key);
+    }
+    const shown = (label) => {
+      const caption = captions.get(label);
+      return duplicate.has(normal(caption)) && caption !== label
+        ? caption + " (" + label + ")"
+        : caption;
+    };
+    return { f, labels: [...labels].map(shown), original, groups, shown };
   });
   if (!fields.length) throw Error("Choose the responses you want to count.");
   const group = groupField(d, v);
@@ -190,13 +207,13 @@ export function combinedAnswerTotals(
         ),
       ]
     : ["The denominator is the number who answered each question."];
-  for (const { f, groups } of fields) {
+  for (const { f, groups, shown } of fields) {
     for (const { label, options } of groups) {
       scope.push(
         "For " +
           quoted(f.label) +
           ", " +
-          quoted(label) +
+          quoted(shown(label)) +
           " includes " +
           options.map(quoted).join(" and ") +
           ".",
@@ -231,15 +248,13 @@ export function combinedAnswerTotals(
 
 // Match adjacent project labels as a set. Prefer a whole label such as
 // "Very often" to "Often" occurring inside it. Preserve punctuation in labels.
-function namedSets(text, labels) {
+function namedSets(text, labels, resolvePerField = false) {
   const names = new Map();
   for (const label of labels) {
     const name = normal(label);
-    if (name)
-      names.set(
-        name,
-        names.has(name) && names.get(name) !== label ? null : label,
-      );
+    if (!name) continue;
+    if (!names.has(name)) names.set(name, label);
+    else if (!resolvePerField && names.get(name) !== label) names.set(name, null);
   }
   const words = [...names.keys()]
     .filter((name) => text.includes(name))
@@ -319,7 +334,7 @@ function questionRelation(text) {
   return "separate";
 }
 
-export function combinedAnswerRequest(d, v, question, force = false) {
+export function combinedAnswerRequest(d, v, question, force = false, displayName) {
   if (d?.kind !== "table") return;
   const text = normal(question);
   const otherTask =
@@ -362,9 +377,33 @@ export function combinedAnswerRequest(d, v, question, force = false) {
       ]),
     ),
   );
+  // Match a student's displayed wording before consulting original options.
+  // An alias can coincide with a different original answer on the same scale.
+  const displayedByField = new Map();
+  if (displayName) {
+    for (const field of chosen) {
+      const byName = new Map();
+      for (const label of displayAnswerOptions(d, v, field)) {
+        const shown = displayName(field, label);
+        const key = normal(shown);
+        if (!byName.has(key)) byName.set(key, []);
+        byName.get(key).push(label);
+        if (shown !== label) {
+          groupedVocabulary.add(shown);
+          groupedVocabulary.add(label);
+        }
+      }
+      displayedByField.set(field.id, byName);
+    }
+  }
+  const vocabulary = new Set([
+    ...chosen.flatMap((f) => countingOptions(d, v, f)),
+    ...groupedVocabulary,
+  ]);
   const sets = namedSets(
     masked,
-    new Set(chosen.flatMap((f) => countingOptions(d, v, f))),
+    vocabulary,
+    Boolean(displayName),
   ).filter(
     (set) =>
       joint ||
@@ -457,7 +496,10 @@ export function combinedAnswerRequest(d, v, question, force = false) {
       !joint &&
       !originalOnly &&
       labels.length === 1 &&
-      chosen.every((f) => displayAnswerOptions(d, v, f).includes(labels[0]))
+      chosen.every((f) =>
+        displayedByField.get(f.id)?.has(normal(labels[0])) ||
+        displayAnswerOptions(d, v, f).includes(labels[0]),
+      )
     )
       return;
     return {
@@ -472,9 +514,17 @@ export function combinedAnswerRequest(d, v, question, force = false) {
     const options = originalOnly
       ? optionLevels(f).map(String)
       : countingOptions(d, v, f);
-    const resolved = labels.map((l) =>
-      options.filter((o) => normal(o) === normal(l)),
-    );
+    const resolved = labels.map((label) => {
+      const key = normal(label);
+      const shown = !originalOnly && displayedByField.get(f.id)?.get(key);
+      return shown || options.filter((o) => normal(o) === key);
+    });
+    if (resolved.some((names) => names.length > 1))
+      return {
+        message: originalOnly
+          ? "Several original options match that wording. " + pickerHint
+          : "Several answer options have the same displayed name. Give them distinct names in Edit visual, or ask for an original option.",
+      };
     if (resolved.some((names) => names.length !== 1)) missing.push(f.label);
     else
       selections.push({
@@ -494,7 +544,7 @@ export function combinedAnswerRequest(d, v, question, force = false) {
       message:
         "Choose a grouping question in the figure first, then ask for a total in each group.",
     };
-  const result = combinedAnswerTotals(d, v, selections, byGroup, mode);
+  const result = combinedAnswerTotals(d, v, selections, byGroup, mode, displayName);
   if (missing.length)
     result.message +=
       "\n\nThe available answer labels do not establish the same options for " +

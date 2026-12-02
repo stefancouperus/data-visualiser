@@ -1629,8 +1629,9 @@ function render(figureLog) {
   }
   if (d && !surveySetup() && (step === 2 || step === 3)) {
     for (let i = 0; i < (comparing() ? 2 : 1); i++) {
+      let drawn;
       try {
-        draw(i, figureLog?.panel === i ? figureLog.title : "");
+        drawn = draw(i, figureLog?.panel === i ? figureLog.title : "");
       } catch (e) {
         get("graphic" + i).textContent = e.message;
         const finish = document.querySelector(
@@ -1641,9 +1642,9 @@ function render(figureLog) {
           finish.title = e.message;
         }
       }
+      if (i === 0 && step === 2 && hasFigureStudio())
+        drawChartThumbnails(project.views[0], (v) => summary(0, v, d, []), drawn);
     }
-    if (step === 2 && hasFigureStudio())
-      drawChartThumbnails(project.views[0], (v) => summary(0, v, d, []));
     if (comparing()) {
       const [l, r] = project.views;
       get("comparisonNote").textContent =
@@ -1788,6 +1789,7 @@ function draw(i, logTitle) {
         ]),
       ) +
       "</details>";
+  return a;
 }
 function applyFigureAppearance(i, changes) {
   const saved =
@@ -2563,7 +2565,7 @@ function botContext(question = "", intent = "") {
         points: a.points?.slice(0, 40),
         pointsTotal: a.points?.length,
         records:
-          a.answerGroupings?.length && appearance.renamedLabels.length
+          d.kind === "table" && appearance.renamedLabels.length
             ? visibleRecords.map((record) => ({
                 ...record,
                 displayedAnswer: figureAnswerLabel(
@@ -3285,16 +3287,30 @@ async function prepareChatCoding(question) {
   }
   await ask(question, "coding");
 }
+function displayedAnswerName(panel) {
+  const view = project.views[panel];
+  if (!view.figureEdits?.dimensions) return;
+  let analysis, presentation;
+  return (field, label) => {
+    analysis ??= summary(panel);
+    presentation ??= figurePresentation(analysis, view);
+    return figureAnswerLabel(analysis, presentation.named, label, field.label);
+  };
+}
 async function chooseCombinedAnswers(dataset, view) {
   const fields = combinationFields(dataset, view);
   if (!fields.length) return;
+  const displayName = displayedAnswerName(focusIndex());
   const controls = fields
     .map(
       (f, i) =>
         `<fieldset class="pick-items"><legend>${esc(f.label)}</legend><div class="item-list">${displayAnswerOptions(dataset, view, f)
           .map(
-            (option) =>
-              `<label class="tick"><input type="checkbox" data-total-field="${i}" value="${esc(option)}">${esc(option)}</label>`,
+            (option) => {
+              const shown = displayName?.(f, option) || option;
+              const caption = shown === option ? option : shown + " (" + option + ")";
+              return `<label class="tick"><input type="checkbox" data-total-field="${i}" value="${esc(option)}">${esc(caption)}</label>`;
+            },
           )
           .join("")}</div></fieldset>`,
     )
@@ -3340,6 +3356,7 @@ async function chooseCombinedAnswers(dataset, view) {
         selections,
         !!get("combined-by-group")?.checked,
         get("combined-mode")?.value || "separate",
+        displayName,
       );
     },
     "Calculate totals",
@@ -3466,8 +3483,8 @@ async function ask(question, skill, intent = "") {
     dataset?.kind === "table"
   ) {
     const both = comparing() && botFocus === "both";
-    const totals = (both ? project.views : [current]).map((view) =>
-      combinedAnswerRequest(dataset, view, question),
+    const totals = (both ? [0, 1] : [focusIndex()]).map((panel) =>
+      combinedAnswerRequest(dataset, project.views[panel], question, false, displayedAnswerName(panel)),
     );
     if (totals.some(Boolean)) {
       lastQuestion = "";
@@ -4044,7 +4061,7 @@ async function ask(question, skill, intent = "") {
         const result =
           comparing() && botFocus === "both"
             ? undefined
-            : combinedAnswerRequest(dataset, current, question, true);
+            : combinedAnswerRequest(dataset, current, question, true, displayedAnswerName(focusIndex()));
         history.push({
           role: "assistant",
           content:
@@ -5545,6 +5562,7 @@ async function action(act, el) {
       const change =
         act === "edit-answer-groups" ? editAnswerGroups : undoAnswerGroups;
       change(d, view, (next) => {
+        if (JSON.stringify(view.answerGroups || {}) === JSON.stringify(next)) return;
         applyFigureAppearance(i, { answerGroups: next });
         const draft = pendingSelections.get(i);
         if (draft) {
@@ -5552,7 +5570,12 @@ async function action(act, el) {
           draft.view.answerGroups = structuredClone(next);
         }
         proposal = captionDraft = null;
-        render();
+        render({
+          panel: i,
+          title: combinationFields(d, view).some((field) => next[field.id]?.length)
+            ? "Changed how answer options are combined"
+            : "Restored original answer options",
+        });
       });
       return;
     }

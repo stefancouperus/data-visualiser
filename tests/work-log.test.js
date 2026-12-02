@@ -191,6 +191,24 @@ test("figure log uses quantitative evidence without original answers or excerpts
   assert.match(quantitative.join(" "), /Pearson’s r = 1/);
 });
 
+test("the project report respects edited or hidden grouping explanations", () => {
+  const d = makeTable([["Mode"], ["Walk"], ["Cycle"], ["Car"]], "Journey");
+  const v = {
+    task: "one", chart: "bars", x: "c0",
+    answerGroups: { c0: [{ label: "Active", options: ["Walk", "Cycle"] }] },
+  };
+  const a = analyse(d, v);
+  const original = a.answerGroupingNote;
+  assert.ok(describeFigure(a, v).includes(original));
+  const note = { original, value: "Walkers and cyclists travelled under their own power." };
+  v.figureEdits = { scope: figureScope(v), notes: { answerGrouping: note } };
+  assert.ok(describeFigure(a, v).includes(note.value));
+  note.value = "";
+  const hidden = describeFigure(a, v);
+  assert.ok(hidden.includes("Answer options were combined for this figure."));
+  assert.ok(!hidden.includes(original));
+});
+
 test("small signed model coefficients keep four significant figures in logged findings", () => {
   for (const [estimate, low, high, text] of [
     [

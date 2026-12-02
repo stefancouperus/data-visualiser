@@ -70,10 +70,14 @@ export function undoAnswerGroups(d, v, apply) {
 export function editAnswerGroups(d, v, apply) {
   const fields = editableFields(d, v);
   if (!fields.length) return;
+  const panel = document.activeElement?.closest("[data-panel]")?.dataset.panel;
   const draft = new Map(Object.entries(v.answerGroups || {}));
   // Hide stale definitions from a re-labelled questionnaire; core validation
   // uses the same rule for displaying the figure.
   for (const f of fields) draft.set(f.id, activeAnswerGroups(d, v, f.id));
+  const committedDraft = () =>
+    JSON.stringify([...draft].filter(([, groups]) => groups?.length));
+  const initialDraft = committedDraft();
   const all = fields.length > 1 && sameOptions(fields);
   const targets = [
     ...(all ? [fields] : []),
@@ -139,12 +143,45 @@ export function editAnswerGroups(d, v, apply) {
     "Apply to this figure",
   );
   get("closeDialog").textContent = "Cancel";
+  const form = get("modalform");
+  function hasPendingInput() {
+    const name = get("ag-name");
+    return (
+      !!name &&
+      (name.value !== name.defaultValue ||
+        [...form.querySelectorAll(".ag-checks input")].some(
+          (box) => box.checked !== box.defaultChecked,
+        ))
+    );
+  }
+  form.hasUnappliedFigureEdits = () =>
+    committedDraft() !== initialDraft || hasPendingInput();
+  get("dialog").addEventListener(
+    "close",
+    () => {
+      // Applying redraws the chart and replaces the button that opened us.
+      if (
+        panel != null &&
+        !get("dialog").open &&
+        (document.activeElement === document.body ||
+          form.contains(document.activeElement))
+      ) {
+        document
+          .querySelector(
+            `[data-panel="${panel}"] [data-act="edit-answer-groups"]`,
+          )
+          ?.focus({ preventScroll: true });
+      }
+    },
+    { once: true },
+  );
 
   function collect() {
     const name = get("ag-name")?.value.trim() || "";
+    const levels = optionLevels(targetsNow()[0]);
     const options = Array.from(
       get("ag-editor").querySelectorAll('input[type="checkbox"]:checked'),
-      (node) => optionLevels(targetsNow()[0])[Number(node.value)],
+      (node) => levels[Number(node.value)],
     );
     if (!name && !options.length && editing < 0) return false;
     const groups = groupsNow().filter((_, i) => i !== editing);
@@ -162,7 +199,7 @@ export function editAnswerGroups(d, v, apply) {
       groups.filter((_, i) => i !== editing).flatMap((g) => g.options),
     );
     const remaining = levels.filter((value) => !used.has(value));
-    const preset = answerGroupShortcut(levels);
+    const preset = !groups.length && answerGroupShortcut(levels);
     if (get("ag-questions"))
       get("ag-questions").hidden = targetsNow().length === 1;
     let presetButton = "";
@@ -215,25 +252,48 @@ export function editAnswerGroups(d, v, apply) {
     const target = event.target.closest("button");
     if (!target) return;
     try {
-      if (target.hasAttribute("data-ag-preset"))
+      if (target.hasAttribute("data-ag-preset")) {
         write(answerGroupShortcut(optionLevels(targetsNow()[0])).groups);
-      else if (target.hasAttribute("data-ag-add")) {
+      } else if (target.hasAttribute("data-ag-add")) {
         if (!collect())
           throw Error(
             "Choose at least two answers and give them a name first.",
           );
-      } else if (target.hasAttribute("data-ag-edit"))
-        editing = Number(target.dataset.agEdit);
-      else if (target.hasAttribute("data-ag-remove"))
-        write(
-          groupsNow().filter((_, i) => i !== Number(target.dataset.agRemove)),
+      } else if (
+        target.hasAttribute("data-ag-edit") ||
+        target.hasAttribute("data-ag-remove")
+      ) {
+        const change = target.hasAttribute("data-ag-edit");
+        const index = Number(
+          change ? target.dataset.agEdit : target.dataset.agRemove,
         );
-      else return;
+        const selected = groupsNow()[index];
+        if (index === editing && change) {
+          get("ag-name")?.focus();
+          return;
+        }
+        // Keep work on the previous group before replacing its inputs.
+        // Collecting can change the order when its first option changes.
+        if (index !== editing && hasPendingInput()) collect();
+        if (change)
+          editing = groupsNow().findIndex((g) => g.label === selected.label);
+        else write(groupsNow().filter((g) => g.label !== selected.label));
+      } else return;
       draw();
       if (target.hasAttribute("data-ag-edit")) get("ag-name")?.focus();
+      else if (target.hasAttribute("data-ag-add"))
+        form.querySelector(".ag-checks input, [type=submit]")?.focus();
+      else
+        form
+          .querySelector("[data-ag-edit], .ag-checks input, [type=submit]")
+          ?.focus();
     } catch (error) {
       get("formerror").textContent = error.message;
     }
+  };
+  get("ag-editor").oninput = () => {
+    const preset = form.querySelector("[data-ag-preset]");
+    if (preset) preset.disabled = hasPendingInput();
   };
   if (get("ag-target"))
     get("ag-target").onchange = (event) => {
@@ -248,4 +308,9 @@ export function editAnswerGroups(d, v, apply) {
       }
     };
   draw();
+  form
+    .querySelector(
+      "#ag-target, [data-ag-preset], [data-ag-edit], .ag-checks input, [type=submit]",
+    )
+    ?.focus();
 }

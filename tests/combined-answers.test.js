@@ -33,6 +33,33 @@ const v = {
 };
 const prompt =
   "Across these two selected questions, what do most respondents agree on about lighting and trams? For each question give the number who agreed or strongly agreed, and the total who answered. Can you tell this from the data?";
+test("counts follow visible answer names, recognise originals on request and clarify duplicate names", () => {
+  const d = makeTable(
+    [["Travel"], ["Walk"], ["Walk"], ["Bike"], ["Bus"], ["Car"]],
+    "Travel choices",
+  );
+  const view = {
+    task: "one", chart: "bars", x: "c0",
+    answerGroups: { c0: [{ label: "Active", options: ["Walk", "Bike"] }] },
+  };
+  const renamed = (_field, answer) =>
+    ({ Active: "Bus", Bus: "Public transport" })[answer] ?? answer;
+  const count = (options, rename = renamed) =>
+    combinedAnswerRequest(d, view, "How many chose " + options + "?", false, rename);
+  assert.equal(count("Bus").results[0].n, 3);
+  assert.equal(count("the original option Bus").results[0].n, 1);
+  assert.equal(count("Public transport").results[0].n, 1);
+  assert.equal(count("Bus or Car").results[0].n, 4);
+  const duplicate = count("Bus", (_f, answer) => answer === "Active" ? "Bus" : answer);
+  assert.match(duplicate.message, /same displayed name/);
+  assert.equal(duplicate.results, undefined);
+  const picked = combinedAnswerTotals(
+    d, view, [{ field: "c0", answers: ["Active", "Bus"] }], false,
+    "separate", (_f, answer) => answer === "Active" ? "Bus" : answer,
+  );
+  assert.equal(picked.results[0].n, 4);
+  assert.deepEqual(picked.results[0].labels, ["Bus (Active)", "Bus"]);
+});
 test("each plotted outcome uses its own valid responses after project, grouping and view filters", () => {
   const d = survey();
   for (const percentBase of ["group", "answer"]) {

@@ -148,8 +148,7 @@ export function surveyCountReadings(view, request) {
       }));
   if (records.some((r) => r.displayedAnswer && r.displayedAnswer !== r.label)) {
     const displayed = records.map((r) => ({ ...r, label: r.displayedAnswer ?? r.label }));
-    const readings = readSurveyCells(view, request, displayed);
-    if (readings.length) return readings;
+    return readSurveyCells(view, request, displayed);
   }
   return readSurveyCells(view, request, records);
 }

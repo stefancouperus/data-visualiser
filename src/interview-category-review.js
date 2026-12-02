@@ -16,10 +16,7 @@ export function guideForQuestionCategory(guide, link) {
   };
 }
 
-// Model output can identify a sublabel without establishing its branch. Such
-// a row is never passed to the assignment writer until the student chooses.
-export function splitCategorySuggestions(rows, passages, guide) {
-  if (guide.mode !== "deductive") return { assignments: rows, unresolved: [] };
+function indexCategory(guide) {
   const vocabulary = guide.vocabulary || [];
   const known = approvedLabelLookup(vocabulary);
   const byLeaf = new Map();
@@ -28,7 +25,22 @@ export function splitCategorySuggestions(rows, passages, guide) {
     if (!byLeaf.has(key)) byLeaf.set(key, []);
     byLeaf.get(key).push(entry);
   }
+  return { known, byLeaf, confirmedCategory: guide.confirmedCategory };
+}
+
+// Model output can identify a sublabel without establishing its branch. Such
+// a row is never passed to the assignment writer until the student chooses.
+export function splitCategorySuggestions(rows, passages, guide) {
+  if (guide.mode !== "deductive") return { assignments: rows, unresolved: [] };
   const byId = new Map((passages || []).map((p) => [p.id, p]));
+  return splitIndexedSuggestions(rows, byId, indexCategory(guide));
+}
+
+function splitIndexedSuggestions(
+  rows,
+  byId,
+  { known, byLeaf, confirmedCategory },
+) {
   const assignments = [],
     unresolved = [],
     seen = new Set();
@@ -41,7 +53,7 @@ export function splitCategorySuggestions(rows, passages, guide) {
     const named = known.get(spelling);
     const siblings = byLeaf.get(named ? labelKey(leafOf(named)) : spelling);
     if (!siblings || (siblings.length === 1 && !row.needsCategory)) {
-      if (!named && siblings?.length === 1 && guide.confirmedCategory)
+      if (!named && siblings?.length === 1 && confirmedCategory)
         assignments.push({ ...row, code: siblings[0].label });
       else assignments.push(row);
       continue;
@@ -83,7 +95,8 @@ export function prepareCategoryReview(draft, guide, passages) {
   const ordinary = [],
     decisions = [],
     seen = new Set();
-  const scopedGuides = new Map();
+  const scopedIndexes = new Map();
+  const accepted = new Set(draft.accepted || []);
   let omitted = 0;
   for (const row of [...draft.matches, ...(draft.unresolved || [])]) {
     const passage = byId.get(row?.id);
@@ -93,18 +106,19 @@ export function prepareCategoryReview(draft, guide, passages) {
     }
     const link = draft.categoryLinks?.[row.id];
     const scopeKey = link ? JSON.stringify([link.category, link.valid]) : "";
-    if (!scopedGuides.has(scopeKey))
-      scopedGuides.set(scopeKey, guideForQuestionCategory(guide, link));
-    const scoped = scopedGuides.get(scopeKey);
-    const { assignments, unresolved } = splitCategorySuggestions(
+    if (!scopedIndexes.has(scopeKey))
+      scopedIndexes.set(
+        scopeKey,
+        indexCategory(guideForQuestionCategory(guide, link)),
+      );
+    const scope = scopedIndexes.get(scopeKey);
+    const { assignments, unresolved } = splitIndexedSuggestions(
       [row],
-      [passage],
-      scoped,
+      byId,
+      scope,
     );
     if (assignments.length) {
-      const entry = approvedLabelLookup(scoped.vocabulary).get(
-        labelKey(assignments[0]?.code || ""),
-      );
+      const entry = scope.known.get(labelKey(assignments[0]?.code || ""));
       if (entry && !row.needsCategory)
         ordinary.push({ ...row, code: entry.label });
       else omitted++;
@@ -118,15 +132,15 @@ export function prepareCategoryReview(draft, guide, passages) {
     const key = reviewCategoryKey(item);
     if (seen.has(key)) continue;
     seen.add(key);
-    const options = categoryOptions(scoped, item.code).filter(
-      (entry) =>
-        !passage.codes.includes(entry.label) &&
-        !(passage.declinedCodes || []).includes(entry.label),
-    );
+    const options = scope.byLeaf
+      .get(labelKey(item.code))
+      .filter(
+        (entry) =>
+          !passage.codes.includes(entry.label) &&
+          !(passage.declinedCodes || []).includes(entry.label),
+      );
     if (!options.length) continue;
-    const old = (draft.accepted || []).includes(
-      JSON.stringify([row.id, row.code]),
-    )
+    const old = accepted.has(JSON.stringify([row.id, row.code]))
       ? row.code
       : "";
     const saved = draft.categoryChoices?.[key] ?? old;

@@ -307,6 +307,34 @@ test("in a transcript with speaker turns, six default places include six replies
   ]);
 });
 
+test("the inductive sample respects explicitly included turns even if speaker cues suggest otherwise", async () => {
+  const { balancedSample } = await import("../src/interviews.js");
+  const passages = [
+    ["q", "Interviewer: What was your role?", true],
+    ["reply", "Pat: Here are my first thoughts.", false],
+    ["q2", "Interviewer: What followed?", false],
+    ["reply2", "Pat: I spoke again.", false],
+    ["additional", "I had an additional thought.", true],
+  ].map(([id, text, codingIncluded]) => ({
+    id,
+    text,
+    codingIncluded,
+    source: "B",
+    codes: [],
+  }));
+  passages.push({
+    id: "other",
+    source: "A",
+    text: "My experience was different.",
+    codes: [],
+  });
+  assert.deepEqual(balancedSample({ passages }, ["A", "B"], 6), [
+    "other",
+    "q",
+    "additional",
+  ]);
+});
+
 test("open discovery requests new labels directly and resolves an unnecessary permission question once", async () => {
   const { requestInterviewCoding } =
     await import("../src/interview-coding-request.js");

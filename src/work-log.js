@@ -2,6 +2,8 @@
 // project; rereading a saved project starts with its already recorded state.
 import { kinds } from "./analysis.js";
 import {
+  figureGroupingNote,
+  figureNote,
   figurePresentation,
   figureScope,
   modelDisplayTerm,
@@ -242,8 +244,8 @@ export function syncProjectLog(p) {
   state.confirmed = [...(p.confirmed || [])];
   return p.workLog || [];
 }
-const number = (n) =>
-  new Intl.NumberFormat("en-GB", { maximumFractionDigits: 2 }).format(n);
+const reportNumber = new Intl.NumberFormat("en-GB", { maximumFractionDigits: 2 });
+const number = (n) => reportNumber.format(n);
 // Use the same four significant figures as the on-screen coefficient table.
 const modelNumber = (n) => Number(n.toPrecision(4)).toString();
 // Record aggregate outputs exactly as calculated for this view. In particular
@@ -252,6 +254,7 @@ export function describeFigure(a, view = {}, legacy = false) {
   if (!a) return [];
   const lines = [];
   const {
+    edits,
     records: rows,
     named,
     field,
@@ -462,6 +465,10 @@ export function describeFigure(a, view = {}, legacy = false) {
         );
     }
   }
+  if (!legacy && a.answerGroupings?.length) {
+    const note = figureNote(edits, "answerGrouping", figureGroupingNote(a, named));
+    lines.push(note || "Answer options were combined for this figure.");
+  }
   if (a.note) lines.push((legacy && a.legacyNote) || a.note);
   return lines;
 }
@@ -589,6 +596,6 @@ export function recordFigure(p, d, title, view, analysis, name = "") {
     ...describeFigure(analysis, view),
     view.annotation && "Caption: " + view.annotation,
   ]);
-  if (view.figureEdits || analysis?.coefficients)
+  if (view.figureEdits || analysis?.coefficients || analysis?.answerGroupings?.length)
     p.workLog.at(-1).presentedPanels = [0];
 }

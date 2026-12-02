@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { readFile } from "node:fs/promises";
+import { strFromU8, unzipSync } from "fflate";
 import { selectSurveyQuestions } from "./exploration-helpers.js";
 import { backupContents, openBackup } from "./backup-helpers.js";
 
@@ -54,6 +55,44 @@ async function applyAgreementGroups(page) {
     (await page.locator("#formerror").allTextContents()).join(""),
   ).toBeHidden();
 }
+
+test("keyboard grouping keeps edits across categories and protects them on Back and refresh", async ({
+  page,
+}) => {
+  await upload(page);
+  await page.setViewportSize({ width: 375, height: 740 });
+  const open = button(page, "Combine answer options");
+  await open.focus();
+  await page.keyboard.press("Enter");
+  const dialog = page.getByRole("dialog");
+  const preset = button(dialog, "Use three categories");
+  const name = dialog.getByLabel("Name for these answers");
+  const permitsRefresh = () =>
+    page.evaluate(() =>
+      window.dispatchEvent(new Event("beforeunload", { cancelable: true })),
+    );
+  await expect(preset).toBeFocused();
+  expect(await permitsRefresh()).toBe(true);
+  await page.keyboard.press("Enter");
+  await expect(button(dialog, "Change Disagree")).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(name).toBeFocused();
+  await name.fill("Negative");
+  await button(dialog, "Change Agree").click();
+  await name.fill("Positive");
+  expect(await permitsRefresh()).toBe(false);
+  await page.goBack();
+  await expect(dialog).toBeVisible();
+  await expect(name).toHaveValue("Positive");
+  await expect(button(dialog, "Change Negative")).toBeVisible();
+  await button(dialog, "Apply to this figure").click();
+  await expect(button(page, "Edit answer groups")).toBeFocused();
+  for (const label of ["Negative", "Positive"])
+    await expect(
+      page.locator(`#graphic0 [data-code="${label}"]`),
+    ).toBeVisible();
+  expect(await permitsRefresh()).toBe(true);
+});
 
 test("a grouped survey preview keeps its counts, original evidence and explanation through save, export and restoration", async ({
   page,
@@ -169,6 +208,10 @@ test("a grouped survey preview keeps its counts, original evidence and explanati
   await button(page, "Download project with data").click();
   const bytes = await readFile(await (await backup).path());
   const project = backupContents(bytes);
+  expect(project.workLog.some(entry => entry.title === "Changed how answer options are combined")).toBe(true);
+  const archive = unzipSync(bytes);
+  const report = Object.keys(archive).find(file => file.endsWith(".docx"));
+  expect(strFromU8(unzipSync(archive[report])["word/document.xml"])).toMatch(note);
   expect(project.datasets[0].rows.map((r) => r.c2)).toEqual(answers);
   const reopened = await browser.newPage();
   try {
@@ -204,6 +247,32 @@ test("a grouped survey preview keeps its counts, original evidence and explanati
   } finally {
     await reopened.close();
   }
+});
+
+test("the editor guards duplicate names and the bot clarifies names differing only in capitalisation", async ({ page }) => {
+  await page.addInitScript(() => sessionStorage.setItem("dv-session", "synthetic"));
+  await page.route("**/ask", route => route.abort());
+  await upload(page);
+  await applyAgreementGroups(page);
+  await button(page, "Fine-tune this figure").click();
+  await button(page, "Edit visual").click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByText("Edit labels and order").click();
+  const labels = dialog.getByRole("group", { name: "Category labels" });
+  await labels.getByLabel("Choose a label").selectOption("Agree");
+  await labels.getByLabel("Display this label as").fill("Disagree");
+  await button(dialog, "Apply to visual").click();
+  await expect(dialog).toContainText("Give each label a distinct name");
+  await labels.getByLabel("Display this label as").fill("disagree");
+  await button(dialog, "Apply to visual").click();
+  await button(page, "Data bot").click();
+  const bot = page.locator("#data-bot");
+  await bot.locator("#question").fill("How many respondents chose Disagree?");
+  await button(bot, "Send").click();
+  await expect(bot.locator(".msg-assistant").last()).toContainText("same displayed name");
+  await bot.locator("#question").fill("How many chose the original option Disagree?");
+  await button(bot, "Send").click();
+  await expect(bot.locator(".msg-assistant").last()).toContainText(/1 of 6.*Disagree/);
 });
 
 test("manually combining nominal options keeps untouched answers and reopening the editor preserves the choices", async ({

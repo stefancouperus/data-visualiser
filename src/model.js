@@ -136,15 +136,20 @@ export function fitModel(
       ),
     );
   if (
-    new SingularValueDecomposition(X, { autoTranspose: true }).rank < X.columns
+    new SingularValueDecomposition(X, {
+      autoTranspose: true,
+      computeLeftSingularVectors: false,
+      computeRightSingularVectors: false,
+    }).rank < X.columns
   )
     throw Error(
       "Some predictors duplicate one another or have no independent variation.",
     );
+  const Xt = X.transpose();
   let coef, cov, fit;
   if (!logistic) {
-    cov = inverse(X.transpose().mmul(X));
-    coef = cov.mmul(X.transpose()).mmul(y);
+    cov = inverse(Xt.mmul(X));
+    coef = cov.mmul(Xt.mmul(y));
     fit = X.mmul(coef).to1DArray();
     const rss = fit.reduce((s, v, i) => s + (v - y.get(i, 0)) ** 2, 0);
     cov.mul(rss / (used.length - terms.length));
@@ -155,10 +160,9 @@ export function fitModel(
       const p = X.mmul(coef).to1DArray().map(sigmoid),
         wx = X.clone();
       p.forEach((v, j) => wx.mulRow(j, Math.max(v * (1 - v), 1e-12)));
-      cov = inverse(X.transpose().mmul(wx));
-      const delta = cov
-        .mmul(X.transpose())
-        .mmul(Matrix.columnVector(p.map((v, j) => y.get(j, 0) - v)));
+      cov = inverse(Xt.mmul(wx));
+      const residual = Matrix.columnVector(p.map((v, j) => y.get(j, 0) - v));
+      const delta = cov.mmul(Xt.mmul(residual));
       coef.add(delta);
       if (Math.max(...delta.to1DArray().map(Math.abs)) < 1e-7) {
         converged = true;
