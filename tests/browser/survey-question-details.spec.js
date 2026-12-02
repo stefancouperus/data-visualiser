@@ -83,6 +83,28 @@ test("touch can open and close a question preview and an open response stays pri
   }
 });
 
+test("the last question's open details leave Preview charts clickable", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1024, height: 768 });
+  await upload(page);
+  await page.getByRole("checkbox", { name: wording, exact: true }).check();
+  await page.locator(".survey-question-text").last().hover();
+  const panel = page.locator("#survey-question-preview");
+  await expect(panel).toBeVisible();
+  const next = page.getByRole("button", { name: "Preview charts" });
+  expect(
+    await next.evaluate((button) => {
+      const { x, y, width, height } = button.getBoundingClientRect();
+      return button.contains(
+        document.elementFromPoint(x + width / 2, y + height / 2),
+      );
+    }),
+  ).toBe(true);
+  await next.click();
+  await expect(page.locator("#preview-controls")).toBeVisible();
+});
+
 test("a long list of answer options remains scrollable in a short viewport", async ({
   page,
 }) => {

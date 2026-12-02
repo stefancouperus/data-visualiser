@@ -1433,7 +1433,7 @@ export async function interviewAction(act, el, d, api) {
           ? sampleLabelEditor(rows, styles)
           : secondLook
             ? "<p>Tick only additions whose meaning is supported by the quotation. You can finish with none selected. Finishing applies the ticked labels and records the other suggestions as declined for these passages. Closing this window leaves the draft open.</p>"
-            : "<p>Read the full passage to check the meaning. Untick unsuitable suggestions and check for missed labels.</p>") +
+            : "<p>Untick any label the answer does not support. Open <strong>Read full passage</strong> to add a missed label, including where the bot suggested none.</p>") +
         (decisions.length
           ? "<p>" +
             decisions.length +

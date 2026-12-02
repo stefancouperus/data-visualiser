@@ -108,7 +108,9 @@ export function bindSurveyQuestionDetails(root, dataset) {
       return close();
     const gap = 6,
       edge = 12;
-    const below = innerHeight - edge - rect.bottom - gap;
+    // Keep the actions beneath the question list reachable while reading a card.
+    const below =
+      Math.min(innerHeight - edge, bounds.bottom) - rect.bottom - gap;
     const above = rect.top - edge - gap;
     const down =
       below >= Math.min(290, panel.scrollHeight + 2) || below >= above;
