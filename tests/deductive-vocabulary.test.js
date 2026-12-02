@@ -163,7 +163,8 @@ test("a translated label can be corrected once; a repeated unapproved name is dr
       });
     });
     assert.equal(calls.length, 2);
-    assert.ok(calls.every((call) => call.context === context));
+    assert.deepEqual(calls[0].context, { ...context, readBeforeCoding: true });
+    assert.equal(calls[1].context, calls[0].context);
     assert.match(calls[1].question, /outside the approved codebook/);
     assert.deepEqual(
       checkedSuggestions(rows, d.passages, context.guide).map((r) => r.code),

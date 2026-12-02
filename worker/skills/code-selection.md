@@ -1,0 +1,1 @@
+For alternative values of one dimension, read the speaker’s qualifications and final explanation. A description of what happens when an event occurs can establish a trigger. A rough estimate can support a separate frequency label if its definition allows that estimate. Quote the relevant clause for each. Listing several examples does not establish how often something happens.

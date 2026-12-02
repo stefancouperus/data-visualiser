@@ -7,3 +7,5 @@ If the label means absence or non-occurrence, require a clear denial of that par
 Keep a candidate only if its coding is clear and specific without supplying additional facts or material qualifications. It is appropriate to keep none. Use candidate IDs exactly. Do not propose, rewrite or correct labels, quotations or assignments.
 
 If a student-confirmed category is supplied, use it as the question’s established topic. The candidate still needs evidence in the participant’s answer for the specific sublabel. A category link supplies no frequency, attitude, or action. Check only the supplied candidates and keep none if none fit.
+
+If the response format asks for evidence, write a short factual description for each candidate of what its quotation says in the context of the answer. Preserve relevant qualifications. If the quotation fails to establish the proposed meaning, name what is missing. Then return only the IDs for which the participant supplies the required evidence in keep. Describing a quotation never obliges you to keep a candidate.

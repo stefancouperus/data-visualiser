@@ -2,6 +2,9 @@ import tutor from "./data-bot.md";
 import charts from "./skills/charts.md";
 import codebook from "./skills/codebook.md";
 import coding from "./skills/coding.md";
+import standardReading from "./skills/code-selection.md";
+import closeReading from "./skills/read-coding.md";
+import compareReading from "./skills/compare-coding.md";
 import verifyCoding from "./skills/verify-coding.md";
 import imports from "./skills/import.md";
 import regression from "./skills/regression.md";
@@ -13,7 +16,7 @@ const skills = {
   variables,
   research,
   charts,
-  coding,
+  coding: coding.replace("{{readingGuidance}}", standardReading.trim()),
   verifyCoding,
   codebook,
   imports,
@@ -63,7 +66,20 @@ function chartReadingFormat(panels, intent) {
   };
 }
 
-function verificationFormat(ids) {
+function verificationFormat(ids, assessQuote) {
+  const properties = {
+    ...(assessQuote && {
+      evidence: {
+        type: "object",
+        additionalProperties: false,
+        properties: Object.fromEntries(
+          ids.map((id) => [id, { type: "string" }]),
+        ),
+        required: ids,
+      },
+    }),
+    keep: { type: "array", items: { type: "string", enum: ids } },
+  };
   return {
     type: "json_schema",
     json_schema: {
@@ -71,10 +87,8 @@ function verificationFormat(ids) {
       strict: true,
       schema: {
         type: "object",
-        properties: {
-          keep: { type: "array", items: { type: "string", enum: ids } },
-        },
-        required: ["keep"],
+        properties,
+        required: Object.keys(properties),
         additionalProperties: false,
       },
     },
@@ -217,7 +231,12 @@ export default {
           return reply(400, {
             error: "Select a valid batch of coding suggestions.",
           });
-        verification = verificationFormat(candidates.map((c) => c.id));
+        verification = verificationFormat(
+          candidates.map((c) => c.id),
+          Boolean(
+            data.context.confirmedCategory && data.context.assessQuote === true,
+          ),
+        );
       }
       let responseFormat = verification;
       if (data.skill === "coding") {
@@ -238,15 +257,25 @@ export default {
         if (!responseFormat)
           return reply(400, { error: "Choose a displayed chart to read." });
       }
+      let instruction = skills[data.skill];
+      if (data.skill === "recommend")
+        instruction = [charts, regression, recommend].join("\n");
+      if (
+        data.skill === "coding" &&
+        responseFormat.json_schema.schema.properties.observations
+      ) {
+        const guidance = responseFormat.json_schema.schema.properties.support
+          ? closeReading.trim() + "\n\n" + compareReading.trim()
+          : closeReading.trim();
+        instruction = coding.replace("{{readingGuidance}}", guidance);
+      }
       const messages = [
         {
           role: "system",
           content:
             tutor +
             "\n" +
-            (data.skill === "recommend"
-              ? charts + "\n" + regression + "\n" + recommend
-              : skills[data.skill]) +
+            instruction +
             "\nHelp mode: " +
             (["guided", "request", "hints"].includes(data.mode)
               ? data.mode

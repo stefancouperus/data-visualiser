@@ -134,3 +134,87 @@ test("the model can cite only the submitted passages, approved vocabulary and su
   assert.deepEqual(inductive.properties.code, { type: "string" });
   assert.ok(inductive.required.includes("definition"));
 });
+
+test("a deductive observation can stand alone and cannot serve as a quote or a label", async () => {
+  const context = { guide, passages };
+  let calls = 0;
+  const found = await requestInterviewCoding(context, async (payload) => {
+    calls++;
+    const schema = codingFormat(payload.context).json_schema.schema;
+    assert.deepEqual(schema.required, ["observations", "suggestions"]);
+    assert.deepEqual(
+      schema.properties.observations.required,
+      passages.map((p) => p.id),
+    );
+    assert.equal(schema.properties.observations.additionalProperties, false);
+    return JSON.stringify({
+      observations: Object.fromEntries(
+        passages.map((p) => [p.id, "An unsupported interpretation"]),
+      ),
+      suggestions: [],
+    });
+  });
+  assert.equal(calls, 1);
+  assert.deepEqual(found, []);
+  for (const alternate of [
+    { ...context, readBeforeCoding: true, proposedPairs: [] },
+    { ...context, readBeforeCoding: true, guide: { mode: "inductive" } },
+    context,
+  ])
+    assert.deepEqual(codingFormat(alternate).json_schema.schema.required, [
+      "suggestions",
+    ]);
+});
+
+test("short linked answers check each available alternative against that answer or none", () => {
+  const linked = {
+    ...guide,
+    confirmedCategory: "Getting help",
+    reviewPass: "missed",
+    vocabulary: ["Staff", "Other visitors", "Printed manual", "On my own"].map(
+      (label) => ({ label }),
+    ),
+  };
+  const context = {
+    guide: linked,
+    readBeforeCoding: true,
+    passages: passages.map((p, i) => ({
+      ...p,
+      codes: i ? [] : ["Staff"],
+      declinedCodes: i ? [] : ["On my own"],
+      extracts: [{ id: "e" + i, text: p.text }],
+    })),
+  };
+  const schema = (c) => codingFormat(c).json_schema.schema;
+  const result = schema(context);
+  assert.deepEqual(result.required, ["observations", "support", "suggestions"]);
+  const checked = result.properties.support.properties;
+  assert.deepEqual(checked.p1.required, ["Other visitors", "Printed manual"]);
+  assert.deepEqual(
+    checked.p2.required,
+    linked.vocabulary.map((entry) => entry.label),
+  );
+  assert.deepEqual(checked.p1.properties["Other visitors"].enum, [
+    "none",
+    "e0",
+  ]);
+  assert.deepEqual(checked.p2.properties["Other visitors"].enum, [
+    "none",
+    "e1",
+  ]);
+  assert.ok(
+    !schema({ ...context, guide: { ...linked, confirmedCategory: "" } })
+      .properties.support,
+  );
+  assert.ok(
+    !schema({
+      ...context,
+      guide: {
+        ...linked,
+        vocabulary: Array.from({ length: 60 }, (_, i) => ({
+          label: "Code " + i,
+        })),
+      },
+    }).properties.support,
+  );
+});

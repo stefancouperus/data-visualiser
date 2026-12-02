@@ -248,7 +248,14 @@ test("evidence checks use a strict subset of candidate IDs, preserve an empty ve
     const { schema, strict } = upstream.response_format.json_schema;
     assert.equal(strict, true);
     assert.equal(schema.additionalProperties, false);
-    assert.deepEqual(schema.required, ["keep"]);
+    assert.deepEqual(
+      schema.required,
+      context.assessQuote ? ["evidence", "keep"] : ["keep"],
+    );
+    if (context.assessQuote) {
+      assert.deepEqual(schema.properties.evidence.required, ["v1"]);
+      assert.equal(schema.properties.evidence.additionalProperties, false);
+    }
     assert.deepEqual(schema.properties.keep.items.enum, ["v1"]);
     assert.equal(upstream.temperature, 0);
     assert.match(upstream.messages[0].content, /absence of evidence/);
@@ -256,7 +263,13 @@ test("evidence checks use a strict subset of candidate IDs, preserve an empty ve
       choices: [
         {
           finish_reason: truncated ? "length" : "stop",
-          message: { content: '{"keep":[]}' },
+          message: {
+            content: JSON.stringify(
+              context.assessQuote
+                ? { evidence: { v1: "" }, keep: [] }
+                : { keep: [] },
+            ),
+          },
         },
       ],
     });
@@ -275,6 +288,11 @@ test("evidence checks use a strict subset of candidate IDs, preserve an empty ve
     400,
   );
   assert.deepEqual(JSON.parse((await (await ask(context)).json()).answer), {
+    keep: [],
+  });
+  Object.assign(context, { assessQuote: true, confirmedCategory: "Activity" });
+  assert.deepEqual(JSON.parse((await (await ask(context)).json()).answer), {
+    evidence: { v1: "" },
     keep: [],
   });
   truncated = true;
@@ -387,4 +405,56 @@ test("the coding worker requires a submitted passage ID and still permits no sug
   );
   assert.equal(result.status, 200);
   assert.deepEqual(JSON.parse((await result.json()).answer).suggestions, []);
+});
+
+test("the coding instructions match the response format for this answer and codebook", async (t) => {
+  const { token } = await (
+    await worker.fetch(req("/session", { code: env.COURSE_CODE }), env)
+  ).json();
+  const examined = [];
+  t.mock.method(globalThis, "fetch", async (_, options) => {
+    const body = JSON.parse(options.body);
+    const prompt = body.messages[0].content;
+    const fields = body.response_format.json_schema.schema.properties;
+    assert.ok(!prompt.includes("{{readingGuidance}}"));
+    assert.equal(
+      prompt.includes("one short factual paraphrase"),
+      !!fields.observations,
+    );
+    assert.equal(prompt.includes("assess each listed label"), !!fields.support);
+    examined.push(Object.keys(fields));
+    return Response.json({
+      choices: [{ message: { content: '{"suggestions":[]}' } }],
+    });
+  });
+  const guide = {
+    mode: "deductive",
+    confirmedCategory: "Getting help",
+    vocabulary: [{ label: "Staff" }, { label: "Printed manual" }],
+  };
+  for (const [readBeforeCoding, extracts] of [
+    [false, []],
+    [true, [{ id: "e1" }]],
+    [true, [{ id: "e1" }, { id: "e2" }]],
+  ]) {
+    const context = {
+      guide,
+      passages: [{ id: "a", text: "I read the manual.", extracts }],
+      readBeforeCoding,
+    };
+    const response = await worker.fetch(
+      req(
+        "/ask",
+        { skill: "coding", question: "Apply labels", context },
+        token,
+      ),
+      env,
+    );
+    assert.equal(response.status, 200);
+  }
+  assert.deepEqual(examined, [
+    ["suggestions"],
+    ["observations", "suggestions"],
+    ["observations", "support", "suggestions"],
+  ]);
 });
