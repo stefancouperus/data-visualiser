@@ -164,5 +164,26 @@ test("time lines and cumulative panels draw chosen marks in the large figure and
     );
     expect(svg).toContain('data-line-symbol="triangle"');
     expect(svg).toContain('stroke-dasharray="2 4"');
+    if (kind === "cumulative") {
+      const topClearance = await page.evaluate((markup) => {
+        const preview = new DOMParser().parseFromString(
+          markup,
+          "image/svg+xml",
+        ).documentElement;
+        try {
+          document.body.append(preview);
+          const top = preview.getBoundingClientRect().top;
+          return Math.min(
+            ...Array.from(
+              preview.querySelectorAll("[data-line-symbol]"),
+              (mark) => mark.getBoundingClientRect().top - top,
+            ),
+          );
+        } finally {
+          preview.remove();
+        }
+      }, svg);
+      expect(topClearance).toBeGreaterThan(0.5);
+    }
   }
 });

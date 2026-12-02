@@ -21,6 +21,12 @@ import { drawGap } from "./survey-gap.js";
 import { drawBoxPlot } from "./box-plot.js";
 import { drawCumulative } from "./survey-cumulative.js";
 import { numericAxis } from "./numeric-axis.js";
+import {
+  dateAxis,
+  dateLabel,
+  isUtcMidnight,
+  pointScale,
+} from "./point-axis.js";
 import { drawSurveyDistribution } from "./survey-distribution.js";
 import {
   drawThemeComparison,
@@ -858,41 +864,62 @@ export function figure(
         right = w - 29,
         top = pos + 10,
         bottom = top + h;
-      const x = d3
-        .scaleLinear()
-        .domain(d3.extent(ps, (p) => p.a))
-        .nice()
-        .range([left, right]);
-      const y = d3
-        .scaleLinear()
-        .domain(d3.extent(ps.flatMap((p) => [p.low ?? p.b, p.high ?? p.b])))
-        .nice()
-        .range([bottom, top]);
+      const categories = isModel && !a.numericalPredictor;
+      const observedX = d3.extent(ps, (p) => p.a);
+      const x = pointScale(observedX, [left, right], {
+        categorical: categories,
+        nice: !a.date,
+      });
+      const y = pointScale(
+        [d3.min(ps, (p) => p.low ?? p.b), d3.max(ps, (p) => p.high ?? p.b)],
+        [bottom, top],
+        { nice: true },
+      );
       let axis = numericAxis(
-        d3.axisBottom(x),
+        d3.axisBottom(x).offset(0),
         theme.ticks,
         isModel ? a.integerPredictorExtent : a.integerXExtent,
       );
-      if (isModel && !a.numericalPredictor)
+      if (categories)
         axis = axis
           .tickValues(ps.map((p) => p.a))
           .tickFormat((i) => named("predictions", ps[i]?.label || ""));
       else if (a.date)
-        axis = axis.tickFormat((n) => new Date(n).toISOString().slice(0, 10));
+        axis = dateAxis(
+          axis,
+          observedX,
+          theme.ticks,
+          ps.every((p) => isUtcMidnight(p.a)),
+        );
       const horizontalTicks = root
         .append("g")
         .attr("transform", "translate(0," + bottom + ")")
         .call(axis);
       let tickDepth = 0;
-      if (isModel && !a.numericalPredictor) {
+      if (a.date) {
+        let lastEdge = -Infinity;
+        horizontalTicks.selectAll(".tick").each(function (value) {
+          const text = d3.select(this).select("text");
+          const half =
+            textSpace.measure(text.text(), theme.axis / theme.scale) / 2;
+          const centre = x(value);
+          if (centre - half < Math.max(4, lastEdge + 8))
+            d3.select(this).remove();
+          else {
+            lastEdge = centre + half;
+            textSpace.edge(lastEdge);
+          }
+        });
+      } else if (categories) {
         const names = ps.map((p) => named("predictions", p.label));
         const widest = textSpace.widest(names, theme.axis / theme.scale);
         // Give every category its full name, including the first and last tick.
         if (
           widest + 10 >
           Math.min(
-            2 * (w - right - 4),
-            (right - left) / Math.max(1, names.length - 1),
+            2 * (x(0) - 4),
+            2 * (w - x(names.length - 1) - 4),
+            (right - left) / names.length,
           )
         ) {
           horizontalTicks
@@ -905,16 +932,19 @@ export function figure(
           tickDepth = widest;
         }
       }
+      const verticalAxis = numericAxis(
+        d3.axisLeft(y).offset(0),
+        theme.ticks,
+        isModel ? undefined : a.integerYExtent,
+      );
+      if (isModel && a.event)
+        verticalAxis.tickValues(
+          y.ticks(theme.ticks).filter((value) => value >= 0 && value <= 1),
+        );
       root
         .append("g")
         .attr("transform", "translate(" + left + ",0)")
-        .call(
-          numericAxis(
-            d3.axisLeft(y),
-            theme.ticks,
-            isModel ? undefined : a.integerYExtent,
-          ),
-        );
+        .call(verticalAxis);
       line(field("axisY", a.y || a.unit), margin, pos - 4, 12);
       const series = order("series", [...new Set(ps.map((p) => p.g))]);
       const lineLook =
@@ -971,7 +1001,8 @@ export function figure(
             .text(
               [
                 named("series", g),
-                named("predictions", p.label) || p.a,
+                named("predictions", p.label) ||
+                  (a.date ? dateLabel(p.a) : p.a),
                 num(p.b),
               ]
                 .filter((v) => v !== "")

@@ -1,5 +1,6 @@
 import { lineEncoding, lineMarker } from "./line-appearance.js";
 import { profileLayout, profileCells } from "./survey-profile-chart.js";
+import { pointScale } from "./point-axis.js";
 import {
   create,
   curveStepAfter,
@@ -33,6 +34,12 @@ const left = inset,
 const distinct = (values) => [...new Set(values)];
 const fmt = format(".3~g");
 const usable = (r) => r && !r.undefinedShare && Number.isFinite(r.value);
+
+function percentagePanel(index, count) {
+  const height = H / count;
+  // Leave room for complete marker shapes even at exactly 0% or 100%.
+  return scaleLinear([0, 100], [(index + 1) * height - 5, index * height + 5]);
+}
 
 export function surveyThumbnail(analysis, view, datasetKind) {
   const root = create("svg")
@@ -130,10 +137,9 @@ export function surveyThumbnail(analysis, view, datasetKind) {
     const lookup = profileCells(analysis.records, groupSeries);
     const shown = first(panels, 2, "panels");
     const keys = first(series, 6, "series");
-    const h = (bottom - 3) / Math.max(1, shown.length);
     const stride = (right - left) / levels.length;
     shown.forEach((panel, index) => {
-      const y = scaleLinear([0, 100], [2 + (index + 1) * h - 2, 2 + index * h]);
+      const y = percentagePanel(index, shown.length);
       stroke(left, y(0), right, y(0), "#d2d7de");
       keys.forEach((key, i) => {
         const look = lineLook(key, i);
@@ -404,13 +410,9 @@ export function surveyThumbnail(analysis, view, datasetKind) {
         3,
         "groups",
       );
-      const height = (bottom - 2) / panels.length;
       panels.forEach((steps, i) => {
         const look = lineLook(steps[0].group, i);
-        const y = scaleLinear(
-          [0, 100],
-          [2 + (i + 1) * height - 2, 2 + i * height],
-        );
+        const y = percentagePanel(i, panels.length);
         // All thresholds are used. Steps mapping to one display pixel share
         // its final cumulative value; original percentages are never recomputed.
         const pixels = new Map();
@@ -459,13 +461,18 @@ export function surveyThumbnail(analysis, view, datasetKind) {
       empty();
       return;
     }
-    const x = scaleLinear(
+    const x = pointScale(
       extent(points, (p) => p.a),
       [left, right],
+      {
+        categorical: model && !analysis.numericalPredictor,
+        nice: !analysis.date,
+      },
     );
-    const y = scaleLinear(
+    const y = pointScale(
       [min(points, (p) => p.low ?? p.b), max(points, (p) => p.high ?? p.b)],
       [bottom - 1, 3],
+      { nice: true },
     );
     const shown = first(points, 180, model ? "estimates" : "points");
     const grouped = group(shown, (p) => p.g);
