@@ -88,6 +88,35 @@
   gap: 0.3rem;
   margin: 0.5rem 0;
 }
+.answer-group-control {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .45rem;
+  margin: .55rem 0;
+}
+.answer-group-control.is-grouped > span {
+  font-size: .9rem;
+  color: var(--ink);
+}
+.ag-question { font-weight: 600; }
+#ag-editor > button { margin: .4rem 0; }
+.ag-groups { list-style: none; padding: 0; }
+.ag-groups li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: .4rem;
+  padding: .5rem 0;
+  border-bottom: 1px solid var(--line);
+}
+.ag-groups li > div { min-width: 0; overflow-wrap: anywhere; }
+.ag-groups small { display: block; }
+.ag-options { margin: .75rem 0; padding: .65rem .85rem; border: 1px solid var(--line); border-radius: .5rem; }
+.ag-options legend { font-weight: 600; padding: 0 .25rem; }
+.ag-checks { max-height: 36vh; overflow-y: auto; margin: .2rem 0 .75rem; }
+.ag-checks label { margin: 0; padding: .3rem .1rem; overflow-wrap: anywhere; }
 @media (max-width: 550px) {
   .preview-chart-list {
     grid-template-columns: repeat(3, minmax(0, 1fr));

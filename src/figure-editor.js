@@ -3,6 +3,7 @@ import { positionFigureEditor } from "./figure-editor-position.js";
 import "./figure-editor.css";
 import { get, modal } from "./ui.js";
 import {
+  answerGroupScope,
   figureNote,
   figurePresentation,
   figureScope,
@@ -119,6 +120,7 @@ export function editFigure(analysis, view, { analyse, apply }) {
   function readDraft() {
     const next = {
       scope: figureScope(view),
+      ...(analysis.answerGroupings?.length && { answerGroupScope: answerGroupScope(analysis) }),
       text: reset ? {} : { ...edits.text },
       dimensions: {},
     };

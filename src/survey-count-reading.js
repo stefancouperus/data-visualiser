@@ -124,6 +124,7 @@ function readCell(row, negative, answerBase) {
 
 export function isSurveyCountView(view) {
   return (
+    view.answerGroupings?.length ||
     view.surveyDistribution ||
     view.surveyProfile ||
     view.categoricalPattern ||
@@ -145,6 +146,15 @@ export function surveyCountReadings(view, request) {
         question: r.fieldId ? r.group : view.x || "",
         groupValue: r.fieldId ? "" : r.group,
       }));
+  if (records.some((r) => r.displayedAnswer && r.displayedAnswer !== r.label)) {
+    const displayed = records.map((r) => ({ ...r, label: r.displayedAnswer ?? r.label }));
+    const readings = readSurveyCells(view, request, displayed);
+    if (readings.length) return readings;
+  }
+  return readSurveyCells(view, request, records);
+}
+
+function readSurveyCells(view, request, records) {
   const questions = [
     ...new Set(records.map((r) => r.question).filter(Boolean)),
   ];
@@ -204,6 +214,10 @@ export function surveyCountReadings(view, request) {
       (!g.found.size || g.found.has(r.groupValue)),
   );
   if (!rows.length || rows.length > 12) return [];
+  // Two categories can be given identical display text in Edit visual.
+  // They are still different answers; the caption alone cannot identify one.
+  const identities = rows.map((r) => JSON.stringify([r.question, r.groupValue, r.label]));
+  if (new Set(identities).size !== rows.length) return [];
   const answerBase = view.percentBase === "answer";
   if (
     negative &&

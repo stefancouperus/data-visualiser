@@ -5,7 +5,8 @@ import { chartPurpose, chartUnitOptions } from "./chart-purpose.js";
 import { pendingQualtricsPreviews } from "./qualtrics-previews.js";
 import { canImport, workingDatasets, methodLabels } from "./project-method.js";
 import { includedInterview } from "./coding-passages.js";
-import { optionLevels, isSingleAnswerField } from "./survey-answers.js";
+import { hasDefinedOptions, optionLevels, isSingleAnswerField } from "./survey-answers.js";
+import { displayAnswerOptions } from "./answer-option-groups.js";
 import { roleChoices } from "./variable-roles.js";
 import { originalPassages } from "./transcript-index.js";
 import { termHelp } from "./term-help.js";
@@ -183,7 +184,11 @@ export function available(d, v) {
   if (!x) return ["table"];
   if (x.type === "text" || x.roles?.includes("open")) return ["excerpts"];
   if (v.task === "one" && x.type === "number")
-    return ["hist", "box", "cumulative", "bars", "dots", "table"];
+    return [
+      "hist", "box", "cumulative", "bars", "dots",
+      ...(hasDefinedOptions(x) ? ["stack"] : []),
+      "table",
+    ];
   const c = ["bars", "dots", "table"];
   if (x.type !== "multiple") c.push("stack");
   if (y && v.task !== "one") c.push("grid", "small");
@@ -249,6 +254,10 @@ export function chartChoices(d, v, compatible = available(d, v)) {
   else {
     const x = d.fields.find((f) => f.id === v.x);
     const y = d.fields.find((f) => f.id === v.y);
+    const optionCount =
+      x && v.answerGroups?.[x.id]?.length
+        ? displayAnswerOptions(d, { ...v, chart: "bars" }, x).length
+        : x?.levels.length;
     if (v.task === "model" || !x) choices = compatible;
     else if (x.type === "text" || x.roles?.includes("open"))
       choices = ["excerpts"];
@@ -259,7 +268,7 @@ export function chartChoices(d, v, compatible = available(d, v)) {
           : [
               "bars",
               "dots",
-              ...(x.levels.length <= 12 ? ["stack"] : []),
+              ...(optionCount <= 12 ? ["stack"] : []),
               "table",
             ];
     else if (v.task === "group" && x.type === "number" && y?.type === "number")
@@ -271,7 +280,7 @@ export function chartChoices(d, v, compatible = available(d, v)) {
       choices = ["box", "cumulative", "table"];
     else
       choices = [
-        ...(v.task === "group" && x.levels.length <= 6 ? ["stack"] : []),
+        ...(v.task === "group" && optionCount <= 6 ? ["stack"] : []),
         "grid",
         "dots",
         "gap",
@@ -279,6 +288,17 @@ export function chartChoices(d, v, compatible = available(d, v)) {
         "small",
         "table",
       ];
+    if (
+      x?.type === "number" &&
+      hasDefinedOptions(x) &&
+      ["one", "two", "group"].includes(v.task)
+    ) {
+      // Confirmed response scales support both score summaries and answer frequencies.
+      const categorical = ["bars", "dots"];
+      if (optionCount <= (v.task === "one" ? 12 : 6)) categorical.push("stack");
+      if (v.task !== "one") categorical.push("grid", "small");
+      choices = [...new Set([...choices, ...categorical])];
+    }
   }
   const offered = choices.filter((id) => compatible.includes(id));
   return offered.length ? offered : compatible;

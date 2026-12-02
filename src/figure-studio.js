@@ -5,6 +5,7 @@ import { canSpotSurveyPatterns } from "./survey-insights.js";
 import { isInterview, canSpotInterviewPatterns } from "./interviews.js";
 import { button, icon } from "./ui.js";
 import { figureExportControl } from "./figure-export-controls.js";
+import { answerGroupControl } from "./answer-option-groups-ui.js";
 
 // draw() fills the same chart and evidence targets used by Explore, so the
 // finished figure, its downloads and the underlying answers use the same view.
@@ -38,6 +39,7 @@ export function figureStudio(project, i, dataset) {
         ${tool("editfigure", "Edit visual", "Title, notes, labels and order", icon("edit"))}
         ${tool("figurestyle", "Style and colours", figureStyles[style].label + " · " + palette.label, swatch)}
       </div>
+      ${interview ? "" : answerGroupControl(dataset, view, i)}
       <div class="figure-stage"><div class="graphic" id="graphic${i}"></div></div>
       <div id="modeldetails${i}"></div>
       <div class="studio-evidence">

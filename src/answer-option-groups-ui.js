@@ -1,0 +1,251 @@
+import { esc } from "./chart.js";
+import {
+  activeAnswerGroups,
+  answerGroupingFields,
+  sharesAnswerAxis,
+  validatedAnswerGroups,
+} from "./answer-option-groups.js";
+import { optionLevels } from "./survey-answers.js";
+import { answerGroupShortcut } from "./survey-ordinal.js";
+import { button, get, modal, opts } from "./ui.js";
+
+function sameOptions(fields) {
+  const scale = JSON.stringify(optionLevels(fields[0]));
+  return fields.every((field) => JSON.stringify(optionLevels(field)) === scale);
+}
+
+function editableFields(d, v) {
+  const fields = answerGroupingFields(d, v);
+  // Some multi-question charts share one answer axis. Edit its scale for every
+  // question together, and only when their original options match.
+  if (
+    sharesAnswerAxis(v) &&
+    (fields.length < 2 ||
+      fields.length !== v.items?.length ||
+      !sameOptions(fields))
+  )
+    return [];
+  return fields;
+}
+
+export function answerGroupControl(d, v, panel = 0) {
+  const fields = editableFields(d, v);
+  if (!fields.length) return "";
+  const attr = 'data-i="' + panel + '"';
+  const grouped = fields
+    .map((field) => ({
+      field,
+      groups: activeAnswerGroups(d, v, field.id),
+    }))
+    .filter((item) => item.groups.length);
+  const control = (label, extra = "") =>
+    button("edit-answer-groups", label, "", attr + " " + extra);
+  if (!grouped.length)
+    return (
+      '<div class="answer-group-control">' +
+      control("Combine answer options") +
+      "</div>"
+    );
+  const { field, groups } = grouped[0];
+  const before = optionLevels(field).length;
+  const after =
+    before - groups.reduce((n, group) => n + group.options.length - 1, 0);
+  const questionCount = v.task === "patterns" ? v.items.length : 1;
+  const status =
+    questionCount === 1
+      ? `${before} answer options shown as ${after}`
+      : `Answer options combined for ${grouped.length} of ${questionCount} questions`;
+  return `<div class="answer-group-control is-grouped"><span>${status}</span>
+    ${control("Edit", 'aria-label="Edit answer groups"')}
+    ${button("undo-answer-groups", "Undo", "plain", attr + ' aria-label="Undo answer grouping"')}
+  </div>`;
+}
+
+export function undoAnswerGroups(d, v, apply) {
+  const next = new Map(Object.entries(v.answerGroups || {}));
+  for (const field of editableFields(d, v)) next.delete(field.id);
+  apply(Object.fromEntries(next));
+}
+
+export function editAnswerGroups(d, v, apply) {
+  const fields = editableFields(d, v);
+  if (!fields.length) return;
+  const draft = new Map(Object.entries(v.answerGroups || {}));
+  // Hide stale definitions from a re-labelled questionnaire; core validation
+  // uses the same rule for displaying the figure.
+  for (const f of fields) draft.set(f.id, activeAnswerGroups(d, v, f.id));
+  const all = fields.length > 1 && sameOptions(fields);
+  const targets = [
+    ...(all ? [fields] : []),
+    ...(sharesAnswerAxis(v) ? [] : fields.map((f) => [f])),
+  ];
+  let selection =
+    all &&
+    targets.length > 1 &&
+    fields.some(
+      (f) =>
+        JSON.stringify(draft.get(f.id)) !==
+        JSON.stringify(draft.get(fields[0].id)),
+    )
+      ? 1
+      : 0;
+  let editing = -1;
+  const targetsNow = () => targets[selection];
+  const groupsNow = () => {
+    const chosen = targetsNow();
+    const groups = draft.get(chosen[0].id);
+    return chosen.every(
+      (f) => JSON.stringify(draft.get(f.id)) === JSON.stringify(groups),
+    )
+      ? groups
+      : [];
+  };
+  function write(groups) {
+    for (const field of targetsNow())
+      draft.set(field.id, validatedAnswerGroups(field, groups));
+    editing = -1;
+  }
+
+  const collective =
+    fields.length === v.items?.length
+      ? "All selected questions"
+      : "All eligible questions (" + fields.length + ")";
+  const targetNames = targets.map((chosen, i) => [
+    String(i),
+    chosen.length > 1 ? collective : chosen[0].label,
+  ]);
+  const scope =
+    targets.length > 1
+      ? '<label for="ag-target">Apply to</label><select id="ag-target">' +
+        opts(targetNames, String(selection)) +
+        "</select>"
+      : '<p class="ag-question">' + esc(targetNames[0][1]) + "</p>";
+  const questions = all
+    ? '<details id="ag-questions"><summary>Questions included (' +
+      fields.length +
+      ")</summary><ul>" +
+      fields.map((f) => "<li>" + esc(f.label) + "</li>").join("") +
+      "</ul></details>"
+    : "";
+  modal(
+    "Combine answer options",
+    scope + questions + '<div id="ag-editor"></div>',
+    () => {
+      collect();
+      apply(
+        Object.fromEntries([...draft].filter(([, groups]) => groups?.length)),
+      );
+    },
+    "Apply to this figure",
+  );
+  get("closeDialog").textContent = "Cancel";
+
+  function collect() {
+    const name = get("ag-name")?.value.trim() || "";
+    const options = Array.from(
+      get("ag-editor").querySelectorAll('input[type="checkbox"]:checked'),
+      (node) => optionLevels(targetsNow()[0])[Number(node.value)],
+    );
+    if (!name && !options.length && editing < 0) return false;
+    const groups = groupsNow().filter((_, i) => i !== editing);
+    write([...groups, { label: name, options }]);
+    return true;
+  }
+
+  function draw() {
+    get("formerror").textContent = "";
+    const field = targetsNow()[0];
+    const groups = groupsNow();
+    const current = groups[editing];
+    const levels = optionLevels(field);
+    const used = new Set(
+      groups.filter((_, i) => i !== editing).flatMap((g) => g.options),
+    );
+    const remaining = levels.filter((value) => !used.has(value));
+    const preset = answerGroupShortcut(levels);
+    if (get("ag-questions"))
+      get("ag-questions").hidden = targetsNow().length === 1;
+    let presetButton = "";
+    if (preset) {
+      const fewer = preset.groups.reduce((n, g) => n + g.options.length - 1, 0);
+      const name =
+        levels.length - fewer === 3
+          ? "Use three categories"
+          : "Combine " + preset.family + " levels";
+      const hint = preset.groups.map((g) => g.options.join(" + ")).join(" · ");
+      presetButton = `<button type="button" data-ag-preset title="${esc(hint)}">${esc(name)}</button>`;
+    }
+    const listing = groups
+      .map(
+        (group, i) => `<li>
+      <div><strong>${esc(group.label)}</strong><small>${esc(group.options.join(" + "))}</small></div>
+      <div><button type="button" class="plain" data-ag-edit="${i}" aria-label="Change ${esc(group.label)}">Change</button>
+      <button type="button" class="plain" data-ag-remove="${i}" aria-label="Separate ${esc(group.label)}">Separate</button></div>
+    </li>`,
+      )
+      .join("");
+    const checkboxes = levels
+      .map((value, i) =>
+        used.has(value)
+          ? ""
+          : `<label class="tick"><input type="checkbox" value="${i}" ${current?.options.includes(value) ? "checked" : ""}><span>${esc(value)}</span></label>`,
+      )
+      .join("");
+    const editor =
+      remaining.length >= 2
+        ? `
+      <fieldset class="ag-options"><legend>${current ? "Change this combination" : "Choose answers to combine"}</legend>
+        <div class="ag-checks">${checkboxes}</div>
+        <label>Name for these answers<input id="ag-name" value="${esc(current?.label || "")}" placeholder="Name to show in the figure"></label>
+        ${remaining.length >= 4 ? '<button type="button" class="plain" data-ag-add>Add another combination</button>' : ""}
+      </fieldset>`
+        : remaining.length
+          ? `<p>Shown separately: <strong>${esc(remaining[0])}</strong></p>`
+          : "";
+    get("ag-editor").innerHTML =
+      presetButton +
+      (listing
+        ? `<ul class="ag-groups" aria-label="Combined categories">${listing}</ul>`
+        : "") +
+      editor +
+      "<small>Other answer options keep their original wording.</small>";
+  }
+
+  get("ag-editor").onclick = (event) => {
+    const target = event.target.closest("button");
+    if (!target) return;
+    try {
+      if (target.hasAttribute("data-ag-preset"))
+        write(answerGroupShortcut(optionLevels(targetsNow()[0])).groups);
+      else if (target.hasAttribute("data-ag-add")) {
+        if (!collect())
+          throw Error(
+            "Choose at least two answers and give them a name first.",
+          );
+      } else if (target.hasAttribute("data-ag-edit"))
+        editing = Number(target.dataset.agEdit);
+      else if (target.hasAttribute("data-ag-remove"))
+        write(
+          groupsNow().filter((_, i) => i !== Number(target.dataset.agRemove)),
+        );
+      else return;
+      draw();
+      if (target.hasAttribute("data-ag-edit")) get("ag-name")?.focus();
+    } catch (error) {
+      get("formerror").textContent = error.message;
+    }
+  };
+  if (get("ag-target"))
+    get("ag-target").onchange = (event) => {
+      try {
+        collect();
+        selection = Number(event.target.value);
+        editing = -1;
+        draw();
+      } catch (error) {
+        event.target.value = String(selection);
+        get("formerror").textContent = error.message;
+      }
+    };
+  draw();
+}

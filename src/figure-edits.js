@@ -1,3 +1,5 @@
+import { formatAnswerGrouping } from "./answer-option-groups.js";
+
 // Presentation stays attached to the selected variables. The analysis and its
 // evidence keys always retain the original responses, themes and quantities.
 export function figureScope(v) {
@@ -33,6 +35,31 @@ export function figureScope(v) {
 
 export const selectedPanelsNote =
   "Showing {selected} of {total} visuals. Counts and percentages use the original analysis.";
+
+export function answerGroupScope(analysis) {
+  if (!analysis.answerGroupings?.length) return;
+  return JSON.stringify(analysis.answerGroupings.map(({ fieldId, groups }) => [fieldId, groups]));
+}
+
+// Grouped multi-question figures edit the whole question/answer row; a
+// single-question chart and an overlay edit the answer label directly.
+export function figureAnswerLabel(analysis, named, label, question) {
+  if (analysis.surveyDistribution && !analysis.surveyProfile) {
+    const row = question + " · " + label;
+    const shown = named("groups", row);
+    return shown === row ? label : shown;
+  }
+  return named("labels", label);
+}
+
+export function figureGroupingNote(analysis, named) {
+  if (!analysis.answerGroupings?.length) return;
+  return formatAnswerGrouping(
+    analysis.answerGroupings, analysis.selectedLabels,
+    (label, field) => figureAnswerLabel(analysis, named, label, field.question),
+    (question) => named("questions", question),
+  );
+}
 
 // A deliberately blank note stays hidden. A rewritten note containing sample
 // details is valid only while its underlying automatically generated text agrees.
@@ -180,7 +207,10 @@ export function figurePresentation(a, v, editing = false) {
   const dimensions = figureParts(a, v);
   const aliases = new Map(),
     ranks = new Map();
+  const sameAnswers = edits.answerGroupScope === answerGroupScope(a);
   for (const { key, keys, reorder } of dimensions) {
+    if (!sameAnswers && (key === "labels" || (key === "groups" && a.surveyDistribution)))
+      continue;
     const setting = edits.dimensions?.[key];
     aliases.set(
       key,

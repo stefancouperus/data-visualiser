@@ -189,3 +189,105 @@ test("a model-written combined count is recognised even when the student used di
     [3, 4],
   );
 });
+
+test("the bot distinguishes a plotted category from its original answers and counts mixed requests once", () => {
+  const d = survey();
+  const view = {
+    ...v,
+    answerGroups: {
+      c0: [{ label: "Agree", options: ["Agree", "Strongly agree"] }],
+    },
+  };
+  const ask = (answers) =>
+    combinedAnswerRequest(
+      d,
+      view,
+      "For Street lighting, how many chose " + answers + "?",
+    );
+  assert.deepEqual(
+    ask("Agree or Strongly agree").results.map((r) => [r.n, r.den]),
+    [[3, 5]],
+  );
+  assert.deepEqual(
+    ask("Agree").results.map((r) => [r.n, r.den]),
+    [[3, 5]],
+  );
+  assert.deepEqual(
+    ask("Strongly agree").results.map((r) => [r.n, r.den]),
+    [[1, 5]],
+  );
+  assert.deepEqual(
+    ask("the original option Agree").results.map((r) => [r.n, r.den]),
+    [[2, 5]],
+  );
+  assert.match(
+    ask("Agree").message,
+    /“Agree” includes “Agree” and “Strongly agree”/,
+  );
+  assert.equal(ask("Agree or unknown").results, undefined);
+  assert.equal(ask("Agree in Birch"), undefined);
+  assert.ok(
+    claimsCombinedCount(
+      d,
+      view,
+      "999 respondents chose Agree or Strongly agree.",
+    ),
+  );
+});
+
+test("manual category names, their component travel modes and unrelated original options can be combined", () => {
+  const d = makeTable(
+    [
+      ["Travel mode", "Area"],
+      ["Bicycle", "East"],
+      ["Bicycle", "East"],
+      ["Walk", "West"],
+      ["Bus", "East"],
+      ["Car", "West"],
+      ["", "East"],
+    ],
+    "Travel",
+  );
+  const view = {
+    task: "group",
+    chart: "bars",
+    x: "c0",
+    y: "c1",
+    answerGroups: {
+      c0: [{ label: "Active travel", options: ["Bicycle", "Walk"] }],
+    },
+  };
+  const ask = (q) => combinedAnswerRequest(d, view, q);
+  assert.deepEqual(
+    ask("How many chose Active travel or Bicycle?").results.map((r) => [
+      r.n,
+      r.den,
+    ]),
+    [[3, 5]],
+  );
+  assert.deepEqual(
+    ask("How many chose Active travel or Bus?").results.map((r) => [
+      r.n,
+      r.den,
+    ]),
+    [[4, 5]],
+  );
+  assert.deepEqual(
+    ask("How many chose Bicycle or Bus?").results.map((r) => [r.n, r.den]),
+    [[3, 5]],
+  );
+  assert.deepEqual(
+    ask("For each group, how many chose Active travel or Bicycle?").results.map(
+      (r) => [r.group, r.n, r.den],
+    ),
+    [
+      ["East", 2, 3],
+      ["West", 1, 2],
+    ],
+  );
+  assert.match(
+    ask("How many chose Active travel?").message,
+    /“Active travel” includes “Bicycle” and “Walk”/,
+  );
+  assert.equal(ask("How many chose Active travel or Tram?").results, undefined);
+});

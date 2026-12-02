@@ -26,6 +26,8 @@ import { activeProjectSlot } from "./active-project.js";
 import { editFigure } from "./figure-editor.js";
 import {
   figurePresentation,
+  figureAnswerLabel,
+  figureGroupingNote,
   figureScope,
   filterDisplayValue,
   modelDisplayTerm,
@@ -43,12 +45,19 @@ import {
 } from "./qualtrics-previews.js";
 import { structuredAnswer } from "./bot-response.js";
 import {
-  answerOptions,
   claimsCombinedCount,
   combinationFields,
   combinedAnswerRequest,
   combinedAnswerTotals,
 } from "./combined-answers.js";
+import {
+  displayAnswerOptions,
+  originalAnswerOptions,
+} from "./answer-option-groups.js";
+import {
+  editAnswerGroups,
+  undoAnswerGroups,
+} from "./answer-option-groups-ui.js";
 import {
   asksForThemePatterns,
   asksForWithinInterviewPatterns,
@@ -1680,7 +1689,8 @@ function summary(
   if (v.filter) {
     const field = d.fields?.find((f) => f.id === v.filter);
     const label = field?.label || (v.filter === "source" ? "Source" : v.filter);
-    const value = filterDisplayValue(d, v, result);
+    const groupedOutcome = result.answerGroupings?.some((g) => g.fieldId === v.filter);
+    const value = groupedOutcome ? v.value : filterDisplayValue(d, v, result);
     const filterNote = (display) =>
       v.value === ""
         ? " Filtered to blank answers for " + label + "."
@@ -1690,7 +1700,9 @@ function summary(
             "” for " +
             label +
             "."
-          : " Filtered by " + label + " = “" + display + "”.";
+          : groupedOutcome
+            ? " Filtered to the original answer “" + display + "” for " + label + "."
+            : " Filtered by " + label + " = “" + display + "”.";
     if (result.legacyNote || value !== v.value)
       result.legacyNote =
         (result.legacyNote || result.note) + filterNote(v.value);
@@ -1778,7 +1790,8 @@ function draw(i, logTitle) {
       "</details>";
 }
 function applyFigureAppearance(i, changes) {
-  const saved = step === 3 && displayedSavedFigure(project, comparing());
+  const saved =
+    step === 3 ? displayedSavedFigure(project, comparing()) : undefined;
   const view = project.views[i];
   Object.assign(view, changes);
   if (saved?.views[i]) Object.assign(saved.views[i], structuredClone(changes));
@@ -2498,8 +2511,13 @@ function botContext(question = "", intent = "") {
         selectionEditsAwaitingApply:
           !!draft && changedSelectionKeys(draft.base, draft.view).length > 0,
       };
+      const visibleRecords =
+        intent === "count" ? a.records : a.records?.slice(0, 120);
       return {
         ...a,
+        ...(a.answerGroupings?.length && {
+          answerGroupingNote: figureGroupingNote(a, presentation.named),
+        }),
         appearance,
         panel: i ? "right" : "left",
         selectedQuestions: viewName(d, project.views[i]),
@@ -2529,13 +2547,14 @@ function botContext(question = "", intent = "") {
         categoricalPattern:
           project.views[i].task !== "patterns" &&
           d.kind === "table" &&
-          ["ordered", "category", "multiple"].includes(
-            d.fields.find((f) => f.id === project.views[i].x)?.type,
-          )
+          (a.answerGroupings?.length ||
+            ["ordered", "category", "multiple"].includes(
+              d.fields.find((f) => f.id === project.views[i].x)?.type,
+            ))
             ? categoricalPattern(a.records || [])
             : undefined,
         calculatedForSelection:
-          project.views[i].task === "patterns"
+          project.views[i].task === "patterns" || a.answerGroupings?.length
             ? undefined
             : analyticalEvidence(d, project.views[i], question),
         pairedStatistics:
@@ -2543,7 +2562,15 @@ function botContext(question = "", intent = "") {
         excerpt: undefined,
         points: a.points?.slice(0, 40),
         pointsTotal: a.points?.length,
-        records: intent === "count" ? a.records : a.records?.slice(0, 120),
+        records:
+          a.answerGroupings?.length && appearance.renamedLabels.length
+            ? visibleRecords.map((record) => ({
+                ...record,
+                displayedAnswer: figureAnswerLabel(
+                  a, presentation.named, record.label, record.question,
+                ),
+              }))
+            : visibleRecords,
         recordsTotal: a.records?.length,
         settings: tutorViewSettings(project.views[i]),
       };
@@ -2557,6 +2584,9 @@ function botContext(question = "", intent = "") {
     return {
       ...basic,
       views: views.map(({ panel, title }) => ({ panel, title })),
+      ...(views.some((v) => v.answerGroupings?.length) && {
+        hasCombinedAnswers: true,
+      }),
       chartReadings: chartReadingOptions(views, intent, question),
     };
   }
@@ -3261,9 +3291,7 @@ async function chooseCombinedAnswers(dataset, view) {
   const controls = fields
     .map(
       (f, i) =>
-        `<fieldset class="pick-items"><legend>${esc(f.label)}</legend><div class="item-list">${answerOptions(
-          f,
-        )
+        `<fieldset class="pick-items"><legend>${esc(f.label)}</legend><div class="item-list">${displayAnswerOptions(dataset, view, f)
           .map(
             (option) =>
               `<label class="tick"><input type="checkbox" data-total-field="${i}" value="${esc(option)}">${esc(option)}</label>`,
@@ -3841,21 +3869,25 @@ async function ask(question, skill, intent = "") {
   if (pattern) context.requestedPattern = pattern;
   if (
     intent === "count" &&
-    context.chartReadings?.some((part) => part.clarification)
+    (context.chartReadings?.some((part) => part.clarification) ||
+      (context.hasCombinedAnswers &&
+        context.chartReadings?.every((part) => part.options.length === 1)))
   ) {
     const message = {
       role: "assistant",
       content: renderChartReading(context.chartReadings),
     };
     history.push({ role: "user", content: question }, message);
-    countFollowup = {
-      owner: project,
-      dataset,
-      views: JSON.stringify(project.views),
-      step,
-      readings: context.chartReadings,
-      message,
-    };
+    countFollowup = context.chartReadings.some((part) => part.clarification)
+      ? {
+          owner: project,
+          dataset,
+          views: JSON.stringify(project.views),
+          step,
+          readings: context.chartReadings,
+          message,
+        }
+      : undefined;
     proposal = captionDraft = null;
     lastQuestion = "";
     render();
@@ -4600,14 +4632,13 @@ function patternEvidence(i, index) {
     const fields = v.items.map((id) => d.fields.find((f) => f.id === id));
     const groupField = d.fields.find((f) => f.id === v.groupBy);
     const visibleFields = groupField ? [groupField, ...fields] : fields;
+    const question = fields.find((f) => f.id === cell.fieldId);
+    const originals = new Set(cell.originalOptions || [cell.label]);
     const rows = filteredRows(d, v).filter((r) => {
       if (v.groupBy && groupValue(d, v.groupBy, r) !== cell.groupValue)
         return false;
       if (v.patternMode === "separate")
-        return patternAnswers(
-          r,
-          fields.find((f) => f.id === cell.fieldId),
-        ).includes(cell.label);
+        return patternAnswers(r, question).some((value) => originals.has(value));
       return fields.every(
         (f, j) =>
           hasAnswer(r, f) &&
@@ -4615,7 +4646,6 @@ function patternEvidence(i, index) {
             JSON.stringify(cell.keyParts[j]),
       );
     });
-    const question = fields.find((f) => f.id === cell.fieldId);
     const cellDescription = question
       ? `<p><strong>${esc(question.label)}</strong> · ${esc(cell.label)}${groupField ? "<br>" + esc(groupField.label) + " · " + esc(cell.groupValue) : ""}</p>`
       : "";
@@ -4729,6 +4759,8 @@ function evidence(i, match, codingPrompt = "") {
   }
   if (!isText) {
     const x = d.fields.find((f) => f.id === v.x);
+    const originals =
+      match && x ? originalAnswerOptions(d, v, x.id, match.code) : [];
     const bin =
       match && v.chart === "density"
         ? summary(i).records.find(
@@ -4740,8 +4772,8 @@ function evidence(i, match, codingPrompt = "") {
         !match ||
         (v.chart === "density"
           ? bin && matchesNumericCell(r, v, bin)
-          : matchesValue(r, x, match.code) &&
-            (!v.y || r[v.y] === match.source)),
+          : originals.some((value) => matchesValue(r, x, value)) &&
+            (v.task === "one" || !v.y || r[v.y] === match.source)),
     );
 
     const fields = d.fields.filter((f) => f.type !== "metadata");
@@ -5505,6 +5537,23 @@ async function action(act, el) {
         project.confirmed.push(answers.id);
       goto(2);
       evidence(0);
+      return;
+    }
+    case "edit-answer-groups":
+    case "undo-answer-groups": {
+      const view = project.views[i];
+      const change =
+        act === "edit-answer-groups" ? editAnswerGroups : undoAnswerGroups;
+      change(d, view, (next) => {
+        applyFigureAppearance(i, { answerGroups: next });
+        const draft = pendingSelections.get(i);
+        if (draft) {
+          draft.base.answerGroups = structuredClone(next);
+          draft.view.answerGroups = structuredClone(next);
+        }
+        proposal = captionDraft = null;
+        render();
+      });
       return;
     }
     case "combineanswers":

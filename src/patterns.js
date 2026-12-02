@@ -9,6 +9,13 @@ import { asSurveyProfile, sharedSurveyScale } from "./survey-profile.js";
 import { interviewMap } from "./interview-maps.js";
 import { themeComparison } from "./theme-comparison.js";
 import {
+  answerGroupingPlan,
+  describeAnswerGrouping,
+  groupedLevels,
+  matchingAnswerGroups,
+  sharesAnswerAxis,
+} from "./answer-option-groups.js";
+import {
   numberBands,
   orderedGroups,
   comparisonGroups,
@@ -69,11 +76,11 @@ export function extraSurveyPatternCharts(d, v) {
     )
   )
     return [];
-  const scales = fields.map(f => optionLevels(f));
-  if (scales.some((scale) => !scale.length || scale.length > 12)) return [];
+  const scales = fields.map((f) => optionLevels(f));
+  if (scales.some((scale) => !scale.length)) return [];
   const single = fields.every((f) => f.type !== "multiple");
   if ((v.patternMode || "together") === "together")
-    return single && fields.length === 2 ? ["grid"] : [];
+    return single && fields.length === 2 && scales.every((s) => s.length <= 12) ? ["grid"] : [];
   const first = new Set(scales[0]);
   if (
     !scales.every(
@@ -82,6 +89,10 @@ export function extraSurveyPatternCharts(d, v) {
   )
     return [];
   if (new Set(fields.map((f) => f.label)).size !== fields.length) return [];
+  const plan = answerGroupingPlan(d, { ...v, chart: "grid" });
+  if (!matchingAnswerGroups(fields, scales[0], plan) ||
+      groupedLevels(scales[0], plan.lookups.get(fields[0].id)).length > 12)
+    return [];
   return single ? ["grid", "stack"] : ["grid"];
 }
 
@@ -134,22 +145,32 @@ export function patternSummary(d, v) {
       .slice(0, selectionLimit);
     return themeComparison(d, v, labels, groupValue);
   }
-  if (v.chart === "profile") {
-    const scale = sharedSurveyScale(d, v);
-    if (!scale)
-      throw Error(
-        "Choose questions with a shared answer scale and percentages within each group to overlay their distributions.",
-      );
-    return asSurveyProfile(
-      v.groupBy ? groupedSummary(d, v) : summarise(d, v),
-      v,
-      scale,
+  const plan = answerGroupingPlan(d, v);
+  if (
+    plan.lookups.size &&
+    v.chart !== "profile" &&
+    sharesAnswerAxis(v) &&
+    !extraSurveyPatternCharts(d, v).includes(v.chart)
+  )
+    throw Error(
+      "Choose the same combined answer categories for every question sharing this scale, or show the questions as separate bars.",
     );
-  }
-  if (v.groupBy) return groupedSummary(d, v);
-  return summarise(d, v);
+  const scale = v.chart === "profile" ? sharedSurveyScale(d, v, plan) : null;
+  if (v.chart === "profile" && !scale)
+    throw Error(
+      "Choose questions with a shared answer scale and the same combined categories, using percentages within each group, to overlay their distributions.",
+    );
+  const summary = v.groupBy
+    ? groupedSummary(d, v, plan)
+    : summarise(d, v, plan);
+  return describeAnswerGrouping(
+    scale ? asSurveyProfile(summary, v, scale) : summary,
+    plan,
+  );
 }
-function summarise(d, v, rankLimit = 12, choices = new Map(patternChoices(d))) {
+function summarise(
+  d, v, plan, rankLimit = 12, choices = new Map(patternChoices(d)),
+) {
   const text = d.kind === "text";
   const items = [...new Set(v.items || [])]
     .filter((id) => choices.has(id))
@@ -276,13 +297,19 @@ function summarise(d, v, rankLimit = 12, choices = new Map(patternChoices(d))) {
       ". Each percentage uses that question’s answered records. A person can tick several options in a multiple-answer question.";
     for (const f of fields) {
       const tally = new Map();
+      const observed = new Set();
+      const lookup = plan.lookups.get(f.id);
       let den = 0;
       for (const row of rows) {
         const picks = patternAnswers(row, f);
         if (hasAnswer(row, f)) den++;
-        for (const pick of picks) tally.set(pick, (tally.get(pick) || 0) + 1);
+        for (const pick of picks) {
+          observed.add(pick);
+          const label = lookup?.get(pick) ?? pick;
+          tally.set(label, (tally.get(label) || 0) + 1);
+        }
       }
-      const labels = optionLevels(f, tally.keys());
+      const labels = groupedLevels(optionLevels(f, observed), lookup);
       for (const label of labels) {
         const n = tally.get(label) || 0;
         a.records.push({
@@ -351,7 +378,7 @@ function summarise(d, v, rankLimit = 12, choices = new Map(patternChoices(d))) {
   return a;
 }
 
-function groupedSummary(d, v) {
+function groupedSummary(d, v, plan) {
   const text = d.kind === "text",
     key = v.groupBy,
     mode = v.patternMode || patternModes(text, !!d.openAnswers)[0][0];
@@ -397,7 +424,7 @@ function groupedSummary(d, v) {
       : { ...d, rows: entries, rules: [] };
   const view = { ...v, groupBy: "", filter: "" };
   const choices = new Map(patternChoices(d));
-  const pooled = summarise(subset(included, allPassages), view, 12, choices);
+  const pooled = summarise(subset(included, allPassages), view, plan, 12, choices);
   const themes = text && mode === "sources",
     byPassage = themes && v.themeUnit === "passages";
   const distribution = !text && mode === "separate";
@@ -465,7 +492,7 @@ function groupedSummary(d, v) {
     const entries = buckets.get(group) || [];
     const ps = passageBuckets.get(group) || [];
     const data = subset(entries, ps),
-      part = summarise(data, view, Infinity, choices);
+      part = summarise(data, view, plan, Infinity, choices);
     const den = themes
       ? byPassage
         ? ps.length

@@ -1,10 +1,15 @@
 import { isUnrankedAnswer, recognisedOrdinalScale } from "./survey-ordinal.js";
 import { hasDefinedOptions, optionLevels } from "./survey-answers.js";
+import {
+  answerGroupingPlan,
+  groupedLevels,
+  matchingAnswerGroups,
+} from "./answer-option-groups.js";
 
 // A questionnaire supplies all offered options, while a CSV can contain only
 // the answers people gave. A recognisable agreement vocabulary can align
 // partially observed scales without supplying a zero for an unknown option.
-export function sharedSurveyScale(d, v) {
+export function sharedSurveyScale(d, v, plan) {
   if (
     d?.kind !== "table" ||
     v.task !== "patterns" ||
@@ -30,9 +35,12 @@ export function sharedSurveyScale(d, v) {
   if (new Set(fields.map((f) => f.label)).size !== fields.length) return null;
   const options = fields.map((f) => optionLevels(f));
   const union = [...new Set(options.flat())];
+  plan ??= answerGroupingPlan(d, { ...v, chart: "profile" });
+  const first = plan.lookups.get(fields[0].id);
   if (
     union.length < 2 ||
-    union.length > 12 ||
+    (union.length > 12 &&
+      (!first || groupedLevels(union, first).length > 12)) ||
     options.some((levels) => !levels.length)
   )
     return null;
@@ -97,9 +105,22 @@ export function sharedSurveyScale(d, v) {
         1e-10 * Math.max(1, Math.abs(step))
       );
     });
+  const levels = orderedLevels || options[sourceOrder] || union;
+  const ordered = Boolean(orderedLevels) && !unranked && evenlySpaced;
+  if (!plan.lookups.size) return { levels, ordered };
+  const originalLevels = levels.map(String);
+  if (!matchingAnswerGroups(fields, originalLevels, plan)) return null;
+  const displayed = groupedLevels(originalLevels, first);
+  // If a category combines non-adjacent ranks, a line would imply an order
+  // the new categories no longer possess. They can still be compared as dots.
+  const positions = originalLevels.map((level) =>
+    displayed.indexOf(first.get(level) ?? level),
+  );
   return {
-    levels: orderedLevels || options[sourceOrder] || union,
-    ordered: Boolean(orderedLevels) && !unranked && evenlySpaced,
+    levels: displayed,
+    ordered:
+      ordered &&
+      positions.every((position, i) => !i || position >= positions[i - 1]),
   };
 }
 

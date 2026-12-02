@@ -3,6 +3,48 @@ import assert from "node:assert/strict";
 import { makeTable } from "../src/import.js";
 import { patternSummary } from "../src/patterns.js";
 import { applyAnswerLabels } from "../src/survey-labels.js";
+import { answerGroupShortcut } from "../src/survey-ordinal.js";
+
+test("the agreement shortcut retains original wording and leaves neutral and non-substantive replies separate", () => {
+  const shortcut = answerGroupShortcut([
+    "Helemaal mee eens",
+    "Mee eens",
+    "Neutraal",
+    "Mee oneens",
+    "Helemaal mee oneens",
+    "Weet niet",
+  ]);
+  assert.deepEqual(shortcut.groups, [
+    { label: "Mee oneens", options: ["Mee oneens", "Helemaal mee oneens"] },
+    { label: "Mee eens", options: ["Helemaal mee eens", "Mee eens"] },
+  ]);
+  for (const other of [
+    ["Left", "Centre", "Right", "Neutral", "Other"],
+    ["Strongly agree", "Agree", "Neutral", "Disagree", "Unknown meaning"],
+    ["1", "2", "3", "4", "5"],
+  ])
+    assert.equal(answerGroupShortcut(other), null);
+});
+
+test("scale shortcuts use the actual frequency, satisfaction, likelihood or intensity labels", () => {
+  for (const [family, options] of [
+    ["frequency", ["Never", "Rarely", "Sometimes", "Often", "Always"]],
+    ["frequency", ["Nooit", "Zelden", "Soms", "Vaak", "Altijd"]],
+    ["satisfaction", ["Very dissatisfied", "Dissatisfied", "Neutral", "Satisfied", "Very satisfied"]],
+    ["satisfaction", ["Zeer ontevreden", "Ontevreden", "Neutraal", "Tevreden", "Zeer tevreden"]],
+    ["likelihood", ["Very unlikely", "Unlikely", "Neutral", "Likely", "Very likely"]],
+    ["likelihood", ["Zeer onwaarschijnlijk", "Onwaarschijnlijk", "Neutraal", "Waarschijnlijk", "Zeer waarschijnlijk"]],
+    ["intensity", ["Very low", "Low", "Moderate", "High", "Very high"]],
+  ]) {
+    const shortcut = answerGroupShortcut([...options, "Don't know"]);
+    assert.equal(shortcut.family, family);
+    assert.deepEqual(shortcut.groups.map((group) => group.options), [
+      options.slice(0, 2), options.slice(3),
+    ]);
+    assert.ok(shortcut.groups.every((group) => group.label === group.options.join(" / ")));
+  }
+  assert.equal(answerGroupShortcut(["Never", "Rarely", "Sometimes", "Often"]), null);
+});
 
 test("new surveys show recognised agreement levels in scale order without changing the original answers", () => {
   const observed = [

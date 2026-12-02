@@ -10,6 +10,7 @@ import {
   paperFor,
 } from "./figure-styles.js";
 import {
+  figureGroupingNote,
   figureNote,
   figurePresentation,
   selectedPanelsNote,
@@ -145,6 +146,7 @@ export function figure(
     interactive &&
     (v.task === "patterns" ||
       v.task === "words" ||
+      a.answerGroupings?.length ||
       ["grid", "density", "presence"].includes(v.chart));
   const style = styleFor(v.style),
     theme = figureStyles[style],
@@ -268,6 +270,33 @@ export function figure(
     labels = [...new Set(records.map((r) => r.label))];
   const labelIndex = new Map(labels.map((key, i) => [key, i]));
   const markInk = categoryInk(palette, highlighted, mono);
+  const groupedEvidence =
+    interactive && a.answerGroupings?.length && v.task !== "patterns";
+  function answerEvidence(mark, row) {
+    if (!groupedEvidence) return;
+    const description = [named("groups", row.group), named("labels", row.label)]
+      .filter(Boolean)
+      .join(" · ");
+    mark
+      .attr("data-code", row.label)
+      .attr("data-source", row.group)
+      .attr("role", "button")
+      .attr("tabindex", 0)
+      .attr("cursor", "pointer")
+      .attr("aria-label", "Read underlying responses: " + description);
+  }
+  function answerRow(row, y, height) {
+    if (!groupedEvidence) return;
+    answerEvidence(
+      root.append("rect")
+        .attr("x", margin)
+        .attr("y", y)
+        .attr("width", w - 2 * margin)
+        .attr("height", height)
+        .attr("fill", "transparent"),
+      row,
+    );
+  }
   function bars(list, mark, rowDimension = "labels") {
     if (!list.length) return;
     const max = Math.max(1, ...records.map((r) => r.value)),
@@ -285,7 +314,8 @@ export function figure(
       );
     const scale = d3.scaleLinear([0, max], [0, Math.max(165, w - left - 85)]);
     for (const r of list) {
-      line(named(rowDimension, r.label), margin, pos + 5);
+      const key = rowDimension === "groups" ? r.group : r.label;
+      line(named(rowDimension, key), margin, pos + 5);
       const colour = markInk(
         groups.length === 1 &&
           labels.length <= palette.length &&
@@ -297,6 +327,7 @@ export function figure(
       );
       if (r.undefinedShare) {
         line("No answers", left, pos + 5, 13);
+        answerRow(r, pos - theme.row / 2, theme.row);
         pos += theme.row;
         continue;
       }
@@ -327,6 +358,7 @@ export function figure(
         pos + 5,
         13,
       );
+      answerRow(r, pos - theme.row / 2, theme.row);
       pos += theme.row;
     }
   }
@@ -515,6 +547,7 @@ export function figure(
       records,
       groups,
       named,
+      answerEvidence,
       width: w,
       margin,
       pos,
@@ -583,6 +616,7 @@ export function figure(
         emphasise,
       );
       band?.attr("height", pos - 14 - rowTop);
+      answerRow(r, rowTop, pos - 14 - rowTop);
       if (style === "report")
         rule(pos - 14, w - margin, d3.interpolateRgb(paper, accent)(0.35), 0.7);
     }
@@ -821,6 +855,7 @@ export function figure(
           .filter(Boolean)
           .join(" · ");
         segment.append("title").text(description);
+        answerEvidence(segment, r);
         if (v.task === "patterns")
           segment
             .attr("data-pattern-row", originalRows.get(r))
@@ -1060,9 +1095,7 @@ export function figure(
       line(named("labels", label), margin, pos, 14, true);
       pos += 22;
       bars(
-        records
-          .filter((r) => r.label === label)
-          .map((r) => ({ ...r, label: r.group })),
+        records.filter((r) => r.label === label),
         v.chart,
         "groups",
       );
@@ -1135,6 +1168,14 @@ export function figure(
       root.attr("data-model-uncertainty", "");
       block(intervalNote, Math.floor((w - 52) / 7.3), 12);
     }
+  }
+  if (a.answerGroupingNote) {
+    const grouping = wording(
+      "answerGrouping",
+      "How answer options were combined",
+      figureGroupingNote(a, named),
+    );
+    if (grouping) block(grouping, Math.floor((w - 52) / 7.3), 12);
   }
   const note = wording("footer", "Note below the figure", a.note || "", true);
   const footer = [a.unit && field("unit", a.unit), note]

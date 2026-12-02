@@ -20,6 +20,11 @@ import { filteredRows } from "./import.js";
 import { boxPlotSummary, supportsBoxPlot } from "./box-plot.js";
 import { cumulativeAnswers } from "./survey-cumulative.js";
 import { numericGrid } from "./survey-numeric-grid.js";
+import {
+  answerGroupingPlan,
+  describeAnswerGrouping,
+  groupedLevels,
+} from "./answer-option-groups.js";
 export const kinds = {
   bars: "Bar chart",
   dots: "Dot plot",
@@ -232,18 +237,21 @@ export function analyse(d, v) {
   );
   const tally = new Map(),
     observed = new Set();
+  const plan = answerGroupingPlan(d, v);
+  const lookup = plan.lookups.get(x.id);
   for (const group of compare) tally.set(group, { den: 0, counts: new Map() });
   for (const row of valid) {
     const group = cross ? row[y.id] : "";
     if (!tally.has(group)) tally.set(group, { den: 0, counts: new Map() });
     const entry = tally.get(group);
     entry.den++;
-    for (const label of choicesIn(row[x.id], x)) {
-      observed.add(label);
+    for (const choice of choicesIn(row[x.id], x)) {
+      observed.add(choice);
+      const label = lookup?.get(choice) ?? choice;
       entry.counts.set(label, (entry.counts.get(label) || 0) + 1);
     }
   }
-  const labels = optionLevels(x, observed);
+  const labels = groupedLevels(optionLevels(x, observed), lookup);
   const groupOrder = gap
     ? compare
     : cross
@@ -290,7 +298,7 @@ export function analyse(d, v) {
   if (gap)
     base.note +=
       " The line shows the gap between the two percentages for each answer.";
-  return base;
+  return describeAnswerGrouping(base, plan);
 }
 function qualitative(d, v) {
   d = includedInterview(d);

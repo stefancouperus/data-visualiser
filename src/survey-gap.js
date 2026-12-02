@@ -41,7 +41,7 @@ export function gapGroups(table, view, selectedRows) {
 // in greyscale exports and when both marks fall on exactly the same percentage.
 export function drawGap(
   root,
-  { records, groups, named, width, margin, pos, palette, paper, scale, line },
+  { records, groups, named, width, margin, pos, palette, paper, scale, line, answerEvidence },
 ) {
   const byGroup = groups.map((group) => new Map());
   const indices = new Map(groups.map((group, i) => [group, i]));
@@ -120,8 +120,9 @@ export function drawGap(
     for (const [i, r] of [a, b].entries()) {
       const x = at(r.value),
         percent = round(r.value) + "%";
-      mark(i, x, y)
-        .append("title")
+      const point = mark(i, x, y);
+      answerEvidence(point, r);
+      point.append("title")
         .text(
           named("groups", r.group) +
             " · " +

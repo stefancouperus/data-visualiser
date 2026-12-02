@@ -52,6 +52,7 @@ export function hasFigureAppearance(view) {
     view.title ||
     view.annotation ||
     view.highlight ||
+    (view.answerGroups && Object.keys(view.answerGroups).length) ||
     (view.style && view.style !== "workshop") ||
     (view.palette && view.palette !== "colour") ||
     (line &&

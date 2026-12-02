@@ -30,7 +30,7 @@ export function chooseSurveyProfile(d, view, apply) {
   const groupBy = currentGroup(view);
   const items = currentItems(d, view).filter((id) => id !== groupBy);
   const spec = { ...plot, items, groupBy };
-  if (sharedSurveyScale(d, spec)) return apply(spec);
+  if (sharedSurveyScale(d, { ...view, ...spec })) return apply(spec);
   const fields = d.fields.filter(
     (f) =>
       f.id !== groupBy &&
@@ -65,9 +65,9 @@ export function chooseSurveyProfile(d, view, apply) {
       if (selected.length < 2 || selected.length > selectionLimit)
         throw Error("Choose two to six questions.");
       const next = { ...spec, items: selected };
-      if (!sharedSurveyScale(d, next))
+      if (!sharedSurveyScale(d, { ...view, ...next }))
         throw Error(
-          "These questions use different or unsupported answer scales. Choose questions with matching response options, or close this window and use Look across several questions.",
+          "Choose questions with matching response options and the same combined categories. To compare questions with different scales, use Look across several questions.",
         );
       apply(next);
     },
@@ -116,11 +116,11 @@ export function selectedProfileRequest(d, view, question) {
     groupBy,
     profileSeries: groups ? "groups" : "questions",
   };
-  if (!sharedSurveyScale(d, spec))
+  if (!sharedSurveyScale(d, { ...view, ...spec }))
     return {
       action: "answer",
       explanation:
-        "Choose two to six questions with a shared answer scale under Overlay answer distributions. You can compare the same respondents across different scales with Which answers people gave together.",
+        "Choose two to six questions with a shared answer scale and the same combined categories under Overlay answer distributions. You can compare the same respondents across different scales with Which answers people gave together.",
     };
   return { action: "draw", ...spec };
 }

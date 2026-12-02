@@ -1,6 +1,11 @@
 import { filteredRows } from "./import.js";
 import { choicesIn, hasAnswer, optionLevels } from "./survey-answers.js";
 import { surveyGroupReader } from "./survey-grouping.js";
+import {
+  activeAnswerGroups,
+  displayAnswerOptions,
+  originalAnswerOptions,
+} from "./answer-option-groups.js";
 
 const quoted = (s) => "“" + s + "”";
 const format = new Intl.NumberFormat("en-GB", { maximumFractionDigits: 1 });
@@ -23,6 +28,14 @@ const literal = (s) =>
 const pickerHint =
   "Open Combine answers in Chat tools to choose the exact questions and response options.";
 
+// A student may name a plotted category, an original option, or both. Each
+// plotted category expands into its originals once, before counting people.
+function countingOptions(d, v, field) {
+  const vocabulary = new Set(optionLevels(field).map(String));
+  for (const label of displayAnswerOptions(d, v, field)) vocabulary.add(label);
+  return [...vocabulary];
+}
+
 export function combinationFields(d, v) {
   if (d?.kind !== "table" || !v) return [];
   const ids =
@@ -42,10 +55,6 @@ export function combinationFields(d, v) {
         !f.roles?.includes("open") &&
         ["category", "multiple", "ordered", "number"].includes(f.type),
     );
-}
-
-export function answerOptions(f) {
-  return optionLevels(f).map(String);
 }
 
 // The plotted grouping can use bands in a multiple-question comparison. A
@@ -68,15 +77,29 @@ export function combinedAnswerTotals(
       "Choose answers for at least two questions to count the same respondents across questions.",
     );
   const displayed = combinationFields(d, v);
-  const fields = selections.map(({ field, answers }) => {
+  const fields = selections.map(({ field, answers, originalOnly }) => {
     const f = displayed.find((f) => f.id === field);
-    const options = f && new Set(answerOptions(f));
+    const options =
+      f &&
+      new Set(
+        originalOnly ? optionLevels(f).map(String) : countingOptions(d, v, f),
+      );
     const labels = new Set(answers);
     if (!f || !labels.size || [...labels].some((s) => !options.has(s)))
       throw Error(
         "Choose a recorded response option for each question you want to include.",
       );
-    return { f, labels };
+    const groups = originalOnly
+      ? []
+      : activeAnswerGroups(d, v, field).filter((g) => labels.has(g.label));
+    const original = originalOnly
+      ? labels
+      : new Set(
+          [...labels].flatMap((label) =>
+            originalAnswerOptions(d, v, field, label),
+          ),
+        );
+    return { f, labels, original, groups };
   });
   if (!fields.length) throw Error("Choose the responses you want to count.");
   const group = groupField(d, v);
@@ -105,8 +128,8 @@ export function combinedAnswerTotals(
     const key = byGroup ? level : "";
     if (!buckets.has(key)) buckets.set(key, empty());
     const counts = buckets.get(key);
-    const picked = ({ f, labels }) =>
-      choicesIn(row[f.id], f).some((value) => labels.has(value));
+    const picked = ({ f, original }) =>
+      choicesIn(row[f.id], f).some((value) => original.has(value));
     if (joint) {
       const result = counts[0];
       if (fields.some(({ f }) => !hasAnswer(row, f))) {
@@ -167,6 +190,19 @@ export function combinedAnswerTotals(
         ),
       ]
     : ["The denominator is the number who answered each question."];
+  for (const { f, groups } of fields) {
+    for (const { label, options } of groups) {
+      scope.push(
+        "For " +
+          quoted(f.label) +
+          ", " +
+          quoted(label) +
+          " includes " +
+          options.map(quoted).join(" and ") +
+          ".",
+      );
+    }
+  }
   if (fields.some(({ f }) => f.type === "multiple"))
     scope.push("A response that ticked several matching options counts once.");
   if (group)
@@ -253,7 +289,9 @@ export function claimsCombinedCount(d, v, reply) {
     return false;
   return namedSets(
     text,
-    new Set(combinationFields(d, v).flatMap(answerOptions)),
+    new Set(
+      combinationFields(d, v).flatMap((field) => countingOptions(d, v, field)),
+    ),
   ).some((set) => set.values.length > 1);
 }
 
@@ -315,8 +353,23 @@ export function combinedAnswerRequest(d, v, question, force = false) {
         pickerHint,
     };
   const joint = mode !== "separate";
-  const sets = namedSets(masked, new Set(fields.flatMap(answerOptions))).filter(
-    (set) => joint || set.values.length > 1,
+  const chosen = requestedFields.length ? requestedFields : fields;
+  const groupedVocabulary = new Set(
+    chosen.flatMap((f) =>
+      activeAnswerGroups(d, v, f.id).flatMap(({ label, options }) => [
+        label,
+        ...options,
+      ]),
+    ),
+  );
+  const sets = namedSets(
+    masked,
+    new Set(chosen.flatMap((f) => countingOptions(d, v, f))),
+  ).filter(
+    (set) =>
+      joint ||
+      set.values.length > 1 ||
+      set.values.some((label) => groupedVocabulary.has(label)),
   );
   if (!force && !joint && !sets.length && !explicit && !alternatives) return;
   if (!fields.length)
@@ -332,7 +385,7 @@ export function combinedAnswerRequest(d, v, question, force = false) {
   const labels = [...new Set(set.values)];
   // Do not silently turn an incomplete list into a smaller union.
   if (
-    (!joint && labels.length < 2) ||
+    (!joint && labels.length < 2 && !groupedVocabulary.has(labels[0])) ||
     /^\s*(?:,?\s+or\b|,?\s+plus\b|\/)/u.test(masked.slice(set.end)) ||
     /\bor\s*$/u.test(masked.slice(0, set.start))
   )
@@ -340,7 +393,6 @@ export function combinedAnswerRequest(d, v, question, force = false) {
       message:
         "I couldn't identify every requested response option. " + pickerHint,
     };
-  const chosen = requestedFields.length ? requestedFields : fields;
   const countingClause =
     masked.slice(0, set.start) + " [answers] " + masked.slice(set.end);
   const declared = countingClause.match(
@@ -365,6 +417,10 @@ export function combinedAnswerRequest(d, v, question, force = false) {
   let remainder = declared
     ? countingClause.replace(declared[0], "questions")
     : countingClause;
+  const originalScope =
+    /\b(?:original|uncombined) (?:answer|response|option|choice|categor(?:y|ies))s?\b/gu;
+  const originalOnly = originalScope.test(remainder);
+  if (originalOnly) remainder = remainder.replace(originalScope, "options");
   remainder = remainder.replace(
     /\b(?:by (?:each )?group|(?:in|for|within) each group|per group|group by group|(?:across|among) (?:all |the )?(?:displayed |selected )?groups|in (?:this|the current) (?:view|figure|selection|sample))\b/gu,
     "",
@@ -393,16 +449,29 @@ export function combinedAnswerRequest(d, v, question, force = false) {
       remainder,
     ) ||
     /[\p{L}\p{N}]/u.test(clause.replace(genericWords, ""))
-  )
+  ) {
+    // Let the figure's cell reader handle a single displayed answer with a
+    // named subgroup or question shorthand. Only it can verify that scope.
+    if (
+      !force &&
+      !joint &&
+      !originalOnly &&
+      labels.length === 1 &&
+      chosen.every((f) => displayAnswerOptions(d, v, f).includes(labels[0]))
+    )
+      return;
     return {
       message:
         "I couldn't verify the full question or subgroup requested. Set any subgroup filter in the figure first. " +
         pickerHint,
     };
+  }
   const selections = [];
   const missing = [];
   for (const f of chosen) {
-    const options = answerOptions(f);
+    const options = originalOnly
+      ? optionLevels(f).map(String)
+      : countingOptions(d, v, f);
     const resolved = labels.map((l) =>
       options.filter((o) => normal(o) === normal(l)),
     );
@@ -411,6 +480,7 @@ export function combinedAnswerRequest(d, v, question, force = false) {
       selections.push({
         field: f.id,
         answers: resolved.map((names) => names[0]),
+        ...(originalOnly && { originalOnly: true }),
       });
   }
   if (!selections.length || (joint && missing.length))

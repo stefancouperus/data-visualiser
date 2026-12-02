@@ -2,6 +2,7 @@ import { kinds } from "./analysis.js";
 import { chartUnitOptions } from "./chart-purpose.js";
 import { esc } from "./chart.js";
 import { figurePreviews } from "./figure-previews.js";
+import { answerGroupControl } from "./answer-option-groups-ui.js";
 export { drawChartThumbnails } from "./figure-previews.js";
 import { canSpotSurveyPatterns } from "./survey-insights.js";
 import { isSingleAnswerField, optionLevels } from "./survey-answers.js";
@@ -154,7 +155,7 @@ export function surveyPreviews(
             'data-i="0"',
           )
         : ""),
-    settings: readingControls(d, v, draft),
+    settings: readingControls(d, v, draft) + answerGroupControl(d, v),
     ...(v.chart === "profile" && {
       readingHint:
         "Each percentage uses that question’s valid answers. Select a point to read the responses behind it.",

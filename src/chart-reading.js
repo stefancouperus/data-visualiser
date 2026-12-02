@@ -252,8 +252,10 @@ export function chartReadingOptions(views, intent, question) {
   return views.map((v) => {
     if (intent === "count" && v.scopedInterviewReading)
       return { panel: v.panel, ...v.scopedInterviewReading };
-    const note =
-      v.note || v.message || "There are no calculated figures for this view.";
+    const note = [
+      v.note || v.message || "There are no calculated figures for this view.",
+      v.answerGroupingNote,
+    ].filter(Boolean).join(" ");
     const observed = v.settings
       ? intent === "count"
         ? countReadings(v, question)
