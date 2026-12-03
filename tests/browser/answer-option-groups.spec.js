@@ -208,7 +208,7 @@ test("a grouped survey preview keeps its counts, original evidence and explanati
   await button(page, "Download project with data").click();
   const bytes = await readFile(await (await backup).path());
   const project = backupContents(bytes);
-  expect(project.workLog.some(entry => entry.title === "Changed how answer options are combined")).toBe(true);
+  expect(project.workLog.some(entry => entry.title === "Edited answer groups or labels")).toBe(true);
   const archive = unzipSync(bytes);
   const report = Object.keys(archive).find(file => file.endsWith(".docx"));
   expect(strFromU8(unzipSync(archive[report])["word/document.xml"])).toMatch(note);
@@ -295,6 +295,43 @@ test("manually combining nominal options keeps untouched answers and reopening t
   await button(page, "Edit answer groups").click();
   await expect(dialog).toContainText("Active travel");
   await button(dialog, "Cancel").click();
+});
+
+test("rename the last option, inspect its original records, then restore just that name", async ({ page }) => {
+  await upload(page);
+  await page.locator('[data-panel="0"] [data-key="x"]').selectOption("c4");
+  await button(page, "Combine answer options").click();
+  const dialog = page.getByRole("dialog");
+  const name = dialog.getByLabel("Name for these answers");
+  await dialog.getByLabel("Walk", { exact: true }).check();
+  await dialog.getByLabel("Cycle", { exact: true }).check();
+  await name.fill("Active travel");
+  await button(dialog, "Add another combination").click();
+  await name.fill("By bus");
+  await expect(dialog.getByRole("checkbox", { name: "Bus", exact: true })).toBeChecked();
+  await button(dialog, "Apply combinations").click();
+
+  const mark = label => page.locator(`#graphic0 [data-code="${label}"]`).first();
+  await expect(mark("By bus")).toBeVisible();
+  await page.locator('.preview-chart-list [data-chart="dots"]').click();
+  await page.reload();
+  await mark("By bus").click();
+  await expect(dialog).toContainText("2 records in selection");
+  await expect(dialog.getByRole("cell", { name: "Bus", exact: true })).toHaveCount(2);
+  await button(dialog, "Close").click();
+  await button(page, "Edit answer groups").click();
+  await button(dialog, "Change By bus").click();
+  await name.fill("Bus passengers");
+  await button(dialog, "Apply combinations").click();
+  await expect(mark("Bus passengers")).toBeVisible();
+  await button(page, "Edit answer groups").click();
+  await button(dialog, "Restore Bus passengers").click();
+  await button(dialog, "Apply combinations").click();
+  await expect(mark("Bus")).toBeVisible();
+  await expect(mark("Active travel")).toBeVisible();
+  await button(page, "Undo answer grouping").click();
+  for (const label of ["Walk", "Cycle", "Bus"])
+    await expect(page.locator("#graphic0").getByText(label, { exact: true })).toBeVisible();
 });
 
 test("a shared agreement grouping on an overlay preserves each question's denominator and original subgroup evidence", async ({

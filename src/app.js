@@ -5613,9 +5613,9 @@ async function action(act, el) {
         proposal = captionDraft = null;
         render({
           panel: i,
-          title: combinationFields(d, view).some((field) => next[field.id]?.length)
-            ? "Changed how answer options are combined"
-            : "Restored original answer options",
+          title: act === "undo-answer-groups"
+            ? "Restored original answer options"
+            : "Edited answer groups or labels",
         });
         if (showBars)
           notice("Switched to a bar chart because each histogram bar needs one continuous range of scores.");

@@ -65,7 +65,7 @@ export function answerGroupingFields(d, v) {
       if (!f || f.roles?.includes("open")) return false;
       if (!["category", "ordered", "number"].includes(f.type)) return false;
       const levels = optionLevels(f);
-      return levels.length >= 3 && (
+      return levels.length >= 2 && (
         f.type !== "number" ||
         hasDefinedOptions(f) ||
         levels.every((value) => Number.isFinite(numericAnswer(value)))
@@ -86,12 +86,10 @@ export function validatedAnswerGroups(field, groups) {
   const checked = groups.map((group) => {
     const label = typeof group?.label === "string" ? group.label.trim() : "";
     if (!label || names.has(label))
-      throw Error("Give each combined category a different name.");
+      throw Error("Give each answer or combination a different name.");
     names.add(label);
-    if (!Array.isArray(group.options) || group.options.length < 2)
-      throw Error(
-        "Select at least two original answer options for each combination.",
-      );
+    if (!Array.isArray(group.options) || !group.options.length)
+      throw Error("Select one answer to rename it or several to combine them.");
     for (const value of group.options) {
       if (!indices.has(value))
         throw Error(
@@ -120,9 +118,9 @@ export function validatedAnswerGroups(field, groups) {
     );
   if (levels.length - used.size + checked.length < 2)
     throw Error("Keep at least two answer categories in the figure.");
-  return checked.sort(
-    (a, b) => indices.get(a.options[0]) - indices.get(b.options[0]),
-  );
+  return checked
+    .filter(({ label, options }) => options.length > 1 || options[0] !== label)
+    .sort((a, b) => indices.get(a.options[0]) - indices.get(b.options[0]));
 }
 
 export function storedGroups(v, field) {
@@ -171,7 +169,7 @@ export function lookupFor(groups) {
 function histogramSelection(d, v) {
   const field = d.fields.find((f) => f.id === v.x);
   if (field?.type !== "number" || field.roles?.includes("open") ||
-      optionLevels(field).length < 3) return;
+      optionLevels(field).length < 2) return;
   const groups = storedGroups(v, field);
   if (!groups.length) return { field };
   const lookup = lookupFor(groups);
@@ -293,7 +291,7 @@ export function formatAnswerGrouping(
       .map(
         ({ label, options }) =>
           quote(displayLabel(label, description)) +
-          " includes " +
+          (options.length === 1 ? " was originally labelled " : " includes ") +
           options.map(quote).join(" and "),
       )
       .join(". ");

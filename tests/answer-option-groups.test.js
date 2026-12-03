@@ -298,10 +298,42 @@ test("a long numerical scale becomes available for joint questions once combined
   assert.equal(grid.records.find((r) => r.group === "Lower" && r.label === "B").n, 8);
 });
 
+test("renaming one response preserves its original evidence, count and position alongside merged answers", () => {
+  const d = survey();
+  const snapshot = structuredClone(d);
+  const rename = { label: "Unsure", options: ["Don't know"] };
+  for (const chart of ["bars", "dots", "table", "stack"]) {
+    const v = { ...view, chart, answerGroups: { c0: [...groups, rename] } };
+    assert.deepEqual(analyse(d, v).records.map(r => [r.label, r.n]), [
+      ["Disagree", 1], ["Neutral", 0], ["Agree", 2], ["Unsure", 1],
+    ]);
+    assert.deepEqual(originalAnswerOptions(d, v, "c0", "Unsure"), ["Don't know"]);
+    const total = combinedAnswerTotals(d, v, [{ field: "c0", answers: ["Unsure"] }]).results[0];
+    assert.deepEqual([total.n, total.den], [1, 4]);
+  }
+  assert.deepEqual(d, snapshot);
+});
+
+test("a binary question allows either response to be renamed while retaining two categories", () => {
+  const d = survey();
+  const field = d.fields[2];
+  const v = {
+    ...view, x: field.id,
+    answerGroups: { [field.id]: [{ label: "Northern", options: ["North"] }] },
+  };
+  assert.deepEqual(answerGroupingFields(d, v), [field]);
+  assert.deepEqual(displayAnswerOptions(d, v, field), ["Northern", "South"]);
+  assert.throws(() => validatedAnswerGroups(field, [{ label: "All", options: ["North", "South"] }]));
+});
+
 test("offer only closed single-answer outcomes on categorical charts, and validate original labels without collisions", () => {
   const d = survey();
   const field = d.fields[0];
   for (const invalid of [
+    [{ label: "Other", options: [] }],
+    [{ label: "Agree", options: ["Don't know"] }],
+    [agreement, { label: "Other", options: ["Strongly agree"] }],
+    [agreement, { label: "Agree", options: ["Don't know"] }],
     [{ label: "", options: ["Agree", "Strongly agree"] }],
     [agreement, { label: "Other", options: ["Strongly agree", "Neutral"] }],
     [{ label: "Neutral", options: ["Agree", "Strongly agree"] }],

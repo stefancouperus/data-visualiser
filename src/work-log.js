@@ -467,7 +467,10 @@ export function describeFigure(a, view = {}, legacy = false) {
   }
   if (!legacy && a.answerGroupings?.length) {
     const note = figureNote(edits, "answerGrouping", figureGroupingNote(a, named));
-    lines.push(note || "Answer options were combined for this figure.");
+    const changes = new Set(a.answerGroupings.flatMap(({ groups }) =>
+      groups.map(({ options }) => options.length === 1 ? "renamed" : "combined"),
+    ));
+    lines.push(note || `Answer options were ${[...changes].join(" and ")} for this figure.`);
   }
   if (a.note) lines.push((legacy && a.legacyNote) || a.note);
   return lines;

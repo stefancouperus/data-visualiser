@@ -207,6 +207,14 @@ test("the project report respects edited or hidden grouping explanations", () =>
   const hidden = describeFigure(a, v);
   assert.ok(hidden.includes("Answer options were combined for this figure."));
   assert.ok(!hidden.includes(original));
+
+  v.answerGroups.c0.push({ label: "By car", options: ["Car"] });
+  const mixed = analyse(d, v);
+  v.figureEdits = {
+    scope: figureScope(v),
+    notes: { answerGrouping: { original: mixed.answerGroupingNote, value: "" } },
+  };
+  assert.ok(describeFigure(mixed, v).includes("Answer options were combined and renamed for this figure."));
 });
 
 test("small signed model coefficients keep four significant figures in logged findings", () => {

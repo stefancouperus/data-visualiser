@@ -45,7 +45,7 @@ export function answerGroupControl(d, v, panel = 0) {
   }
   const fields = editableFields(d, v);
   if (v.chart === "hist" && v.task === "one" && !fields.length)
-    return "<small>Combining answers needs at least three distinct answer options.</small>";
+    return "<small>You need at least two distinct answers to edit the categories.</small>";
   if (!fields.length) return "";
   const control = (label, extra = "") =>
     button("edit-answer-groups", label, "", attr + " " + extra);
@@ -66,10 +66,13 @@ export function answerGroupControl(d, v, panel = 0) {
   const after =
     before - groups.reduce((n, group) => n + group.options.length - 1, 0);
   const questionCount = (v.task === "patterns" ? v.items.length : 1) + (splitQuestion(v) ? 1 : 0);
-  const status =
-    questionCount === 1
-      ? `${before} answer options shown as ${after}`
-      : `Answer options combined for ${grouped.length} of ${questionCount} questions`;
+  const renamed = groups.filter((group) => group.options.length === 1).length;
+  const changes = [];
+  if (before !== after) changes.push(`${before} answer options shown as ${after}`);
+  if (renamed) changes.push(`${renamed} ${renamed === 1 ? "answer" : "answers"} renamed`);
+  const status = questionCount === 1
+    ? changes.join(" · ")
+    : `Answer options edited for ${grouped.length} of ${questionCount} questions`;
   return `<div class="answer-group-control is-grouped"><span>${status}</span>
     ${control("Edit", 'aria-label="Edit answer groups"')}
     ${button("undo-answer-groups", "Undo", "plain", attr + ' aria-label="Undo answer grouping"')}
@@ -148,7 +151,7 @@ export function editAnswerGroups(d, v, apply) {
     : "";
   modal(
     "Combine answer options",
-    '<p>These combinations follow each question across charts. Figures you saved earlier keep their own settings.</p>' +
+    '<p>Your changes follow each question across charts. Original responses and previously saved figures stay unchanged.</p>' +
       scope + questions +
       (v.chart === "hist"
         ? "<p>Combine neighbouring scores to make one histogram bar. If you skip a score between them, the figure switches to a bar chart.</p>"
@@ -203,7 +206,9 @@ export function editAnswerGroups(d, v, apply) {
       get("ag-editor").querySelectorAll('input[type="checkbox"]:checked'),
       (node) => levels[Number(node.value)],
     );
-    if (!name && !options.length && editing < 0) return false;
+    if (!name && editing < 0 &&
+        (!options.length || form.querySelectorAll(".ag-checks input").length === 1))
+      return false;
     const groups = groupsNow().filter((_, i) => i !== editing);
     write([...groups, { label: name, options }]);
     return true;
@@ -233,13 +238,14 @@ export function editAnswerGroups(d, v, apply) {
       presetButton = `<button type="button" data-ag-preset title="${esc(hint)}">${esc(name)}</button>`;
     }
     const listing = groups
-      .map(
-        (group, i) => `<li>
+      .map((group, i) => {
+        const undo = group.options.length === 1 ? "Restore" : "Separate";
+        return `<li>
       <div><strong>${esc(group.label)}</strong><small>${esc(group.options.join(" + "))}</small></div>
       <div><button type="button" class="plain" data-ag-edit="${i}" aria-label="Change ${esc(group.label)}">Change</button>
-      <button type="button" class="plain" data-ag-remove="${i}" aria-label="Separate ${esc(group.label)}">Separate</button></div>
-    </li>`,
-      )
+      <button type="button" class="plain" data-ag-remove="${i}" aria-label="${undo} ${esc(group.label)}">${undo}</button></div>
+    </li>`;
+      })
       .join("");
     const checkboxes = levels
       .map((value, i) =>
@@ -248,24 +254,29 @@ export function editAnswerGroups(d, v, apply) {
           : `<label class="tick"><input type="checkbox" value="${i}" ${current?.options.includes(value) ? "checked" : ""}><span>${esc(value)}</span></label>`,
       )
       .join("");
+    const instruction = remaining.length === 1
+      ? "Rename this answer"
+      : levels.length === 2
+        ? "Select one answer to rename it"
+        : "Select one answer to rename it or several to combine them";
     const editor =
-      remaining.length >= 2
+      remaining.length
         ? `
-      <fieldset class="ag-options"><legend>${current ? "Change this combination" : "Choose answers to combine"}</legend>
+      <fieldset class="ag-options"><legend>${instruction}</legend>
         <div class="ag-checks">${checkboxes}</div>
         <label>Name for these answers<input id="ag-name" value="${esc(current?.label || "")}" placeholder="Name to show in the figure"></label>
-        ${remaining.length >= 4 ? '<button type="button" class="plain" data-ag-add>Add another combination</button>' : ""}
+        ${remaining.length > 1 ? '<button type="button" class="plain" data-ag-add>Add another combination</button>' : ""}
       </fieldset>`
-        : remaining.length
-          ? `<p>Shown separately: <strong>${esc(remaining[0])}</strong></p>`
-          : "";
+        : "";
     get("ag-editor").innerHTML =
       presetButton +
       (listing
-        ? `<ul class="ag-groups" aria-label="Combined categories">${listing}</ul>`
+        ? `<ul class="ag-groups" aria-label="Edited answers">${listing}</ul>`
         : "") +
       editor +
-      "<small>Other answer options keep their original wording.</small>";
+      (remaining.length === 1 && !current
+        ? "<small>Leave the name blank to keep the original wording.</small>"
+        : "<small>Other answer options keep their original wording.</small>");
   }
 
   get("ag-editor").onclick = (event) => {
@@ -277,7 +288,7 @@ export function editAnswerGroups(d, v, apply) {
       } else if (target.hasAttribute("data-ag-add")) {
         if (!collect())
           throw Error(
-            "Choose at least two answers and give them a name first.",
+            "Choose one or more answers and enter a name first.",
           );
       } else if (
         target.hasAttribute("data-ag-edit") ||
@@ -311,7 +322,11 @@ export function editAnswerGroups(d, v, apply) {
       get("formerror").textContent = error.message;
     }
   };
-  get("ag-editor").oninput = () => {
+  get("ag-editor").oninput = (event) => {
+    if (event.target.id === "ag-name" && editing < 0) {
+      const boxes = form.querySelectorAll(".ag-checks input");
+      if (boxes.length === 1) boxes[0].checked = !!event.target.value.trim();
+    }
     const preset = form.querySelector("[data-ag-preset]");
     if (preset) preset.disabled = hasPendingInput();
   };
