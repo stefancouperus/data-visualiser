@@ -7,18 +7,19 @@ import {
   line as steppedLine,
   scaleLinear,
 } from "d3";
-import { hasDefinedOptions, numericAnswer } from "./survey-answers.js";
+import { numericAnswer } from "./survey-answers.js";
 import { numericAxis, wholeNumberExtent } from "./numeric-axis.js";
-import { comparisonGroups, orderedGroups, surveyGroupReader } from "./survey-grouping.js";
+import { numericGroupOrder, surveySplitReader } from "./survey-grouping.js";
+import { answerGroupingPlan } from "./answer-option-groups.js";
 
 // Each step includes all valid answers at that value, including ties.
-export function cumulativeAnswers(base, rows, v, x, y, table) {
+export function cumulativeAnswers(base, rows, v, x, y, table, plan = answerGroupingPlan(table, v)) {
   const split = v.task !== "one";
-  const readGroup = split && surveyGroupReader(y);
+  const readGroup = surveySplitReader(table, v, plan);
   const counts = new Map();
   let valid = 0;
   for (const row of rows) {
-    const group = split ? readGroup(row) : "";
+    const group = readGroup(row);
     const value = numericAnswer(row[x.id]);
     if (split && !group) continue;
     if (!counts.has(group)) counts.set(group, new Map());
@@ -27,11 +28,7 @@ export function cumulativeAnswers(base, rows, v, x, y, table) {
     values.set(value, (values.get(value) || 0) + 1);
     valid++;
   }
-  const order = split
-    ? hasDefinedOptions(y)
-      ? comparisonGroups(y, new Set(counts.keys()), table, v, true)
-      : orderedGroups(y, new Set(counts.keys()))
-    : [...counts.keys()];
+  const order = numericGroupOrder(counts.keys(), table, v, y, plan);
   const records = [];
   const emptyGroups = [];
   for (const group of order) {

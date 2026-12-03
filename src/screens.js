@@ -6,7 +6,8 @@ import { pendingQualtricsPreviews } from "./qualtrics-previews.js";
 import { canImport, workingDatasets, methodLabels } from "./project-method.js";
 import { includedInterview } from "./coding-passages.js";
 import { hasDefinedOptions, optionLevels, isSingleAnswerField } from "./survey-answers.js";
-import { displayAnswerOptions } from "./answer-option-groups.js";
+import { displayAnswerOptions, hasCombinedAnswers } from "./answer-option-groups.js";
+import { answerGroupControl } from "./answer-option-groups-ui.js";
 import { roleChoices } from "./variable-roles.js";
 import { originalPassages } from "./transcript-index.js";
 import { termHelp } from "./term-help.js";
@@ -186,7 +187,7 @@ export function available(d, v) {
   if (v.task === "one" && x.type === "number")
     return [
       "hist", "box", "cumulative", "bars", "dots",
-      ...(hasDefinedOptions(x) ? ["stack"] : []),
+      ...(hasDefinedOptions(x) || hasCombinedAnswers(d, v) ? ["stack"] : []),
       "table",
     ];
   const c = ["bars", "dots", "table"];
@@ -288,16 +289,19 @@ export function chartChoices(d, v, compatible = available(d, v)) {
         "small",
         "table",
       ];
+    const combined = hasCombinedAnswers(d, v);
     if (
       x?.type === "number" &&
-      (hasDefinedOptions(x) || v.answerGroups?.[x.id]?.length) &&
+      (hasDefinedOptions(x) || combined) &&
       ["one", "two", "group"].includes(v.task)
     ) {
       // Keep grouped bars available when revisiting the original numerical scale.
       const categorical = ["bars", "dots"];
       if (optionCount <= (v.task === "one" ? 12 : 6)) categorical.push("stack");
       if (v.task !== "one") categorical.push("grid", "small");
-      choices = [...new Set([...choices, ...categorical])];
+      choices = [...new Set(combined
+        ? [...categorical, "table", ...choices]
+        : [...choices, ...categorical])];
     }
   }
   const offered = choices.filter((id) => compatible.includes(id));
@@ -356,7 +360,7 @@ export function themeUnitSelector(d, v, comparingThemes) {
 function patternPicker(d, v, i, staged) {
   const text = d.kind === "text",
     items = v.items || [],
-    rawChoices = patternChoices(d);
+    rawChoices = patternChoices(d, v);
   const withRoles = (pairs, role) => {
     if (text) return pairs;
     const allowed = new Set(pairs.map(([id]) => id));
@@ -368,7 +372,7 @@ function patternPicker(d, v, i, staged) {
   const choices = withRoles(rawChoices, "outcome");
   const noun = text ? "themes" : "questions";
   const groups = withRoles(
-    groupChoices(d, !text && items.length > 1 ? [] : items),
+    groupChoices(d, !text && items.length > 1 ? [] : items, v),
     "grouping",
   );
   const comparingThemes = themeMatrix(d, v);
@@ -692,7 +696,7 @@ export function selectionControls(d, v, i, staged, preview = false) {
       ]
     : [
         ["one", "Explore one question"],
-        ...(patternChoices(d).length > 1
+        ...(patternChoices(d, v).length > 1
           ? [
               ["patterns", "Look across several questions"],
               ...(fields.filter(
@@ -862,10 +866,10 @@ export function panel(
   const interviewMatrix = themeMatrix(d, v);
   const matrix = answerMatrix(d, v) || interviewMatrix;
   const questions =
-    !text && (draft || v).task !== "patterns" ? patternChoices(d) : [];
+    !text && (draft || v).task !== "patterns" ? patternChoices(d, draft || v) : [];
   const canCompare =
     questions.length > 0 &&
-    groupChoices(d).some(
+    groupChoices(d, [], draft || v).some(
       ([id]) => questions.length > 1 || questions[0][0] !== id,
     );
   const compareEntry = canCompare
@@ -887,7 +891,7 @@ export function panel(
   <div class="selection-editor">${confirmedName && !text ? "" : compareEntry}${confirmedName ? `<div class="topline"><p><strong>${text ? "Confirmed selection" : "In this figure"}</strong><br>${esc(confirmedName)}</p>${b("editselection", d.kind === "table" ? "Adjust this view" : "Change selection", "", "data-i=" + i)}</div>` : selectionControls(d, draft || v, i, !!draft)}</div>
   ${comparing ? "</details>" : ""}
   <div class="live-figure"><div class="figure-toolbar"><strong tabindex="-1" id="figure-heading${i}">Current visual</strong><div class="figure-actions">${chartPicker}${b("editfigure", icon("edit") + " Edit visual", "", 'data-i="' + i + '"')}${b("savevisual", icon("save") + " Save visual", "", 'data-i="' + i + '"')}</div>
-  </div>${currentPurpose}${matrix ? comparisonChartTools(options, d, v, i, interviewMatrix, !!draft && !confirmedName) : ""}<div class="figure-stage"><div class="graphic" id="graphic${i}"></div></div>${readingHint ? "<small>" + readingHint + "</small>" : ""}<div id="modeldetails${i}"></div><div class="figure-evidence action-row">${matrix && v.items?.length ? b("botpatterns", icon("bot") + " Spot patterns", "", 'data-i="' + i + '"') : ""}${b("describechart", icon("bot") + " Ask about this visual", "", 'data-i="' + i + '"')}${text ? b("passages", d.openAnswers ? "Read and code written answers" : "Read and code passages", "", 'data-i="' + i + '"') : b("answers", "Read underlying responses", "", 'data-i="' + i + '"')}</div></div>
+  </div>${currentPurpose}${text ? "" : answerGroupControl(d, v, i)}${matrix ? comparisonChartTools(options, d, v, i, interviewMatrix, !!draft && !confirmedName) : ""}<div class="figure-stage"><div class="graphic" id="graphic${i}"></div></div>${readingHint ? "<small>" + readingHint + "</small>" : ""}<div id="modeldetails${i}"></div><div class="figure-evidence action-row">${matrix && v.items?.length ? b("botpatterns", icon("bot") + " Spot patterns", "", 'data-i="' + i + '"') : ""}${b("describechart", icon("bot") + " Ask about this visual", "", 'data-i="' + i + '"')}${text ? b("passages", d.openAnswers ? "Read and code written answers" : "Read and code passages", "", 'data-i="' + i + '"') : b("answers", "Read underlying responses", "", 'data-i="' + i + '"')}</div></div>
   <details data-chart-options="${i}"><summary>Chart settings</summary><div class="selection-mode"><label class="tick"><input type="checkbox" data-stage-selection="${i}" ${draft ? "" : "checked"}>Update the visual as I select</label></div>${b("figurestyle", "Figure style · " + figureStyles[styleFor(v.style)].label, "", 'data-i="' + i + '"')}${!text ? b("variables", d.fields.some((f) => f.roles?.length) ? "Review question roles" : "Choose question roles") : ""}${termHelp("percent", d, v)}<div class="formgrid">
  ${
    !chartUnitOptions(d, v) &&

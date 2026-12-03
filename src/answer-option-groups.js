@@ -20,14 +20,40 @@ export function sharesAnswerAxis(v) {
   );
 }
 
+export function splitQuestion(v) {
+  if (v.task === "patterns") return v.groupBy;
+  if (["two", "group"].includes(v.task)) return v.y;
+}
+
+// Numerical summaries need each observation's original value. Use this same
+// distinction in the chooser, the active figure and the bot's description.
+export function hasCombinedAnswers(d, v) {
+  if (d?.kind !== "table" || !v.answerGroups) return false;
+  let ids = [v.x, splitQuestion(v)];
+  if (v.task === "model") ids = [v.outcome, ...(v.predictors || [])];
+  else if (v.task === "patterns") ids = [...(v.items || []), v.groupBy];
+  else if (["line", "scatter"].includes(v.chart)) ids.push(v.z);
+  return ids.some((id) => {
+    if (!id || !v.answerGroups[id]?.length) return false;
+    return storedGroups(v, d.fields.find((field) => field.id === id)).length > 0;
+  });
+}
+
+export function usesOriginalAnswers(d, v, chart = v.chart) {
+  if (d?.kind !== "table" || !v.answerGroups || distributionCharts.has(chart)) return false;
+  // Box plots and cumulative curves can still combine the groups they compare.
+  if (chart === "box" || chart === "cumulative")
+    return !!storedGroups(v, d.fields.find((field) => field.id === v.x)).length;
+  return hasCombinedAnswers(d, v);
+}
+
 export function answerGroupingFields(d, v) {
-  if (d?.kind !== "table" || !distributionCharts.has(v?.chart)) return [];
-  const ids =
-    v.task === "patterns" && v.patternMode === "separate"
-      ? v.items || []
-      : ["one", "two", "group"].includes(v.task)
-        ? [v.x]
-        : [];
+  if (d?.kind !== "table") return [];
+  const splitOnly = ["box", "cumulative"].includes(v?.chart);
+  if (!distributionCharts.has(v?.chart) && !splitOnly) return [];
+  const ids = [splitQuestion(v)];
+  if (!splitOnly && v.task === "patterns") ids.unshift(...(v.items || []));
+  if (!splitOnly && ["one", "two", "group"].includes(v.task)) ids.unshift(v.x);
   return [...new Set(ids)]
     .map((id) => d.fields.find((f) => f.id === id))
     .filter((f) => {
@@ -94,7 +120,8 @@ export function validatedAnswerGroups(field, groups) {
   );
 }
 
-function storedGroups(v, field) {
+export function storedGroups(v, field) {
+  if (!field) return [];
   const groups = v.answerGroups?.[field.id];
   if (!Array.isArray(groups) || !groups.length) return [];
   // An old figure may point to options since renamed or reclassified. Never
@@ -126,7 +153,7 @@ export function displayAnswerOptions(d, v, field) {
   return groups.length ? groupedLevels(options, lookupFor(groups)) : options;
 }
 
-function lookupFor(groups) {
+export function lookupFor(groups) {
   return new Map(
     groups.flatMap(({ label, options }) =>
       options.map((value) => [value, label]),
@@ -157,7 +184,10 @@ export function answerGroupingPlan(d, v) {
       const groups = storedGroups(v, field);
       if (!groups.length) continue;
       lookups.set(field.id, lookupFor(groups));
-      descriptions.push({ fieldId: field.id, question: field.label, groups });
+      descriptions.push({
+        fieldId: field.id, question: field.label, groups,
+        ...(field.id === splitQuestion(v) && { split: true }),
+      });
     }
   }
   return { lookups, descriptions };
@@ -166,7 +196,7 @@ export function answerGroupingPlan(d, v) {
 // One legend may compare several outcomes only when a colour or position
 // represents the same original responses for each of those outcomes.
 export function matchingAnswerGroups(fields, levels, plan) {
-  if (!plan.lookups.size) return true;
+  if (!fields.some((field) => plan.lookups.has(field.id))) return true;
   const first = plan.lookups.get(fields[0].id);
   return (
     Boolean(first) &&
@@ -203,8 +233,9 @@ export function formatAnswerGrouping(
     if (!questionsByNote.has(note)) questionsByNote.set(note, []);
     questionsByNote.get(note).push(displayQuestion(question, description));
   }
+  const hasSplit = descriptions.some((entry) => entry.split);
   return Array.from(questionsByNote, ([note, questions]) => {
-    if (!selectedLabels || questions.length === selectedLabels.length)
+    if (!hasSplit && (!selectedLabels || questions.length === selectedLabels.length))
       return note + ".";
     return "For " + questions.map(quote).join(" and ") + ", " + note + ".";
   }).join(" ");
@@ -223,9 +254,11 @@ export function describeAnswerGrouping(summary, plan) {
       new Map(groups.map(({ label, options }) => [label, options])),
     ]),
   );
+  const outcome = plan.descriptions.find((entry) => !entry.split);
   for (const cell of summary.records) {
+    if (cell.keyParts) continue;
     const options = merged
-      .get(cell.fieldId ?? plan.descriptions[0].fieldId)
+      .get(cell.fieldId ?? outcome?.fieldId)
       ?.get(cell.label);
     if (options) cell.originalOptions = options;
   }

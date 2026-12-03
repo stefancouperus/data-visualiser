@@ -3,7 +3,7 @@ import test from "node:test";
 import { makeTable } from "../src/import.js";
 import { analyse } from "../src/analysis.js";
 import { sharedSurveyScale } from "../src/survey-profile.js";
-import { extraSurveyPatternCharts } from "../src/patterns.js";
+import { extraSurveyPatternCharts, patternChoices } from "../src/patterns.js";
 import { chartChoices } from "../src/screens.js";
 import {
   answerGroupingFields,
@@ -210,11 +210,6 @@ test("each outcome, group, denominator direction and compatible overlay uses the
     "stack",
   ]);
   assert.throws(() => analyse(d, inconsistent), /same combined categories/);
-  const raw = analyse(d, { ...both, patternMode: "together", chart: "table" });
-  assert.equal(raw.answerGroupings, undefined);
-  assert.ok(
-    raw.records.some((r) => r.keyParts.flat().includes("Strongly agree")),
-  );
   const reordered = {
     ...both,
     answerGroups: { c0: [agreement], c1: [agreement] },
@@ -223,6 +218,49 @@ test("each outcome, group, denominator direction and compatible overlay uses the
     sharedSurveyScale(d, reordered).levels.includes("Strongly agree"),
     false,
   );
+});
+
+test("joint patterns combine before ranking, preserve empty pairs and use complete answers in each subgroup", () => {
+  const d = survey();
+  d.rows.push({ c0: "Strongly disagree", c1: "Agree", c2: "South", c3: "Use" });
+  const v = { ...both, groupBy: "", patternMode: "together" };
+  const grid = analyse(d, v);
+  assert.deepEqual(grid.matrixAxes, ["Service A", "Service B"]);
+  assert.equal(grid.records.length, 16);
+  assert.match(grid.answerGroupingNote, /“Agree” includes “Agree” and “Strongly agree”/);
+  const paired = grid.records.find((r) => r.group === "Disagree" && r.label === "Agree");
+  assert.equal(paired.n, 2);
+  assert.equal(paired.den, 4);
+  assert.deepEqual(paired.keyParts, [["Disagree"], ["Agree"]]);
+  assert.equal(grid.records.find((r) => r.group === "Neutral" && r.label === "Agree").n, 0);
+  for (const chart of ["bars", "dots", "table"]) {
+    const ranked = analyse(d, { ...v, chart });
+    assert.equal(ranked.distinctPatterns, 3);
+    assert.deepEqual(ranked.records[0].keyParts, paired.keyParts);
+    assert.equal(ranked.records[0].n, 2);
+    const split = analyse(d, { ...v, chart, groupBy: "c2" });
+    const cell = split.records.find((r) => r.groupValue === "South" && r.label === "Disagree · Agree");
+    assert.equal(cell.n, 2);
+    assert.equal(cell.den, 3);
+  }
+});
+
+test("a long numerical scale becomes available for joint questions once combined", () => {
+  const d = makeTable([
+    ["Score", "Choice"],
+    ...Array.from({ length: 21 }, (_, i) => [String(i), i % 2 ? "A" : "B"]),
+  ], "Scores");
+  const v = {
+    task: "one", x: "c1", chart: "bars",
+    answerGroups: { c0: [{ label: "Lower", options: d.fields[0].levels.slice(0, 15) }] },
+  };
+  assert.deepEqual(patternChoices(d).map(([id]) => id), ["c1"]);
+  assert.deepEqual(patternChoices(d, v).map(([id]) => id), ["c0", "c1"]);
+  const joint = { ...v, task: "patterns", items: ["c0", "c1"], patternMode: "together" };
+  assert.ok(chartChoices(d, joint).includes("grid"));
+  const grid = analyse(d, { ...joint, chart: "grid" });
+  assert.equal(grid.records.length, 14);
+  assert.equal(grid.records.find((r) => r.group === "Lower" && r.label === "B").n, 8);
 });
 
 test("offer only closed single-answer outcomes on categorical charts, and validate original labels without collisions", () => {

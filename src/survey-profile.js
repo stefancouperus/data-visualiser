@@ -107,7 +107,7 @@ export function sharedSurveyScale(d, v, plan) {
     });
   const levels = orderedLevels || options[sourceOrder] || union;
   const ordered = Boolean(orderedLevels) && !unranked && evenlySpaced;
-  if (!plan.lookups.size) return { levels, ordered };
+  if (!fields.some((field) => plan.lookups.has(field.id))) return { levels, ordered };
   const originalLevels = levels.map(String);
   if (!matchingAnswerGroups(fields, originalLevels, plan)) return null;
   const displayed = groupedLevels(originalLevels, first);

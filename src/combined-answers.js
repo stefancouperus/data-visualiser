@@ -1,10 +1,11 @@
 import { filteredRows } from "./import.js";
 import { choicesIn, hasAnswer, optionLevels } from "./survey-answers.js";
-import { surveyGroupReader } from "./survey-grouping.js";
+import { surveySplitReader } from "./survey-grouping.js";
 import {
   activeAnswerGroups,
   displayAnswerOptions,
   originalAnswerOptions,
+  splitQuestion,
 } from "./answer-option-groups.js";
 
 const quoted = (s) => "“" + s + "”";
@@ -57,10 +58,8 @@ export function combinationFields(d, v) {
     );
 }
 
-// The plotted grouping can use bands in a multiple-question comparison. A
-// single-outcome frequency chart uses its original grouping values instead.
 function groupField(d, v) {
-  const id = v.task === "patterns" ? v.groupBy : v.task === "one" ? "" : v.y;
+  const id = splitQuestion(v);
   return d.fields.find((f) => f.id === id);
 }
 
@@ -122,11 +121,7 @@ export function combinedAnswerTotals(
   const group = groupField(d, v);
   if (byGroup && !group)
     throw Error("Choose a grouping question in the figure first.");
-  const readGroup = !group
-    ? () => ""
-    : v.task === "patterns"
-      ? surveyGroupReader(group)
-      : (row) => String(row[group.id] ?? "");
+  const readGroup = surveySplitReader(d, v);
   const empty = () =>
     joint
       ? [{ n: 0, den: 0, incomplete: 0, mode }]
@@ -228,6 +223,12 @@ export function combinedAnswerTotals(
         quoted(group.label) +
         " are included.",
     );
+  if (byGroup && group)
+    for (const { label, options } of activeAnswerGroups(d, v, group.id))
+      scope.push(
+        "For " + quoted(group.label) + ", " + quoted(label) +
+          " includes " + options.map(quoted).join(" and ") + ".",
+      );
   if (v.filter)
     scope.push(
       "Filtered to " +

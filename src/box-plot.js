@@ -6,8 +6,9 @@ import {
   quantileSorted,
   scaleLinear,
 } from "d3";
-import { comparisonGroups, orderedGroups, surveyGroupReader } from "./survey-grouping.js";
-import { hasDefinedOptions, numericAnswer } from "./survey-answers.js";
+import { numericGroupOrder, surveySplitReader } from "./survey-grouping.js";
+import { answerGroupingPlan } from "./answer-option-groups.js";
+import { numericAnswer } from "./survey-answers.js";
 import { numericAxis, wholeNumberExtent } from "./numeric-axis.js";
 
 export function supportsBoxPlot(x, y, task) {
@@ -22,17 +23,17 @@ export function supportsBoxPlot(x, y, task) {
   );
 }
 
-export function boxPlotSummary(base, rows, view, x, y, table) {
+export function boxPlotSummary(base, rows, view, x, y, table, plan = answerGroupingPlan(table, view)) {
   if (!supportsBoxPlot(x, y, view.task))
     throw Error(
       "Choose a numerical question. To compare groups, choose a second question with categories or numeric values.",
     );
   const split = view.task !== "one";
-  const readGroup = split && surveyGroupReader(y);
+  const readGroup = surveySplitReader(table, view, plan);
   const grouped = new Map();
   let valid = 0;
   for (const row of rows) {
-    const group = split ? readGroup(row) : "";
+    const group = readGroup(row);
     if (split && !group) continue;
     if (!grouped.has(group)) grouped.set(group, []);
     const number = numericAnswer(row[x.id]);
@@ -41,11 +42,7 @@ export function boxPlotSummary(base, rows, view, x, y, table) {
       valid++;
     }
   }
-  const order = split
-    ? hasDefinedOptions(y)
-      ? comparisonGroups(y, new Set(grouped.keys()), table, view, true)
-      : orderedGroups(y, new Set(grouped.keys()))
-    : [...grouped.keys()];
+  const order = numericGroupOrder(grouped.keys(), table, view, y, plan);
   const records = order.map((group) => {
     const sorted = (grouped.get(group) || []).sort((a, b) => a - b);
     const median = quantileSorted(sorted, 0.5) ?? null;
@@ -63,6 +60,7 @@ export function boxPlotSummary(base, rows, view, x, y, table) {
   });
   return {
     ...base,
+    boxPlot: true,
     title: view.title || (split ? x.label + " by " + y.label : x.label),
     unit: "Numerical answers",
     integerXExtent: wholeNumberExtent(

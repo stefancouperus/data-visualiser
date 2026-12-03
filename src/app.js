@@ -51,9 +51,12 @@ import {
   combinedAnswerTotals,
 } from "./combined-answers.js";
 import {
+  answerGroupingPlan,
   displayAnswerOptions,
   originalAnswerOptions,
+  usesOriginalAnswers,
 } from "./answer-option-groups.js";
+import { surveySplitReader } from "./survey-grouping.js";
 import {
   editAnswerGroups,
   undoAnswerGroups,
@@ -128,6 +131,8 @@ import { setQuestionRoles as applySurveyRoles } from "./open-answers.js";
 import { surveySourceQuestion } from "./survey-derived-scope.js";
 import {
   restoreSurveyWorkspace,
+  updateAnswerGroups,
+  withSurveyGroups,
   startSurveyWorkspace,
   confirmSurveyGoal,
   isSurveyGoalStage,
@@ -1807,6 +1812,18 @@ function applyFigureAppearance(i, changes) {
     markLocation(true);
   }
 }
+function applyAnswerGroups(i, groups, chart) {
+  const changes = { answerGroups: groups };
+  if (chart && chart !== project.views[i].chart) changes.chart = chart;
+  applyFigureAppearance(i, changes);
+  const draft = pendingSelections.get(i);
+  if (draft) {
+    const stagedChart = draft.view.chart !== draft.base.chart && draft.view.chart;
+    Object.assign(draft.base, structuredClone(changes));
+    Object.assign(draft.view, structuredClone(changes));
+    if (stagedChart) draft.view.chart = stagedChart;
+  }
+}
 function chooseFigureStyle(i) {
   const view = project.views[i];
   const analysis = summary(i);
@@ -1941,7 +1958,7 @@ function tidy(v, key) {
     return;
   }
   if (key === "task" && v.task === "patterns") {
-    const choices = patternChoices(d).map(([id]) => id);
+    const choices = patternChoices(d, v).map(([id]) => id);
     v.items = Array.isArray(v.items)
       ? v.items.filter((id) => choices.includes(id))
       : [...new Set([v.x, v.y].filter((id) => choices.includes(id)))];
@@ -2006,7 +2023,9 @@ function tidy(v, key) {
       d.kind === "text" ? allCodes(d).find((c) => c !== v.x) : nextGrouping();
   if (d.kind === "table" && ["task", "x", "y"].includes(key)) {
     const choices = chartChoices(d, v);
-    if (key === "task" || !choices.includes(v.chart)) v.chart = choices[0];
+    if (key === "task" || !choices.includes(v.chart) ||
+        usesOriginalAnswers(d, v))
+      v.chart = choices[0];
   }
 }
 function openFigureStudio() {
@@ -2517,6 +2536,9 @@ function botContext(question = "", intent = "") {
         intent === "count" ? a.records : a.records?.slice(0, 120);
       return {
         ...a,
+        ...(usesOriginalAnswers(d, view) && {
+          answerBasis: "This chart uses original values for numerical analysis. Retain combined categories wherever supported.",
+        }),
         ...(a.answerGroupings?.length && {
           answerGroupingNote: figureGroupingNote(a, presentation.named),
         }),
@@ -2548,6 +2570,7 @@ function botContext(question = "", intent = "") {
           "These options apply to restyling the current selection. For a new comparison, use the project chart options and choose the requested questions.",
         categoricalPattern:
           project.views[i].task !== "patterns" &&
+          !["box", "cumulative"].includes(view.chart) &&
           d.kind === "table" &&
           (a.answerGroupings?.length ||
             ["ordered", "category", "multiple"].includes(
@@ -2659,8 +2682,8 @@ function botContext(question = "", intent = "") {
       (d.kind === "text" ? allCodes(d).length : d.fields.length) > 0
         ? {
             modes: patternModes(d.kind === "text", !!d.openAnswers),
-            groupingFields: groupChoices(d),
-            selectable: patternChoices(d).map(([id]) => id),
+            groupingFields: groupChoices(d, [], project.views[indices[0]]),
+            selectable: patternChoices(d, project.views[indices[0]]).map(([id]) => id),
             maximum: selectionLimit,
           }
         : undefined,
@@ -2739,7 +2762,7 @@ function proposedChart(pick, question = "") {
   }
   if (pick.task === "patterns") {
     const modes = patternModes(text, !!d.openAnswers),
-      choices = new Map(patternChoices(d));
+      choices = new Map(patternChoices(d, current));
     const supplied =
       pick.items ?? (current.task === "patterns" ? current.items : undefined);
     if (!Array.isArray(supplied)) return null;
@@ -2757,7 +2780,7 @@ function proposedChart(pick, question = "") {
       (current.task === "patterns" && current.patternMode) ||
       modes[0][0];
     if (!modes.some(([key]) => key === patternMode)) return null;
-    const groups = groupChoices(d, items);
+    const groups = groupChoices(d, items, current);
     const groupKey =
       pick.groupBy ?? (current.task === "patterns" ? current.groupBy : "");
     let groupBy = "";
@@ -2848,6 +2871,7 @@ function proposedChart(pick, question = "") {
       );
     const view = {
       ...newView(d),
+      ...(current.answerGroups && { answerGroups: structuredClone(current.answerGroups) }),
       task: "model",
       chart: "model",
       outcome,
@@ -2898,6 +2922,7 @@ function proposedChart(pick, question = "") {
     return null;
   const view = {
     ...newView(d),
+    ...(current.answerGroups && { answerGroups: structuredClone(current.answerGroups) }),
     x: pick.x || "",
     y: paired ? pick.y : "",
     task: pick.task,
@@ -3740,7 +3765,7 @@ async function ask(question, skill, intent = "") {
     dataset &&
     groupingRequest(
       question,
-      groupChoices(dataset),
+      groupChoices(dataset, [], current),
       current,
       dataset.kind === "text",
     );
@@ -3775,7 +3800,7 @@ async function ask(question, skill, intent = "") {
       patternRequest(
         grouping?.before || question,
         dataset.kind === "text",
-        patternChoices(dataset),
+        patternChoices(dataset, current),
         current,
       );
   if (grouping) {
@@ -4651,15 +4676,17 @@ function patternEvidence(i, index) {
     const visibleFields = groupField ? [groupField, ...fields] : fields;
     const question = fields.find((f) => f.id === cell.fieldId);
     const originals = new Set(cell.originalOptions || [cell.label]);
+    const plan = answerGroupingPlan(d, v);
+    const readGroup = surveySplitReader(d, v, plan);
     const rows = filteredRows(d, v).filter((r) => {
-      if (v.groupBy && groupValue(d, v.groupBy, r) !== cell.groupValue)
+      if (v.groupBy && readGroup(r) !== cell.groupValue)
         return false;
       if (v.patternMode === "separate")
         return patternAnswers(r, question).some((value) => originals.has(value));
       return fields.every(
         (f, j) =>
           hasAnswer(r, f) &&
-          JSON.stringify(patternAnswers(r, f)) ===
+          JSON.stringify(patternAnswers(r, f, plan.lookups.get(f.id))) ===
             JSON.stringify(cell.keyParts[j]),
       );
     });
@@ -4784,13 +4811,14 @@ function evidence(i, match, codingPrompt = "") {
             (r) => r.group === match.source && r.label === match.code,
           )
         : undefined;
+    const readGroup = surveySplitReader(d, v);
     const rows = filteredRows(d, v).filter(
       (r) =>
         !match ||
         (v.chart === "density"
           ? bin && matchesNumericCell(r, v, bin)
           : originals.some((value) => matchesValue(r, x, value)) &&
-            (v.task === "one" || !v.y || r[v.y] === match.source)),
+            (v.task === "one" || !v.y || readGroup(r) === match.source)),
     );
 
     const fields = d.fields.filter((f) => f.type !== "metadata");
@@ -5563,14 +5591,22 @@ async function action(act, el) {
         act === "edit-answer-groups" ? editAnswerGroups : undoAnswerGroups;
       change(d, view, (next) => {
         const showBars = view.chart === "hist" && next[view.x]?.length;
-        if (!showBars && JSON.stringify(view.answerGroups || {}) === JSON.stringify(next)) return;
-        const changes = { answerGroups: next };
-        if (showBars) changes.chart = "bars";
-        applyFigureAppearance(i, changes);
-        const draft = pendingSelections.get(i);
-        if (draft) {
-          Object.assign(draft.base, structuredClone(changes));
-          Object.assign(draft.view, structuredClone(changes));
+        if (!showBars && JSON.stringify(view.answerGroups || {}) === JSON.stringify(next))
+          return;
+        const previous = view.answerGroups;
+        const state = startSurveyWorkspace(sourceData());
+        state.answerGroups = updateAnswerGroups(state.answerGroups, previous, next);
+        const updatedView = { ...view, answerGroups: next };
+        if (showBars) updatedView.chart = "bars";
+        adaptChart(d, updatedView);
+        applyAnswerGroups(i, next, updatedView.chart);
+        if (project.comparisonStarted && project.views[1 - i]) {
+          const other = project.views[1 - i];
+          const groups = updateAnswerGroups(other.answerGroups || {}, previous, next);
+          const updated = { ...other, answerGroups: groups };
+          adaptChart(d, updated);
+          if (comparing()) applyAnswerGroups(1 - i, groups, updated.chart);
+          else Object.assign(other, { answerGroups: groups, chart: updated.chart });
         }
         proposal = captionDraft = null;
         render({
@@ -5666,7 +5702,7 @@ async function action(act, el) {
     case "surveycompare": {
       const draft = pendingSelections.get(i);
       const view = draft ? draft.view : project.views[i];
-      const choices = new Set(patternChoices(d).map(([id]) => id));
+      const choices = new Set(patternChoices(d, view).map(([id]) => id));
       const markedOutcome = d.fields.find(
         (f) => f.roles?.includes("outcome") && choices.has(f.id),
       );
@@ -5684,7 +5720,7 @@ async function action(act, el) {
       )
         outcome = markedOutcome.id;
       if (!outcome) return;
-      const groups = new Set(groupChoices(d, [outcome]).map(([id]) => id));
+      const groups = new Set(groupChoices(d, [outcome], view).map(([id]) => id));
       const markedGroups = d.fields.filter(
         (f) => groups.has(f.id) && f.roles?.includes("grouping"),
       );
@@ -6016,7 +6052,7 @@ async function action(act, el) {
     case "resetview":
       snapshotViews();
       pendingSelections.delete(i);
-      project.views[i] = newView(d);
+      project.views[i] = withSurveyGroups(d, newView(d), d.surveyWorkspace?.answerGroups ?? project.views[i].answerGroups);
       break;
     case "compact":
       compact = !compact;

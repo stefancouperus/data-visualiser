@@ -117,11 +117,11 @@ export function surveyPreviews(
   controlsOpen = true,
 ) {
   const adjusted = adaptChart(d, v);
-  const kindsOfQuestions = patternChoices(d);
+  const kindsOfQuestions = patternChoices(d, v);
   const groupShortcut =
     v.task !== "patterns" &&
     kindsOfQuestions.length &&
-    groupChoices(d).some(
+    groupChoices(d, [], v).some(
       ([id]) => kindsOfQuestions.length > 1 || kindsOfQuestions[0][0] !== id,
     );
   return figurePreviews(d, v, {

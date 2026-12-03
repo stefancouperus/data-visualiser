@@ -1,18 +1,22 @@
 import { filteredRows } from "./import.js";
-import { hasAnswer, optionLevels } from "./survey-answers.js";
+import { hasAnswer } from "./survey-answers.js";
+import { answerGroupingPlan } from "./answer-option-groups.js";
+import { orderedGroups, surveySplitReader } from "./survey-grouping.js";
 
 // A comparison needs two groups with valid answers under the current filters.
 // The codebook can legitimately contain additional, currently unobserved groups.
-export function gapGroups(table, view, selectedRows) {
+export function gapGroups(table, view, selectedRows, plan) {
   if (table?.kind !== "table" || view.task !== "group" || view.x === view.y)
     return [];
   const answer = table.fields.find((f) => f.id === view.x);
   const group = table.fields.find((f) => f.id === view.y);
+  plan ??= answerGroupingPlan(table, { ...view, chart: "gap" });
   if (
     ![answer, group].every(
       (f) =>
         f &&
-        ["category", "ordered"].includes(f.type) &&
+        (["category", "ordered"].includes(f.type) ||
+          (f.type === "number" && plan.lookups.has(f.id))) &&
         !f.roles?.includes("open"),
     )
   )
@@ -23,18 +27,14 @@ export function gapGroups(table, view, selectedRows) {
       ? filteredRows(table, view)
       : table.rows);
   const groups = new Set();
+  const readGroup = surveySplitReader(table, view, plan);
   for (const row of rows) {
     if (!hasAnswer(row, group) || !hasAnswer(row, answer)) continue;
-    groups.add(row[group.id]);
+    groups.add(readGroup(row));
     if (groups.size > 2) return [];
   }
   if (groups.size !== 2) return [];
-  return [
-    ...new Set([
-      ...optionLevels(group).filter((key) => groups.has(key)),
-      ...groups,
-    ]),
-  ];
+  return orderedGroups(group, groups, plan.lookups.get(group.id));
 }
 
 // The symbol and the position of its label both identify the group, including

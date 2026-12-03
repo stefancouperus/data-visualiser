@@ -104,7 +104,7 @@ test("combine scores directly from a histogram and revisit the original distribu
   for (const name of ["4", "5"])
     await dialog.getByRole("checkbox", { name, exact: true }).check();
   await dialog.getByLabel("Name for these answers").fill("High scores");
-  const apply = dialog.getByRole("button", { name: "Apply to this figure" });
+  const apply = dialog.getByRole("button", { name: "Apply combinations" });
   await apply.click();
   const combined = page.locator('#graphic0 [data-code="High scores"]').first();
   await expect(combined).toBeVisible();

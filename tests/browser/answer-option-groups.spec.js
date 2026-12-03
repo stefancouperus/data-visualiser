@@ -49,7 +49,7 @@ async function applyAgreementGroups(page) {
   await button(page, "Combine answer options").click();
   const dialog = page.getByRole("dialog");
   await button(dialog, "Use three categories").click();
-  await button(dialog, "Apply to this figure").click();
+  await button(dialog, "Apply combinations").click();
   await expect(
     dialog,
     (await page.locator("#formerror").allTextContents()).join(""),
@@ -85,7 +85,7 @@ test("keyboard grouping keeps edits across categories and protects them on Back 
   await expect(dialog).toBeVisible();
   await expect(name).toHaveValue("Positive");
   await expect(button(dialog, "Change Negative")).toBeVisible();
-  await button(dialog, "Apply to this figure").click();
+  await button(dialog, "Apply combinations").click();
   await expect(button(page, "Edit answer groups")).toBeFocused();
   for (const label of ["Negative", "Positive"])
     await expect(
@@ -286,7 +286,7 @@ test("manually combining nominal options keeps untouched answers and reopening t
   await dialog.getByLabel("Walk", { exact: true }).check();
   await dialog.getByLabel("Cycle", { exact: true }).check();
   await dialog.getByLabel("Name for these answers").fill("Active travel");
-  await button(dialog, "Apply to this figure").click();
+  await button(dialog, "Apply combinations").click();
   const graphic = page.locator("#graphic0");
   await expect(graphic.getByText("Bus", { exact: true })).toBeVisible();
   await graphic.locator('[data-code="Active travel"]').first().click();
@@ -328,4 +328,20 @@ test("a shared agreement grouping on an overlay preserves each question's denomi
   await button(dialog, "Close").click();
   await button(page, "Fine-tune this figure").click();
   await expect(lighting).toHaveAccessibleName(/50% \(1 of 2\)/);
+});
+
+test("a joint heatmap reuses each question's combined answers and opens the original pair", async ({ page }) => {
+  await upload(page);
+  await page.getByLabel("What would you like to find out?").selectOption("survey-profile");
+  const dialog = page.getByRole("dialog");
+  await dialog.getByLabel("Good lighting").check();
+  await dialog.getByLabel("Clear signs").check();
+  await button(dialog, "Preview overlay").click();
+  await applyAgreementGroups(page);
+  await page.getByLabel("What would you like to see?").selectOption("together");
+  await page.locator('[data-chart="grid"]').click();
+  const cell = page.locator('#graphic0 [data-pattern-row][data-source="Agree"][data-code="Agree"]');
+  await expect(cell).toHaveAttribute("aria-description", /1 of 5/);
+  await cell.click();
+  await expect(dialog.locator("tbody tr td")).toHaveText(["Agree", "Strongly agree"]);
 });

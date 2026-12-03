@@ -2,7 +2,10 @@ import { esc } from "./chart.js";
 import {
   activeAnswerGroups,
   answerGroupingFields,
+  hasCombinedAnswers,
   sharesAnswerAxis,
+  splitQuestion,
+  usesOriginalAnswers,
   validatedAnswerGroups,
 } from "./answer-option-groups.js";
 import { optionLevels } from "./survey-answers.js";
@@ -15,7 +18,9 @@ function sameOptions(fields) {
 }
 
 function editableFields(d, v) {
-  const fields = answerGroupingFields(d, v);
+  const eligible = answerGroupingFields(d, v);
+  const split = eligible.filter((field) => field.id === splitQuestion(v));
+  const fields = eligible.filter((field) => field.id !== splitQuestion(v));
   // Some multi-question charts share one answer axis. Edit its scale for every
   // question together, and only when their original options match.
   if (
@@ -24,8 +29,8 @@ function editableFields(d, v) {
       fields.length !== v.items?.length ||
       !sameOptions(fields))
   )
-    return [];
-  return fields;
+    return split;
+  return [...fields, ...split];
 }
 
 // Keep the numerical histogram intact until a combination is applied.
@@ -35,15 +40,23 @@ function groupingView(v) {
 
 export function answerGroupControl(d, v, panel = 0) {
   const fields = editableFields(d, groupingView(v));
+  const attr = 'data-i="' + panel + '"';
+  const combined = hasCombinedAnswers(d, v);
+  if (combined && usesOriginalAnswers(d, v) && v.chart !== "hist") {
+    const back = ["one", "two", "group"].includes(v.task)
+      ? button("charttype", "Show combined answers", "", attr + ' data-chart="bars"')
+      : "";
+    return '<div class="answer-group-control"><small>This view uses original scores for its calculations. Your combinations are saved.</small>' + back + "</div>";
+  }
   if (v.chart === "hist" && v.task === "one" && !fields.length)
     return "<small>Combining answers needs at least three distinct answer options.</small>";
   if (!fields.length) return "";
-  const attr = 'data-i="' + panel + '"';
   const control = (label, extra = "") =>
     button("edit-answer-groups", label, "", attr + " " + extra);
   if (v.chart === "hist")
     return '<div class="answer-group-control">' +
       control("Combine answer options") +
+      (combined ? button("charttype", "Show combined answers", "", attr + ' data-chart="bars"') : "") +
       "<small>The histogram shows the original scores. Combining scores switches to a bar chart.</small></div>";
   const grouped = fields
     .map((field) => ({
@@ -61,7 +74,7 @@ export function answerGroupControl(d, v, panel = 0) {
   const before = optionLevels(field).length;
   const after =
     before - groups.reduce((n, group) => n + group.options.length - 1, 0);
-  const questionCount = v.task === "patterns" ? v.items.length : 1;
+  const questionCount = (v.task === "patterns" ? v.items.length : 1) + (splitQuestion(v) ? 1 : 0);
   const status =
     questionCount === 1
       ? `${before} answer options shown as ${after}`
@@ -90,21 +103,20 @@ export function editAnswerGroups(d, original, apply) {
   const committedDraft = () =>
     JSON.stringify([...draft].filter(([, groups]) => groups?.length));
   const initialDraft = committedDraft();
-  const all = fields.length > 1 && sameOptions(fields);
+  const split = fields.filter((f) => f.id === splitQuestion(v));
+  const outcomes = fields.filter((f) => f.id !== splitQuestion(v));
+  const all = outcomes.length > 1 && sameOptions(outcomes);
   const targets = [
-    ...(all ? [fields] : []),
-    ...(sharesAnswerAxis(v) ? [] : fields.map((f) => [f])),
+    ...(all ? [outcomes] : []),
+    ...(sharesAnswerAxis(v) ? [] : outcomes.map((f) => [f])),
+    ...split.map((f) => [f]),
   ];
-  let selection =
-    all &&
-    targets.length > 1 &&
-    fields.some(
-      (f) =>
-        JSON.stringify(draft.get(f.id)) !==
-        JSON.stringify(draft.get(fields[0].id)),
-    )
-      ? 1
-      : 0;
+  const existing = targets.findIndex((chosen) =>
+    draft.get(chosen[0].id)?.length && chosen.every((f) =>
+      JSON.stringify(draft.get(f.id)) === JSON.stringify(draft.get(chosen[0].id)),
+    ),
+  );
+  let selection = Math.max(0, existing);
   let editing = -1;
   const targetsNow = () => targets[selection];
   const groupsNow = () => {
@@ -123,12 +135,13 @@ export function editAnswerGroups(d, original, apply) {
   }
 
   const collective =
-    fields.length === v.items?.length
+    outcomes.length === v.items?.length
       ? "All selected questions"
-      : "All eligible questions (" + fields.length + ")";
+      : "All eligible questions (" + outcomes.length + ")";
   const targetNames = targets.map((chosen, i) => [
     String(i),
-    chosen.length > 1 ? collective : chosen[0].label,
+    chosen.length > 1 ? collective : chosen[0].label +
+      (chosen[0].id === splitQuestion(v) ? " (groups)" : ""),
   ]);
   const scope =
     targets.length > 1
@@ -138,14 +151,15 @@ export function editAnswerGroups(d, original, apply) {
       : '<p class="ag-question">' + esc(targetNames[0][1]) + "</p>";
   const questions = all
     ? '<details id="ag-questions"><summary>Questions included (' +
-      fields.length +
+      outcomes.length +
       ")</summary><ul>" +
-      fields.map((f) => "<li>" + esc(f.label) + "</li>").join("") +
+      outcomes.map((f) => "<li>" + esc(f.label) + "</li>").join("") +
       "</ul></details>"
     : "";
   modal(
     "Combine answer options",
-    scope + questions +
+    '<p>These combinations follow each question across charts. Figures you saved earlier keep their own settings.</p>' +
+      scope + questions +
       (original.chart === "hist"
         ? "<p>Choose individual scores to combine. Each new category will have its own bar.</p>"
         : "") +
@@ -156,7 +170,7 @@ export function editAnswerGroups(d, original, apply) {
         Object.fromEntries([...draft].filter(([, groups]) => groups?.length)),
       );
     },
-    "Apply to this figure",
+    "Apply combinations",
   );
   get("closeDialog").textContent = "Cancel";
   const form = get("modalform");

@@ -123,6 +123,7 @@ function readCell(row, negative, answerBase) {
 }
 
 export function isSurveyCountView(view) {
+  if (["box", "cumulative"].includes(view.settings?.chart)) return false;
   return (
     view.answerGroupings?.length ||
     view.surveyDistribution ||

@@ -142,11 +142,14 @@ export function figure(
     return value;
   };
   const title = field("title", a.title);
+  const groupedEvidence =
+    interactive && a.answerGroupings?.length && v.task !== "patterns" &&
+    !["box", "cumulative"].includes(v.chart);
   const inspectable =
     interactive &&
     (v.task === "patterns" ||
       v.task === "words" ||
-      a.answerGroupings?.length ||
+      groupedEvidence ||
       ["grid", "density", "presence"].includes(v.chart));
   const style = styleFor(v.style),
     theme = figureStyles[style],
@@ -270,8 +273,6 @@ export function figure(
     labels = [...new Set(records.map((r) => r.label))];
   const labelIndex = new Map(labels.map((key, i) => [key, i]));
   const markInk = categoryInk(palette, highlighted, mono);
-  const groupedEvidence =
-    interactive && a.answerGroupings?.length && v.task !== "patterns";
   function answerEvidence(mark, row) {
     if (!groupedEvidence) return;
     const description = [named("groups", row.group), named("labels", row.label)]

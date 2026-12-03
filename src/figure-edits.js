@@ -56,7 +56,11 @@ export function figureGroupingNote(analysis, named) {
   if (!analysis.answerGroupings?.length) return;
   return formatAnswerGrouping(
     analysis.answerGroupings, analysis.selectedLabels,
-    (label, field) => figureAnswerLabel(analysis, named, label, field.question),
+    (label, field) => field.split
+      ? named(analysis.boxPlot ? "labels" : analysis.groupLabel ? "subgroups" : "groups", label)
+      : analysis.matrixAxes?.[0] === field.question
+        ? named("groups", label)
+        : figureAnswerLabel(analysis, named, label, field.question),
     (question) => named("questions", question),
   );
 }

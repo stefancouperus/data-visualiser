@@ -12,8 +12,10 @@ import {
   answerGroupingPlan,
   describeAnswerGrouping,
   groupedLevels,
+  lookupFor,
   matchingAnswerGroups,
   sharesAnswerAxis,
+  storedGroups,
 } from "./answer-option-groups.js";
 import {
   numberBands,
@@ -23,7 +25,15 @@ import {
 } from "./survey-grouping.js";
 
 export const selectionLimit = 6;
-export function patternChoices(d) {
+// Keep current selections available when Undo restores a longer scale.
+function shortScale(field, view, limit, selected) {
+  if (selected || field.levels.length <= limit) return true;
+  const groups = storedGroups(view, field);
+  return groups.length > 0 &&
+    groupedLevels(optionLevels(field), lookupFor(groups)).length <= limit;
+}
+
+export function patternChoices(d, v = {}) {
   if (d.kind === "text") return allCodes(d).map((code) => [code, code]);
   return d.fields
     .filter(
@@ -31,7 +41,7 @@ export function patternChoices(d) {
         !f.roles?.includes("open") &&
         f.levels.length &&
         (["category", "ordered", "multiple"].includes(f.type) ||
-          (f.type === "number" && f.levels.length <= 20)),
+          (f.type === "number" && shortScale(f, v, 20, v.task === "patterns" && v.items?.includes(f.id)))),
     )
     .map((f) => [f.id, f.label]);
 }
@@ -57,8 +67,12 @@ export function patternModes(text, written = false) {
         ["separate", "How did people answer each question overall?"],
       ];
 }
-export function patternAnswers(row, f) {
-  return choicesIn(row[f.id], f).sort();
+export function patternAnswers(row, f, lookup) {
+  const answers = choicesIn(row[f.id], f);
+  // Only single-answer fields can have a lookup. Multiple selections use
+  // their sorted original values to identify the same combination in any order.
+  if (lookup && answers.length) return [lookup.get(answers[0]) ?? answers[0]];
+  return answers.sort();
 }
 
 // Joint answers form a small two-way table. Separate questions form one
@@ -79,8 +93,12 @@ export function extraSurveyPatternCharts(d, v) {
   const scales = fields.map((f) => optionLevels(f));
   if (scales.some((scale) => !scale.length)) return [];
   const single = fields.every((f) => f.type !== "multiple");
+  const plan = answerGroupingPlan(d, { ...v, chart: "grid" });
   if ((v.patternMode || "together") === "together")
-    return single && fields.length === 2 && scales.every((s) => s.length <= 12) ? ["grid"] : [];
+    return single && fields.length === 2 &&
+      scales.every((s, i) => groupedLevels(s, plan.lookups.get(fields[i].id)).length <= 12)
+      ? ["grid"]
+      : [];
   const first = new Set(scales[0]);
   if (
     !scales.every(
@@ -89,14 +107,13 @@ export function extraSurveyPatternCharts(d, v) {
   )
     return [];
   if (new Set(fields.map((f) => f.label)).size !== fields.length) return [];
-  const plan = answerGroupingPlan(d, { ...v, chart: "grid" });
   if (!matchingAnswerGroups(fields, scales[0], plan) ||
       groupedLevels(scales[0], plan.lookups.get(fields[0].id)).length > 12)
     return [];
   return single ? ["grid", "stack"] : ["grid"];
 }
 
-export function groupChoices(d, items = []) {
+export function groupChoices(d, items = [], v = {}) {
   if (d.kind === "text")
     return [
       ...new Set(Object.values(d.metadata || {}).flatMap(Object.keys)),
@@ -108,7 +125,7 @@ export function groupChoices(d, items = []) {
         !f.roles?.includes("open") &&
         ["category", "ordered", "number"].includes(f.type) &&
         f.levels.length &&
-        (f.levels.length <= 30 || f.type === "number"),
+        (f.type === "number" || shortScale(f, v, 30, v.task === "patterns" && v.groupBy === f.id)),
     )
     .map((f) => [f.id, f.label]);
 }
@@ -169,7 +186,7 @@ export function patternSummary(d, v) {
   );
 }
 function summarise(
-  d, v, plan, rankLimit = 12, choices = new Map(patternChoices(d)),
+  d, v, plan, rankLimit = 12, choices = new Map(patternChoices(d, v)),
 ) {
   const text = d.kind === "text";
   const items = [...new Set(v.items || [])]
@@ -329,8 +346,8 @@ function summarise(
     a.unit = "Number of " + units;
     let den = 0;
     for (const row of rows) {
-      const parts = fields.map((f) => patternAnswers(row, f));
       if (fields.some((f) => !hasAnswer(row, f))) continue;
+      const parts = fields.map((f) => patternAnswers(row, f, plan.lookups.get(f.id)));
       den++;
       tally(parts);
     }
@@ -348,7 +365,9 @@ function summarise(
       const [first, second] = fields;
       a.matrixAxes = [first.label, second.label];
       // Retain actual values in older saves whose stored list of options is incomplete.
-      const values = fields.map((f) => new Set(optionLevels(f)));
+      const values = fields.map((f) =>
+        new Set(groupedLevels(optionLevels(f), plan.lookups.get(f.id))),
+      );
       for (const { parts } of counts.values())
         parts.forEach(([answer], i) => values[i].add(answer));
       if (values[0].size * values[1].size > 20000)
@@ -382,7 +401,7 @@ function groupedSummary(d, v, plan) {
   const text = d.kind === "text",
     key = v.groupBy,
     mode = v.patternMode || patternModes(text, !!d.openAnswers)[0][0];
-  const label = new Map(groupChoices(d, v.items)).get(key);
+  const label = new Map(groupChoices(d, v.items, v)).get(key);
   if (!label)
     throw Error(
       "Choose an available group separate from the questions in the figure.",
@@ -397,9 +416,10 @@ function groupedSummary(d, v, plan) {
   const buckets = new Map(),
     included = [];
   const groupField = !text && d.fields.find((f) => f.id === key);
+  const groupLookup = plan.lookups.get(key);
   const readGroup = text
     ? (s) => groupValue(d, key, s)
-    : surveyGroupReader(groupField);
+    : surveyGroupReader(groupField, groupLookup);
   for (const entry of entries) {
     const group = readGroup(entry);
     if (!group) continue;
@@ -423,7 +443,7 @@ function groupedSummary(d, v, plan) {
       ? { ...d, sources: entries, passages }
       : { ...d, rows: entries, rules: [] };
   const view = { ...v, groupBy: "", filter: "" };
-  const choices = new Map(patternChoices(d));
+  const choices = new Map(patternChoices(d, v));
   const pooled = summarise(subset(included, allPassages), view, plan, 12, choices);
   const themes = text && mode === "sources",
     byPassage = themes && v.themeUnit === "passages";
@@ -472,8 +492,8 @@ function groupedSummary(d, v, plan) {
   const groupOrder = text
     ? [...buckets.keys()]
     : distribution
-      ? comparisonGroups(groupField, new Set(buckets.keys()), d, v, true)
-      : orderedGroups(groupField, new Set(buckets.keys()));
+      ? comparisonGroups(groupField, new Set(buckets.keys()), d, v, true, groupLookup)
+      : orderedGroups(groupField, new Set(buckets.keys()), groupLookup);
   if (rows.length * groupOrder.length > 20000)
     throw Error(
       "This figure is too large. Choose fewer items or a grouping with fewer categories.",
@@ -483,7 +503,7 @@ function groupedSummary(d, v, plan) {
   const sets = [];
   const groupPositions = distribution
     ? new Map(
-        [...new Set([...orderedGroups(groupField), ...groupOrder])].map(
+        [...new Set([...orderedGroups(groupField, undefined, groupLookup), ...groupOrder])].map(
           (group, i) => [group, i],
         ),
       )
@@ -562,7 +582,7 @@ function groupedSummary(d, v, plan) {
           ? " People could choose several options in a multiple-answer question."
           : "")
       : pooled.note) +
-    (!text && numberBands(groupField)
+    (!text && !groupLookup && numberBands(groupField)
       ? " Numerical groups use ranges based on the full data."
       : "") +
     " " +

@@ -1,5 +1,5 @@
 import { filteredRows } from "./import.js";
-import { surveyGroupReader } from "./survey-grouping.js";
+import { candidateGroupReader } from "./survey-grouping.js";
 import { isInterview } from "./interviews.js";
 import {
   groupChoices,
@@ -21,7 +21,7 @@ export function asksForGroupSuggestion(question) {
 
 export function suggestGrouping(d, view) {
   const text = d.kind === "text",
-    options = new Map(patternChoices(d));
+    options = new Map(patternChoices(d, view));
   const items =
     view.task === "patterns"
       ? view.items || []
@@ -46,7 +46,7 @@ export function suggestGrouping(d, view) {
         : items.length > 1
           ? "together"
           : "separate";
-  const groupingFields = groupChoices(d, items).filter(
+  const groupingFields = groupChoices(d, items, view).filter(
     ([key, label]) =>
       key !== view.filter &&
       !/\b(?:identifier|id|email|e-mail|name|postcode|address)\b/i.test(label),
@@ -69,7 +69,7 @@ export function suggestGrouping(d, view) {
   for (const [key, label] of groupingFields) {
     const readGroup = text
       ? (entry) => groupValue(d, key, entry)
-      : surveyGroupReader(d.fields.find((field) => field.id === key));
+      : candidateGroupReader(d.fields.find((field) => field.id === key), view);
     const counts = new Map();
     let recorded = 0;
     // A copy of a selected answer would manufacture a contrast.

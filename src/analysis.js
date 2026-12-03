@@ -9,7 +9,7 @@ import {
   groupingQuestionHint,
 } from "./survey-answers.js";
 import { patternSummary } from "./patterns.js";
-import { comparisonGroups } from "./survey-grouping.js";
+import { comparisonGroups, surveySplitReader } from "./survey-grouping.js";
 import { allCodes } from "./coding.js";
 import { matchesExcerpt, originalPassages } from "./transcript-index.js";
 import { wordCounts } from "./word-counts.js";
@@ -155,11 +155,14 @@ export function analyse(d, v) {
     base.note = base.points.length + " paired observations.";
     return base;
   }
-  if (v.chart === "box") return boxPlotSummary(base, rows, v, x, y, d);
-  if (v.chart === "cumulative") {
-    if (!supportsBoxPlot(x, y, v.task))
+  const plan = answerGroupingPlan(d, v);
+  if (v.chart === "box" || v.chart === "cumulative") {
+    if (v.chart === "cumulative" && !supportsBoxPlot(x, y, v.task))
       throw Error("Choose a numerical answer to see cumulative percentages.");
-    return cumulativeAnswers(base, rows, v, x, y, d);
+    const summary = v.chart === "box"
+      ? boxPlotSummary(base, rows, v, x, y, d, plan)
+      : cumulativeAnswers(base, rows, v, x, y, d, plan);
+    return describeAnswerGrouping(summary, plan);
   }
   if (v.chart === "hist") {
     const ns = rows.map((r) => numericAnswer(r[x.id])).filter(Number.isFinite);
@@ -226,8 +229,9 @@ export function analyse(d, v) {
   }
   const cross = v.task !== "one" && y,
     multi = x.type === "multiple";
+  const readGroup = surveySplitReader(d, v, plan);
   const gap = v.chart === "gap";
-  const compare = gap ? gapGroups(d, v, rows) : [];
+  const compare = gap ? gapGroups(d, v, rows, plan) : [];
   if (gap && !compare.length)
     throw Error(
       "A gap plot needs two different single-choice questions and exactly two groups with answers to both in this selection.",
@@ -237,11 +241,10 @@ export function analyse(d, v) {
   );
   const tally = new Map(),
     observed = new Set();
-  const plan = answerGroupingPlan(d, v);
   const lookup = plan.lookups.get(x.id);
   for (const group of compare) tally.set(group, { den: 0, counts: new Map() });
   for (const row of valid) {
-    const group = cross ? row[y.id] : "";
+    const group = readGroup(row);
     if (!tally.has(group)) tally.set(group, { den: 0, counts: new Map() });
     const entry = tally.get(group);
     entry.den++;
@@ -255,7 +258,7 @@ export function analyse(d, v) {
   const groupOrder = gap
     ? compare
     : cross
-      ? comparisonGroups(y, new Set(tally.keys()), d, v)
+      ? comparisonGroups(y, new Set(tally.keys()), d, v, false, plan.lookups.get(y.id))
       : [""];
   if (groupOrder.length * labels.length > 20000)
     throw Error(

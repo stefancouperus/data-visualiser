@@ -1,4 +1,5 @@
 import { chartPurpose } from "./chart-purpose.js";
+import { hasCombinedAnswers, usesOriginalAnswers } from "./answer-option-groups.js";
 import { esc } from "./chart.js";
 import { chartChoices, chartHint } from "./screens.js";
 import { surveyThumbnail } from "./survey-thumbnails.js";
@@ -25,12 +26,16 @@ export function figurePreviews(
   const options = chartChoices(d, v);
   if (!options.includes(v.chart)) options.push(v.chart);
   const purpose = chartPurpose(d, v);
+  const combined = hasCombinedAnswers(d, v);
+  if (combined) galleryHint = options.some((chart) => usesOriginalAnswers(d, v, chart))
+    ? "Charts marked “Original scores” use the full numerical scale. Other charts use your combined answers."
+    : "These charts use your combined answers.";
   const cards = options
     .map((chart) => {
       const name = chartName(chart, v);
       return button(
         "charttype",
-        `<span class="preview-thumbnail" aria-hidden="true" data-thumbnail="${esc(chart)}">${icon(chart)}</span><span>${esc(name)}</span>`,
+        `<span class="preview-thumbnail" aria-hidden="true" data-thumbnail="${esc(chart)}">${icon(chart)}</span><span>${esc(name)}${combined && usesOriginalAnswers(d, v, chart) ? "<br><small>Original scores</small>" : ""}</span>`,
         "preview-choice",
         `data-i="0" data-chart="${esc(chart)}" data-chart-purpose="${esc(chartPurpose(d, v, chart)?.id || "evidence")}" aria-label="${esc(name)}" aria-pressed="${v.chart === chart}" title="${esc(chartHint(chart, d, v) || name)}"`,
       );

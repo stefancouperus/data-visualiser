@@ -1,5 +1,7 @@
 import { chartFields } from "./question-matching.js";
 import { filteredRows } from "./import.js";
+import { candidateGroupReader } from "./survey-grouping.js";
+import { storedGroups } from "./answer-option-groups.js";
 import {
   groupChoices,
   groupValue,
@@ -50,17 +52,20 @@ export function researchCatalogue(d, view, focus, question, keepItems) {
             view.value,
       )
     : filteredRows(d, view);
-  const groupingFields = groupChoices(d, selected).filter(([key]) => {
+  const groupingFields = groupChoices(d, selected, view).filter(([key]) => {
     if (key === view.filter) return false;
+    const readGroup = text
+      ? (row) => groupValue(d, key, row)
+      : candidateGroupReader(d.fields.find((field) => field.id === key), view);
     let first = "";
     for (const r of records) {
-      const value = groupValue(d, key, r);
+      const value = readGroup(r);
       if (value && first && value !== first) return true;
       if (value) first = value;
     }
     return false;
   });
-  const choices = patternChoices(d);
+  const choices = patternChoices(d, view);
   const definitions = new Map(
     [...(d.coding?.book || []), ...(d.coding?.meanings || [])].map((e) => [
       e.label,
@@ -89,6 +94,9 @@ export function researchCatalogue(d, view, focus, question, keepItems) {
         }))
       : undefined,
     selectableForPatterns: choices.map(([id]) => id),
+    combinedQuestions: text ? undefined : d.fields
+      .filter((field) => storedGroups(view, field).length)
+      .map((field) => field.id),
     allowedModes: text
       ? ["sources", "passages", "interviews"]
       : ["separate", "together"],
@@ -130,18 +138,13 @@ export function researchChart(pick, c) {
     return null;
   if (group && !c.groupingFields.some(([id]) => id === group)) return null;
   const fields = items.map((id) => c.questions?.find((f) => f.id === id));
-  if (
-    !text &&
-    !group &&
-    fields.every((f) => f?.type === "number") &&
-    items.length <= 2
-  )
-    return {
-      task: items.length === 1 ? "one" : "two",
-      x: items[0],
-      y: items[1] || "",
-      chart: items.length === 1 ? "hist" : "scatter",
-    };
+  if (!text && !group && fields.every((f) => f?.type === "number")) {
+    const combined = items.some((id) => c.combinedQuestions?.includes(id));
+    if (items.length === 1)
+      return { task: "one", x: items[0], y: "", chart: combined ? "bars" : "hist" };
+    if (items.length === 2 && !combined)
+      return { task: "two", x: items[0], y: items[1], chart: "scatter" };
+  }
   if (!items.every((id) => c.selectableForPatterns.includes(id))) return null;
   const mode =
     text && pick.patternMode === "separate"

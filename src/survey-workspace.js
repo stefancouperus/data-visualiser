@@ -4,6 +4,7 @@ import { supportsBoxPlot } from "./box-plot.js";
 import { newView } from "./analysis.js";
 import { markSurveyHistory } from "./tutor-history.js";
 import { groupChoices, patternChoices, selectionLimit } from "./patterns.js";
+import { usesOriginalAnswers } from "./answer-option-groups.js";
 
 export const surveyFields = (d) =>
   d.fields.filter((f) => f.type !== "metadata");
@@ -64,6 +65,10 @@ export function restoreSurveyWorkspace(p, d) {
     return;
   }
   const state = d.surveyWorkspace;
+  // Projects saved before survey-wide combinations kept them on the figure.
+  const views = p.active === d.id ? p.views : p.workingViews?.[d.id]?.views;
+  if (!state.answerGroups && views?.[0]?.answerGroups)
+    state.answerGroups = structuredClone(views[0].answerGroups);
   if (
     !["goal", "questions", "visual"].includes(state.stage) ||
     !Array.isArray(state.fields) ||
@@ -82,10 +87,9 @@ export function restoreSurveyWorkspace(p, d) {
   if (!state.fields.length && state.stage === "visual")
     state.stage = "questions";
   if (state.fields.length && state.stage === "visual") {
-    const views = p.active === d.id ? p.views : p.workingViews?.[d.id]?.views;
     for (const [i, v] of (views || []).entries()) {
       if (viewQuestions(v).some((id) => !state.fields.includes(id)))
-        views[i] = initialView(scopedSurvey(d));
+        views[i] = initialView(scopedSurvey(d), state.answerGroups ?? v.answerGroups);
     }
   }
 }
@@ -109,11 +113,35 @@ export function scopedSurvey(d) {
   return scoped.table;
 }
 
-function initialView(d) {
+// Saved figures own their mappings. Update the survey defaults only for
+// questions edited here, even when the student is revisiting an older figure.
+export function updateAnswerGroups(target, previous = {}, next) {
+  const groups = new Map(Object.entries(target ?? previous));
+  for (const id of new Set([...Object.keys(previous), ...Object.keys(next)])) {
+    if (JSON.stringify(previous[id]) === JSON.stringify(next[id])) continue;
+    if (next[id]?.length) groups.set(id, structuredClone(next[id]));
+    else groups.delete(id);
+  }
+  return Object.fromEntries(groups);
+}
+
+export function withSurveyGroups(d, view, groups) {
+  if (!groups || !Object.keys(groups).length) return view;
+  view.answerGroups = structuredClone(groups);
+  if (usesOriginalAnswers(d, view))
+    view.chart = view.task === "one" ? "bars" : "grid";
+  return view;
+}
+
+function initialView(d, groups) {
+  return withSurveyGroups(d, startingSelection(d, { answerGroups: groups }), groups);
+}
+
+function startingSelection(d, settings) {
   const v = newView(d);
-  const patterns = new Set(patternChoices(d).map(([id]) => id));
+  const patterns = new Set(patternChoices(d, settings).map(([id]) => id));
   const outcomes = d.fields.filter((f) => f.roles?.includes("outcome"));
-  const groups = new Set(groupChoices(d).map(([id]) => id));
+  const groups = new Set(groupChoices(d, [], settings).map(([id]) => id));
   const grouping =
     d.fields.find(
       (f) =>
@@ -212,7 +240,8 @@ export function confirmSurveyFields(
   }
   const scoped = scopedSurvey(d);
   if (!keepViews && changed) {
-    const first = initialView(scoped);
+    const previous = p.active === d.id ? p.views?.[0] : p.workingViews?.[d.id]?.views?.[0];
+    const first = initialView(scoped, state.answerGroups ?? previous?.answerGroups);
     // The first plot should reflect the new choice. Keep saved figures as snapshots.
     p.views = [first, structuredClone(first)];
     p.comparisonStarted = false;
