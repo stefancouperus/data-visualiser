@@ -78,7 +78,7 @@ export function editFigure(analysis, view, { analyse, apply }) {
           [
             "axisY",
             "Vertical axis label",
-            analysis.matrixAxes?.[0] || analysis.y || analysis.unit || "",
+            analysis.matrixAxes?.[0] || analysis.y || analysis.histogramAxisUnit || analysis.unit || "",
           ],
         ]
       : []),
@@ -134,9 +134,13 @@ export function editFigure(analysis, view, { analyse, apply }) {
     for (const [key, , fallback] of fields) {
       if (key === "title" || key === "annotation") continue;
       const value = get("fig-" + key).value.trim();
-      const target =
-        key === "axisY" && view.chart === "profile" ? "profileAxisY" : key;
-      if (target !== key) delete next.text[key];
+      let target = key;
+      if (key === "axisY" && view.chart === "profile") {
+        target = "profileAxisY";
+        delete next.text[key];
+      } else if (key === "axisY" && analysis.groupedHistogram && analysis.histogramAxisUnit !== analysis.unit) {
+        target = "histogramDensityAxis";
+      }
       if (value !== fallback) next.text[target] = value;
       else delete next.text[target];
     }

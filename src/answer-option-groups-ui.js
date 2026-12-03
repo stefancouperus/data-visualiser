@@ -2,7 +2,6 @@ import { esc } from "./chart.js";
 import {
   activeAnswerGroups,
   answerGroupingFields,
-  hasCombinedAnswers,
   sharesAnswerAxis,
   splitQuestion,
   usesOriginalAnswers,
@@ -33,31 +32,23 @@ function editableFields(d, v) {
   return [...fields, ...split];
 }
 
-// Keep the numerical histogram intact until a combination is applied.
-function groupingView(v) {
-  return v.chart === "hist" ? { ...v, chart: "bars" } : v;
-}
-
 export function answerGroupControl(d, v, panel = 0) {
-  const fields = editableFields(d, groupingView(v));
   const attr = 'data-i="' + panel + '"';
-  const combined = hasCombinedAnswers(d, v);
-  if (combined && usesOriginalAnswers(d, v) && v.chart !== "hist") {
+  if (usesOriginalAnswers(d, v)) {
     const back = ["one", "two", "group"].includes(v.task)
       ? button("charttype", "Show combined answers", "", attr + ' data-chart="bars"')
       : "";
-    return '<div class="answer-group-control"><small>This view uses original scores for its calculations. Your combinations are saved.</small>' + back + "</div>";
+    const message = v.chart === "hist"
+      ? "Each histogram bar needs one continuous range. This histogram shows the original scores. You can see your combinations in a bar chart."
+      : "This view uses original scores for its calculations. Your combinations are saved.";
+    return '<div class="answer-group-control"><small>' + message + "</small>" + back + "</div>";
   }
+  const fields = editableFields(d, v);
   if (v.chart === "hist" && v.task === "one" && !fields.length)
     return "<small>Combining answers needs at least three distinct answer options.</small>";
   if (!fields.length) return "";
   const control = (label, extra = "") =>
     button("edit-answer-groups", label, "", attr + " " + extra);
-  if (v.chart === "hist")
-    return '<div class="answer-group-control">' +
-      control("Combine answer options") +
-      (combined ? button("charttype", "Show combined answers", "", attr + ' data-chart="bars"') : "") +
-      "<small>The histogram shows the original scores. Combining scores switches to a bar chart.</small></div>";
   const grouped = fields
     .map((field) => ({
       field,
@@ -91,8 +82,7 @@ export function undoAnswerGroups(d, v, apply) {
   apply(Object.fromEntries(next));
 }
 
-export function editAnswerGroups(d, original, apply) {
-  const v = groupingView(original);
+export function editAnswerGroups(d, v, apply) {
   const fields = editableFields(d, v);
   if (!fields.length) return;
   const panel = document.activeElement?.closest("[data-panel]")?.dataset.panel;
@@ -160,8 +150,8 @@ export function editAnswerGroups(d, original, apply) {
     "Combine answer options",
     '<p>These combinations follow each question across charts. Figures you saved earlier keep their own settings.</p>' +
       scope + questions +
-      (original.chart === "hist"
-        ? "<p>Choose individual scores to combine. Each new category will have its own bar.</p>"
+      (v.chart === "hist"
+        ? "<p>Combine neighbouring scores to make one histogram bar. If you skip a score between them, the figure switches to a bar chart.</p>"
         : "") +
       '<div id="ag-editor"></div>',
     () => {

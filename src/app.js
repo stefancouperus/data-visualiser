@@ -5590,13 +5590,13 @@ async function action(act, el) {
       const change =
         act === "edit-answer-groups" ? editAnswerGroups : undoAnswerGroups;
       change(d, view, (next) => {
-        const showBars = view.chart === "hist" && next[view.x]?.length;
-        if (!showBars && JSON.stringify(view.answerGroups || {}) === JSON.stringify(next))
+        if (JSON.stringify(view.answerGroups || {}) === JSON.stringify(next))
           return;
         const previous = view.answerGroups;
         const state = startSurveyWorkspace(sourceData());
         state.answerGroups = updateAnswerGroups(state.answerGroups, previous, next);
         const updatedView = { ...view, answerGroups: next };
+        const showBars = view.chart === "hist" && usesOriginalAnswers(d, updatedView);
         if (showBars) updatedView.chart = "bars";
         adaptChart(d, updatedView);
         applyAnswerGroups(i, next, updatedView.chart);
@@ -5604,6 +5604,8 @@ async function action(act, el) {
           const other = project.views[1 - i];
           const groups = updateAnswerGroups(other.answerGroups || {}, previous, next);
           const updated = { ...other, answerGroups: groups };
+          if (updated.chart === "hist" && usesOriginalAnswers(d, updated))
+            updated.chart = "bars";
           adaptChart(d, updated);
           if (comparing()) applyAnswerGroups(1 - i, groups, updated.chart);
           else Object.assign(other, { answerGroups: groups, chart: updated.chart });
@@ -5615,6 +5617,8 @@ async function action(act, el) {
             ? "Changed how answer options are combined"
             : "Restored original answer options",
         });
+        if (showBars)
+          notice("Switched to a bar chart because each histogram bar needs one continuous range of scores.");
       });
       return;
     }

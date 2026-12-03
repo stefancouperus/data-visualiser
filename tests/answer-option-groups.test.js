@@ -5,6 +5,7 @@ import { analyse } from "../src/analysis.js";
 import { sharedSurveyScale } from "../src/survey-profile.js";
 import { extraSurveyPatternCharts, patternChoices } from "../src/patterns.js";
 import { chartChoices } from "../src/screens.js";
+import { combinedAnswerTotals } from "../src/combined-answers.js";
 import {
   answerGroupingFields,
   displayAnswerOptions,
@@ -19,6 +20,40 @@ const disagreement = {
   options: ["Strongly disagree", "Disagree"],
 };
 const groups = [disagreement, agreement];
+
+test("histogram ranges retain totals for evidence and chat while area reflects frequency", () => {
+  const d = makeTable([
+    ["Score", "Campus"], ["5", "A"], ["4", "A"], ["4", "B"],
+    ["3", "B"], ["1", "B"], ["", "A"],
+  ], "Ratings");
+  d.fields[0].levels.push("2");
+  const v = {
+    task: "one", chart: "hist", measure: "count", x: "c0",
+    answerGroups: { c0: [{ label: "High", options: ["4", "5"] }] },
+  };
+  const a = analyse(d, v);
+  assert.deepEqual(a.records.map(r => [r.label, r.n, r.height]), [
+    ["1", 1, 1], ["2", 0, 0], ["3", 1, 1], ["High", 3, 1.5],
+  ]);
+  assert.deepEqual(originalAnswerOptions(d, v, "c0", "High"), ["4", "5"]);
+  const count = combinedAnswerTotals(d, v, [{field:"c0", answers:["High"]}]).results[0];
+  assert.deepEqual([count.n, count.den], [3, 5]);
+  const percent = analyse(d, {...v, measure:"percent"}).records.at(-1);
+  assert.deepEqual([percent.lo, percent.hi, percent.value, percent.height], [3.5, 5.5, 60, 30]);
+  const filtered = analyse(d, {...v, filter:"c1", value:"A"});
+  assert.deepEqual(filtered.records.map(r => [r.lo, r.hi]), a.records.map(r => [r.lo, r.hi]));
+  assert.deepEqual(filtered.records.map(r => r.n), [0, 0, 0, 2]);
+});
+
+test("decimal ranges share boundaries and equally wide ranges show totals as heights", () => {
+  const d = makeTable([["Value"], ["0.5"], ["1"], ["1.5"], ["2"], ["2"]], "Values");
+  const v = {task:"one", chart:"hist", x:"c0", answerGroups:{c0:[
+    {label:"Low",options:["0.5","1"]}, {label:"High",options:["1.5","2"]},
+  ]}};
+  const a = analyse(d, v);
+  assert.equal(a.histogramAxisUnit, a.unit);
+  assert.deepEqual(a.records.map(r => [r.lo, r.hi, r.height]), [[0.25,1.25,2],[1.25,2.25,3]]);
+});
 const view = {
   task: "one",
   chart: "bars",

@@ -358,21 +358,24 @@ export function surveyThumbnail(analysis, view, datasetKind) {
   function numerical() {
     if (view.chart === "hist") {
       const x = scaleLinear([records[0].lo, records.at(-1).hi], [left, right]);
+      const height = (r) => r.height ?? r.value;
       const y = scaleLinear(
-        [0, max(records, (r) => r.value) || 1],
+        [0, max(records, height) || 1],
         [bottom, 3],
       );
       for (const r of records) {
         const one = records.length === 1;
         const width = one ? right - left : x(r.hi) - x(r.lo);
-        const gap = Math.min(0.6, width * 0.1);
-        rect(
+        const gap = analysis.groupedHistogram ? 0 : Math.min(0.6, width * 0.1);
+        const bar = rect(
           (one ? left : x(r.lo)) + gap / 2,
-          y(r.value),
+          y(height(r)),
           width - gap,
-          bottom - y(r.value),
+          bottom - y(height(r)),
           ink(0),
         );
+        if (analysis.groupedHistogram)
+          bar.attr("stroke", paper).attr("stroke-width", Math.min(0.6, width * 0.1));
       }
     } else if (view.chart === "box") {
       const valid = records.filter((r) => r.n);

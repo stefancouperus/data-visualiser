@@ -91,7 +91,7 @@ test("a numerical question has genuine histogram, box and cumulative miniatures"
   expect(cumulative.paths).toBe(1);
 });
 
-test("combine scores directly from a histogram and revisit the original distribution", async ({ page }) => {
+test("combined scores stay in the histogram across charts, Fine-tune and export", async ({ page }) => {
   await openQuestion(page, [1, 2, 2, 3, 4, 5, 5]);
   const histogram = page.locator('[data-chart="hist"]');
   await histogram.click();
@@ -107,19 +107,45 @@ test("combine scores directly from a histogram and revisit the original distribu
   const apply = dialog.getByRole("button", { name: "Apply combinations" });
   await apply.click();
   const combined = page.locator('#graphic0 [data-code="High scores"]').first();
+  await expect(histogram).toHaveAttribute("aria-pressed", "true");
+  await expect(histogram).not.toContainText("Original scores");
+  expect((await thumbnail(page, "hist")).bars).toHaveLength(4);
   await expect(combined).toBeVisible();
   await combined.click();
   await expect(dialog).toContainText("3 records in selection");
   await dialog.getByRole("button", { name: "Close" }).click();
+  await page.locator('[data-chart="bars"]').click();
   await histogram.click();
-  await expect(combined).toHaveCount(0);
-  await combine.click();
-  await apply.click();
   await expect(combined).toBeVisible();
   await page.getByRole("button", { name: "Fine-tune this figure" }).click();
+  await page.reload();
   await expect(combined).toBeVisible();
+  await page.getByLabel("Image format").selectOption("svg");
+  const download = page.waitForEvent("download");
+  await page.getByRole("button", { name: "Download figure" }).click();
+  const svg = await readFile(await (await download).path(), "utf8");
+  expect(svg).toContain("High scores");
+  expect(svg).toContain("per unit on the score scale");
   await page.getByRole("button", { name: "Undo answer grouping" }).click();
   await expect(combined).toHaveCount(0);
+  await expect(combine).toBeVisible();
+});
+
+test("a combination that skips an intervening answer stays available as a category", async ({page}) => {
+  await openQuestion(page, [1, 2, 3, 4, 5]);
+  await page.getByRole("button", { name: "Combine answer options" }).click();
+  const dialog = page.getByRole("dialog");
+  for (const name of ["1", "5"])
+    await dialog.getByRole("checkbox", { name, exact: true }).check();
+  await dialog.getByLabel("Name for these answers").fill("Either extreme");
+  await dialog.getByRole("button", { name: "Apply combinations" }).click();
+  await expect(page.locator('[data-chart="bars"]')).toHaveAttribute("aria-pressed", "true");
+  const hist = page.locator('[data-chart="hist"]');
+  await expect(hist).toContainText("Original scores");
+  await hist.click();
+  await expect(page.locator("#graphic0")).not.toContainText("Either extreme");
+  await page.getByRole("button", {name:"Show combined answers"}).click();
+  await expect(page.locator("#graphic0")).toContainText("Either extreme");
 });
 
 test("whole-score histogram ticks centre on their bars in the preview and downloaded SVG", async ({

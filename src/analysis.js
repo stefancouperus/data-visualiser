@@ -82,6 +82,43 @@ export function newView(d) {
     lineAppearance: defaultLineAppearance(),
   };
 }
+function groupedHistogram(base, rows, field, view, plan) {
+  const lookup = plan.lookups.get(field.id);
+  const bins = plan.bins;
+  const counts = new Map(bins.map(({ label }) => [label, 0]));
+  let den = 0;
+  for (const row of rows) {
+    const raw = row[field.id];
+    if (!Number.isFinite(numericAnswer(raw))) continue;
+    const label = lookup.get(String(raw)) ?? String(raw);
+    if (!counts.has(label))
+      throw Error("The recorded scores have changed. Review the combined answer options.");
+    counts.set(label, counts.get(label) + 1);
+    den++;
+  }
+  const percent = view.measure === "percent";
+  const width = bins[0].hi - bins[0].lo;
+  const unequal = bins.some((b) => Math.abs((b.hi - b.lo) / width - 1) > 1e-9);
+  const unit = percent ? "% of valid responses" : "Records";
+  const records = bins.map((bin) => {
+    const n = counts.get(bin.label);
+    const value = percent && den ? 100 * n / den : n;
+    return {
+      ...bin, group: "", n, den, value,
+      height: unequal ? value / (bin.hi - bin.lo) : value,
+      ...(percent && !den && { undefinedShare: true }),
+    };
+  });
+  let note = den + " valid numerical answers out of " + rows.length + " selected records.";
+  if (unequal)
+    note += " Bar widths vary. Each bar’s area and label show the " +
+      (percent ? "percentage" : "count") + " for the whole range.";
+  return describeAnswerGrouping({
+    ...base, records, note, unit, groupedHistogram: true,
+    histogramAxisUnit: unequal ? unit + " per unit on the score scale" : unit,
+  }, plan);
+}
+
 export function analyse(d, v) {
   if (d.kind === "text" && v.task === "words") return wordCounts(d, v);
   if (v.chart === "gap" && (v.task !== "group" || d.kind !== "table"))
@@ -165,6 +202,7 @@ export function analyse(d, v) {
     return describeAnswerGrouping(summary, plan);
   }
   if (v.chart === "hist") {
+    if (plan.bins) return groupedHistogram(base, rows, x, v, plan);
     const ns = rows.map((r) => numericAnswer(r[x.id])).filter(Number.isFinite);
     if (ns.length) {
       const observed = wholeNumberExtent(ns);

@@ -43,9 +43,8 @@ export function combinationFields(d, v) {
     v.task === "patterns" && v.patternMode === "separate"
       ? v.items || []
       : ["one", "group", "two"].includes(v.task) &&
-          ["bars", "dots", "stack", "grid", "small", "table", "gap"].includes(
-            v.chart,
-          )
+          (["bars", "dots", "stack", "grid", "small", "table", "gap"].includes(v.chart) ||
+            (v.chart === "hist" && activeAnswerGroups(d, v, v.x).length))
         ? [v.x]
         : [];
   return ids

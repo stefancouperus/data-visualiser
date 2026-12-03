@@ -41,6 +41,7 @@ export function hasCombinedAnswers(d, v) {
 
 export function usesOriginalAnswers(d, v, chart = v.chart) {
   if (d?.kind !== "table" || !v.answerGroups || distributionCharts.has(chart)) return false;
+  if (chart === "hist") return histogramSelection(d, v)?.bins === null;
   // Box plots and cumulative curves can still combine the groups they compare.
   if (chart === "box" || chart === "cumulative")
     return !!storedGroups(v, d.fields.find((field) => field.id === v.x)).length;
@@ -49,6 +50,10 @@ export function usesOriginalAnswers(d, v, chart = v.chart) {
 
 export function answerGroupingFields(d, v) {
   if (d?.kind !== "table") return [];
+  if (v?.chart === "hist") {
+    const selection = histogramSelection(d, v);
+    return selection && selection.bins !== null ? [selection.field] : [];
+  }
   const splitOnly = ["box", "cumulative"].includes(v?.chart);
   if (!distributionCharts.has(v?.chart) && !splitOnly) return [];
   const ids = [splitQuestion(v)];
@@ -161,6 +166,60 @@ export function lookupFor(groups) {
   );
 }
 
+// An eligible question starts without bins. A null result from histogramRanges
+// means its chosen categories cannot be represented as numerical intervals.
+function histogramSelection(d, v) {
+  const field = d.fields.find((f) => f.id === v.x);
+  if (field?.type !== "number" || field.roles?.includes("open") ||
+      optionLevels(field).length < 3) return;
+  const groups = storedGroups(v, field);
+  if (!groups.length) return { field };
+  const lookup = lookupFor(groups);
+  return { field, groups, lookup, bins: histogramRanges(field, lookup) };
+}
+
+// A histogram needs one continuous interval per label. Work from the full
+// question scale so filters can empty a bin without shifting its boundaries.
+function histogramRanges(field, lookup) {
+  const scores = optionLevels(field)
+    .map((option) => ({
+      value: numericAnswer(option),
+      label: lookup.get(String(option)) ?? String(option),
+    }))
+    .sort((a, b) => a.value - b.value);
+  if (scores.length < 2 || scores.some((s) => !Number.isFinite(s.value)))
+    return null;
+  const whole = scores.every((s) => Number.isSafeInteger(s.value));
+  const ranges = [];
+  const seen = new Set();
+  for (const { value, label } of scores) {
+    const last = ranges.at(-1);
+    if (last?.label === label) {
+      last.max = value;
+      continue;
+    }
+    if (seen.has(label) || last?.max === value) return null;
+    seen.add(label);
+    ranges.push({ label, min: value, max: value });
+  }
+  if (ranges.length < 2) return null;
+  // Whole scores occupy one unit each. For decimal scales put the cut
+  // halfway between neighbouring scores, including at the outer edges.
+  const values = [...new Set(scores.map((s) => s.value))];
+  const bins = ranges.map(({ label, min, max }, i) => {
+    const before = i ? min - ranges[i - 1].max : values[1] - min;
+    const after = i + 1 < ranges.length ? ranges[i + 1].min - max : max - values.at(-2);
+    return {
+      label,
+      lo: min - (whole ? 0.5 : before / 2),
+      hi: max + (whole ? 0.5 : after / 2),
+    };
+  });
+  return bins.every(({ lo, hi }) => Number.isFinite(hi - lo) && hi > lo)
+    ? bins
+    : null;
+}
+
 export function groupedLevels(levels, lookup) {
   return lookup
     ? [
@@ -179,6 +238,14 @@ export function groupedLevels(levels, lookup) {
 export function answerGroupingPlan(d, v) {
   const lookups = new Map(),
     descriptions = [];
+  if (d?.kind === "table" && v.chart === "hist" && v.answerGroups?.[v.x]?.length) {
+    const selection = histogramSelection(d, v);
+    if (!selection?.bins) return { lookups, descriptions };
+    const { field, groups, lookup, bins } = selection;
+    lookups.set(field.id, lookup);
+    descriptions.push({ fieldId: field.id, question: field.label, groups });
+    return { lookups, descriptions, bins };
+  }
   if (v.answerGroups) {
     for (const field of answerGroupingFields(d, v)) {
       const groups = storedGroups(v, field);

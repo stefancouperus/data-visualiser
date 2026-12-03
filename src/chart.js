@@ -763,58 +763,123 @@ export function figure(
   } else if (v.chart === "hist" && records.length) {
     const lo = records[0].lo,
       hi = records.at(-1).hi;
+    const grouped = a.groupedHistogram;
+    const density = grouped && a.histogramAxisUnit !== a.unit;
+    const height = (r) => r.height ?? r.value;
+    const midpoint = (r) => r.lo + (r.hi - r.lo) / 2;
+    const name = (r) => named("labels", r.label);
+    const total = (r) => {
+      if (r.undefinedShare) return "—";
+      return v.measure === "percent" ? num(r.value) + "%" : String(r.n);
+    };
+    // Never widen an individual interval to fit its text. When even the
+    // totals are too close together, list the ranges in order below the axis.
+    const left = 65;
+    const defaultWidth = w - left - 24;
+    let plotWidth = defaultWidth;
+    if (grouped) {
+      const spacing = textSpace.widest(records.map(total), 12, 650) + 10;
+      for (let i = 1; i < records.length; i++) {
+        const distance = midpoint(records[i]) - midpoint(records[i - 1]);
+        plotWidth = Math.max(plotWidth, (spacing * (hi - lo)) / distance);
+      }
+    }
+    const listRanges = plotWidth > 1.5 * w;
+    if (listRanges) plotWidth = defaultWidth;
+    textSpace.edge(left + plotWidth);
     const x = d3.scaleLinear(
       [lo === hi ? lo - 0.5 : lo, lo === hi ? hi + 0.5 : hi],
-      [65, w - 24],
+      [left, left + plotWidth],
     );
-    const top = pos + 20,
+    const top = pos + (grouped ? 36 : 20),
       bottom = top + 180;
     const y = d3
-      .scaleLinear([0, d3.max(records, (r) => r.value) || 1], [bottom, top])
+      .scaleLinear([0, d3.max(records, height) || 1], [bottom, top])
       .nice();
-    line(field("axisY", a.unit), margin, pos, 12);
+    line(field("axisY", a.histogramAxisUnit ?? a.unit), margin, pos, 12);
     root
       .append("g")
-      .attr("transform", "translate(65,0)")
+      .attr("transform", "translate(" + left + ",0)")
       .call(
         numericAxis(
           d3.axisLeft(y),
           theme.ticks,
-          v.measure === "percent"
+          v.measure === "percent" || density
             ? undefined
             : [0, d3.max(records, (r) => r.n)],
         ),
       );
     const horizontalAxis = d3.axisBottom(x).offset(0);
-    if (records[0].score !== undefined)
+    if (grouped && !listRanges)
+      horizontalAxis
+        .tickValues(records.map(midpoint))
+        .tickFormat((_, i) => name(records[i]));
+    else if (!grouped && records[0].score !== undefined)
       horizontalAxis.tickValues(records.map((r) => r.score)).tickFormat(String);
     else numericAxis(horizontalAxis, theme.ticks + 1, a.integerXExtent);
-    root
+    const ticks = root
       .append("g")
       .attr("transform", "translate(0," + bottom + ")")
       .call(horizontalAxis);
+    let tickDepth = 0;
+    if (grouped && !listRanges) {
+      const widths = records.map((r) =>
+        textSpace.measure(name(r), theme.axis / theme.scale),
+      );
+      const rotate = records.some((r, i) => {
+        const previousEdge = i
+          ? x(midpoint(records[i - 1])) + widths[i - 1] / 2 + 10
+          : margin;
+        return x(midpoint(r)) - widths[i] / 2 < previousEdge;
+      });
+      if (rotate) {
+        ticks
+          .selectAll(".tick text")
+          .attr("transform", "translate(0,10) rotate(-90)")
+          .attr("x", 0)
+          .attr("y", 0)
+          .attr("dy", "0.35em")
+          .attr("text-anchor", "end");
+        tickDepth = d3.max(widths);
+      } else {
+        textSpace.edge(x(midpoint(records.at(-1))) + widths.at(-1) / 2);
+      }
+    }
     for (const r of records) {
       const start = x(lo === hi ? lo - 0.5 : r.lo),
         end = x(lo === hi ? hi + 0.5 : r.hi),
-        gap = Math.min(1, (end - start) * 0.1);
+        gap = grouped ? 0 : Math.min(1, (end - start) * 0.1);
       const binInk = markInk(0, r.label);
-      root
+      const bar = root
         .append("rect")
         .attr("x", start + gap / 2)
-        .attr("y", y(r.value))
+        .attr("y", y(height(r)))
         .attr("width", end - start - gap)
-        .attr("height", bottom - y(r.value))
+        .attr("height", bottom - y(height(r)))
         .attr(
           "fill",
           style === "report" ? d3.interpolateRgb(paper, binInk)(0.18) : binInk,
         )
-        .attr("stroke", style === "report" && r.value ? binInk : "none")
-        .attr("stroke-width", 1)
-        .append("title")
-        .text(r.label + " · " + r.n + " of " + r.den);
+        .attr("stroke", style === "report" && r.value ? binInk : grouped ? paper : "none")
+        .attr("stroke-width", Math.min(1, (end - start) * 0.1));
+      bar.append("title").text(name(r) + " · " + r.n + " of " + r.den);
+      if (grouped && r.n) answerEvidence(bar, r);
+      if (grouped && !listRanges) {
+        const count = line(
+          total(r), x(midpoint(r)), y(height(r)) - 6, 12, true, "middle",
+        );
+        if (!r.n) answerEvidence(count, r);
+      }
     }
-    pos = bottom + 38;
+    pos = bottom + 38 + tickDepth;
     labelBlock(field("axisX", a.x), 13);
+    if (listRanges) {
+      for (const r of records) {
+        const row = line(name(r) + " · " + total(r), margin, pos, 13);
+        answerEvidence(row, r);
+        pos += 20 * theme.scale;
+      }
+    }
   } else if (v.chart === "stack") {
     const legendLabels = new Set();
     for (const g of groups) {

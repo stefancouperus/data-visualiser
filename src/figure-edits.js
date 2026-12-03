@@ -154,6 +154,8 @@ export function figureParts(a, v) {
       "Group panels",
       rows.map((r) => r.group),
     );
+  } else if (a.groupedHistogram) {
+    add("labels", "Score ranges", rows.map((r) => r.label), false);
   } else if (!["hist", "density"].includes(v.chart)) {
     if (a.groupLabel) {
       if (a.surveyDistribution)
@@ -227,6 +229,8 @@ export function figurePresentation(a, v, editing = false) {
   }
   const named = (kind, key) => aliases.get(kind)?.get(key) || key;
   const field = (key, fallback) => {
+    if (key === "axisY" && a.groupedHistogram && a.histogramAxisUnit !== a.unit)
+      return edits.text?.histogramDensityAxis ?? fallback;
     const saved = edits.text?.[key];
     if (key === "axisY" && v.chart === "profile") {
       if (typeof edits.text?.profileAxisY === "string")
