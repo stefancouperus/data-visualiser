@@ -91,6 +91,37 @@ test("a numerical question has genuine histogram, box and cumulative miniatures"
   expect(cumulative.paths).toBe(1);
 });
 
+test("combine scores directly from a histogram and revisit the original distribution", async ({ page }) => {
+  await openQuestion(page, [1, 2, 2, 3, 4, 5, 5]);
+  const histogram = page.locator('[data-chart="hist"]');
+  await histogram.click();
+  const combine = page.getByRole("button", { name: "Combine answer options" });
+  await combine.click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByRole("button", { name: "Cancel" }).click();
+  await expect(histogram).toHaveAttribute("aria-pressed", "true");
+  await combine.click();
+  for (const name of ["4", "5"])
+    await dialog.getByRole("checkbox", { name, exact: true }).check();
+  await dialog.getByLabel("Name for these answers").fill("High scores");
+  const apply = dialog.getByRole("button", { name: "Apply to this figure" });
+  await apply.click();
+  const combined = page.locator('#graphic0 [data-code="High scores"]').first();
+  await expect(combined).toBeVisible();
+  await combined.click();
+  await expect(dialog).toContainText("3 records in selection");
+  await dialog.getByRole("button", { name: "Close" }).click();
+  await histogram.click();
+  await expect(combined).toHaveCount(0);
+  await combine.click();
+  await apply.click();
+  await expect(combined).toBeVisible();
+  await page.getByRole("button", { name: "Fine-tune this figure" }).click();
+  await expect(combined).toBeVisible();
+  await page.getByRole("button", { name: "Undo answer grouping" }).click();
+  await expect(combined).toHaveCount(0);
+});
+
 test("whole-score histogram ticks centre on their bars in the preview and downloaded SVG", async ({
   page,
 }) => {

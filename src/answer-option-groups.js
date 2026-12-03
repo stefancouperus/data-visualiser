@@ -1,4 +1,4 @@
-import { hasDefinedOptions, optionLevels } from "./survey-answers.js";
+import { hasDefinedOptions, numericAnswer, optionLevels } from "./survey-answers.js";
 
 const distributionCharts = new Set([
   "bars",
@@ -30,14 +30,16 @@ export function answerGroupingFields(d, v) {
         : [];
   return [...new Set(ids)]
     .map((id) => d.fields.find((f) => f.id === id))
-    .filter(
-      (f) =>
-        f &&
-        !f.roles?.includes("open") &&
-        (["category", "ordered"].includes(f.type) ||
-          (f.type === "number" && hasDefinedOptions(f))) &&
-        optionLevels(f).length >= 3,
-    );
+    .filter((f) => {
+      if (!f || f.roles?.includes("open")) return false;
+      if (!["category", "ordered", "number"].includes(f.type)) return false;
+      const levels = optionLevels(f);
+      return levels.length >= 3 && (
+        f.type !== "number" ||
+        hasDefinedOptions(f) ||
+        levels.every((value) => Number.isFinite(numericAnswer(value)))
+      );
+    });
 }
 
 // Persist original answer strings and field IDs. Their order is defined by the

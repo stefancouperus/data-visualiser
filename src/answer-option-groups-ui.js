@@ -28,18 +28,29 @@ function editableFields(d, v) {
   return fields;
 }
 
+// Keep the numerical histogram intact until a combination is applied.
+function groupingView(v) {
+  return v.chart === "hist" ? { ...v, chart: "bars" } : v;
+}
+
 export function answerGroupControl(d, v, panel = 0) {
-  const fields = editableFields(d, v);
+  const fields = editableFields(d, groupingView(v));
+  if (v.chart === "hist" && v.task === "one" && !fields.length)
+    return "<small>Combining answers needs at least three distinct answer options.</small>";
   if (!fields.length) return "";
   const attr = 'data-i="' + panel + '"';
+  const control = (label, extra = "") =>
+    button("edit-answer-groups", label, "", attr + " " + extra);
+  if (v.chart === "hist")
+    return '<div class="answer-group-control">' +
+      control("Combine answer options") +
+      "<small>The histogram shows the original scores. Combining scores switches to a bar chart.</small></div>";
   const grouped = fields
     .map((field) => ({
       field,
       groups: activeAnswerGroups(d, v, field.id),
     }))
     .filter((item) => item.groups.length);
-  const control = (label, extra = "") =>
-    button("edit-answer-groups", label, "", attr + " " + extra);
   if (!grouped.length)
     return (
       '<div class="answer-group-control">' +
@@ -67,7 +78,8 @@ export function undoAnswerGroups(d, v, apply) {
   apply(Object.fromEntries(next));
 }
 
-export function editAnswerGroups(d, v, apply) {
+export function editAnswerGroups(d, original, apply) {
+  const v = groupingView(original);
   const fields = editableFields(d, v);
   if (!fields.length) return;
   const panel = document.activeElement?.closest("[data-panel]")?.dataset.panel;
@@ -133,7 +145,11 @@ export function editAnswerGroups(d, v, apply) {
     : "";
   modal(
     "Combine answer options",
-    scope + questions + '<div id="ag-editor"></div>',
+    scope + questions +
+      (original.chart === "hist"
+        ? "<p>Choose individual scores to combine. Each new category will have its own bar.</p>"
+        : "") +
+      '<div id="ag-editor"></div>',
     () => {
       collect();
       apply(

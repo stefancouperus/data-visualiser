@@ -5562,12 +5562,15 @@ async function action(act, el) {
       const change =
         act === "edit-answer-groups" ? editAnswerGroups : undoAnswerGroups;
       change(d, view, (next) => {
-        if (JSON.stringify(view.answerGroups || {}) === JSON.stringify(next)) return;
-        applyFigureAppearance(i, { answerGroups: next });
+        const showBars = view.chart === "hist" && next[view.x]?.length;
+        if (!showBars && JSON.stringify(view.answerGroups || {}) === JSON.stringify(next)) return;
+        const changes = { answerGroups: next };
+        if (showBars) changes.chart = "bars";
+        applyFigureAppearance(i, changes);
         const draft = pendingSelections.get(i);
         if (draft) {
-          draft.base.answerGroups = structuredClone(next);
-          draft.view.answerGroups = structuredClone(next);
+          Object.assign(draft.base, structuredClone(changes));
+          Object.assign(draft.view, structuredClone(changes));
         }
         proposal = captionDraft = null;
         render({

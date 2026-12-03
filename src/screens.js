@@ -290,10 +290,10 @@ export function chartChoices(d, v, compatible = available(d, v)) {
       ];
     if (
       x?.type === "number" &&
-      hasDefinedOptions(x) &&
+      (hasDefinedOptions(x) || v.answerGroups?.[x.id]?.length) &&
       ["one", "two", "group"].includes(v.task)
     ) {
-      // Confirmed response scales support both score summaries and answer frequencies.
+      // Keep grouped bars available when revisiting the original numerical scale.
       const categorical = ["bars", "dots"];
       if (optionCount <= (v.task === "one" ? 12 : 6)) categorical.push("stack");
       if (v.task !== "one") categorical.push("grid", "small");
