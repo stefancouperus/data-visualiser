@@ -127,10 +127,14 @@ export function interviewWorkspaceFrame(
 export function transcriptUploadStep(dataset, state, content) {
   const n = dataset.sources.length;
   const draftStep = state.draft?.sample ? "iv-step-codebook" : "iv-step-apply";
+  const disabled = state.draft ? 'disabled title="Finish or discard the current bot draft to add transcripts."' : "";
   return `<section class="iv-stage iv-upload-stage" id="iv-step-upload" aria-labelledby="iv-upload-heading">
     <div class="iv-upload-controls"><div><h2 id="iv-upload-heading" tabindex="-1">1. Upload interview transcripts</h2>
     <details data-chart-options="iv-uploaded-transcripts"><summary>${n} ${n === 1 ? "transcript" : "transcripts"} in this project</summary><ul>${dataset.sources.map((name) => "<li>" + esc(name) + "</li>").join("")}</ul></details></div>
-    ${button("iv-add", "Add transcripts", "", state.draft ? 'disabled title="Finish or discard the current bot draft to add transcripts."' : 'title="Add one or more files, or a transcript folder"')}
+    <div class="action-row">
+      ${button("iv-add", "Add transcripts", "", disabled || 'title="Add one or more files, or a transcript folder"')}
+      ${button("paste-transcript", "Paste a transcript", "", disabled)}
+    </div>
     </div>
     ${state.draft ? "<p>Finish the current bot draft before adding transcripts. " + button("iv-jump", "Go to the draft", "plain", 'data-target="' + draftStep + '"') + "</p>" : ""}
     ${content || ""}

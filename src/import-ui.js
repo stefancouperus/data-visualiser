@@ -5,16 +5,36 @@ import {
   makeTable,
   qualtricsHeaders,
   corpus,
+  parseLines,
   texts,
   codedSheet,
 } from "./import.js";
 import { esc } from "./chart.js";
-import { askForm, formselect, table, val } from "./ui.js";
+import { askForm, formselect, modal, table, val } from "./ui.js";
 import {
   indicatorColumns,
   bindIndicatorColumns,
   readIndicators,
 } from "./indicator-ui.js";
+
+export function pasteTranscript(add) {
+  modal(
+    "Paste a transcript",
+    `<label>Interview name<input id="paste-name" placeholder="e.g. Interview 1" autocomplete="off" autofocus required></label>
+    <p>Paste one interview as plain text. Start each speaker’s turn on a new line and keep the speaker names or initials.</p>
+    <label>Transcript<textarea id="paste-transcript" rows="10" placeholder="Paste your interview here" required></textarea></label>
+    <small>Each non-empty line becomes a passage. For existing Word highlights or comments, use Upload coded interviews.</small>`,
+    () => {
+      const name = val("paste-name").trim();
+      if (!name) throw Error("Give this interview a name.");
+      const lines = parseLines(val("paste-transcript").replace(/[\u2028\u2029]/g, "\n"));
+      if (!lines.length) throw Error("Paste the interview text first.");
+      add(corpus(name, texts(name, lines), [name]));
+    },
+    "Add transcript",
+  );
+}
+
 export function taguette(doc) {
   if (doc.codedWordExport) return [];
   const merged = doc.paragraphs.join("\n"),

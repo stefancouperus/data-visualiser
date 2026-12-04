@@ -59,7 +59,7 @@ export function landing(local, method = "") {
         canImport(method, "interview")
           ? `<section class="choice" aria-labelledby="interview-upload-heading">${pict("text")}<h2 id="interview-upload-heading">Interview data</h2>
         <p>Build a shared codebook or check labels you already applied.</p>
-        <div class="action-row">${b("upload", "Upload uncoded transcripts", "", 'data-route="interview"')}${b("upload", "Upload coded interviews", "", 'data-route="coded"')}${b("upload", "Choose a transcript folder", "plain", 'data-route="interview-folder"')}${method === "interview" ? b("upload", "Add participant information", "plain", 'data-route="participant-information"') : ""}</div></section>`
+        <div class="action-row">${b("upload", "Upload uncoded transcripts", "", 'data-route="interview"')}${b("paste-transcript", "Paste a transcript")}${b("upload", "Upload coded interviews", "", 'data-route="coded"')}${b("upload", "Choose a transcript folder", "plain", 'data-route="interview-folder"')}${method === "interview" ? b("upload", "Add participant information", "plain", 'data-route="participant-information"') : ""}</div></section>`
           : ""
       }
     </div><details class="other-files"><summary>Other file types</summary><div class="list">${choices

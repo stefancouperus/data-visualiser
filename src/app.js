@@ -249,7 +249,7 @@ import {
   groupingQuestionHint,
 } from "./survey-answers.js";
 import { uid, filteredRows } from "./import.js";
-import { importFiles } from "./import-ui.js";
+import { importFiles, pasteTranscript } from "./import-ui.js";
 import { transcriptFolder } from "./transcript-folder.js";
 import { codedInterviewDownload, fileStem } from "./coded-docx.js";
 import { projectReport } from "./project-report.js";
@@ -1056,7 +1056,7 @@ window.addEventListener("beforeunload", (event) => {
     (form.hasUnappliedFigureEdits?.() ||
       [
         ...form.querySelectorAll(
-          "#visual-name, #compname, #compnote, #finding-text, #research-focus",
+          "#visual-name, #compname, #compnote, #finding-text, #research-focus, #paste-name, #paste-transcript",
         ),
       ].some((field) => field.value !== field.defaultValue));
   if (!saved || unfinished) {
@@ -2284,6 +2284,23 @@ async function openProjectFile(file) {
   if (!(await checkpointBeforeSwitch(current))) return;
   setProject(restored, undefined, undefined, method);
   notice("Opened " + project.name + ".");
+}
+function addInterviewSets(current, sets, projectName) {
+  if (isInterview(current)) {
+    appendInterviews(current, sets);
+    checkpointInterview(project);
+    resetTutor();
+  } else {
+    const first = sets[0];
+    if (sets.length > 1) appendInterviews(first, sets.slice(1));
+    interviews(first).source = first.sources[0];
+    if (!project.datasets.some(isInterview)) project.interviewGoalStage = "goal";
+    project.datasets.push(first);
+    if (!current) claimOpenProject();
+    if (project.name === "Untitled project") project.name = projectName;
+    activate(first.id);
+  }
+  goto(1);
 }
 function chooseFiles(accept, multiple, handler, folder = false) {
   const p = get("picker");
@@ -5335,10 +5352,7 @@ async function handleInterview(act, el, d) {
             current,
           );
           if (!sets || getData() !== d) return;
-          appendInterviews(d, sets);
-          checkpoint();
-          resetTutor();
-          goto(1);
+          addInterviewSets(d, sets);
         },
         route.startsWith("folder-"),
       );
@@ -6061,6 +6075,19 @@ async function action(act, el) {
     case "compact":
       compact = !compact;
       break;
+    case "paste-transcript": {
+      const owner = project;
+      pasteTranscript((dataset) => {
+        if (project !== owner || getData() !== d || !canImport(currentMethod(project), "interview"))
+          throw Error("Reopen the intended interview project before adding this transcript.");
+        if (isInterview(d) && interviews(d).draft)
+          throw Error("Finish or discard the current coding draft before adding a transcript.");
+        if (!d) beginProjectSwitch();
+        addInterviewSets(d, [dataset], dataset.name);
+        notice("Added “" + dataset.name + "” to this project.");
+      });
+      return;
+    }
     case "upload": {
       let route = el.dataset.route;
       const method = currentMethod(project);
@@ -6088,7 +6115,7 @@ async function action(act, el) {
             files = folder.files;
             route = folder.format === "coded" ? "coded" : "interview";
           }
-          let datasets = await importFiles(
+          const datasets = await importFiles(
             files,
             route === "interview"
               ? "text"
@@ -6118,21 +6145,12 @@ async function action(act, el) {
             await reviewAction("link", d);
             return;
           }
-          if (["interview", "coded"].includes(route) && isInterview(d)) {
-            appendInterviews(d, datasets);
-            resetTutor();
-            goto(1);
+          if (["interview", "coded"].includes(route)) {
+            if (folder) datasets[0].name = folder.name;
+            addInterviewSets(d, datasets, folder?.name || files[0].name.replace(/\.[^.]+$/, ""));
             return;
           }
-          if (["interview", "coded"].includes(route)) {
-            if (!project.datasets.some(isInterview))
-              project.interviewGoalStage = "goal";
-            if (datasets.length > 1)
-              appendInterviews(datasets[0], datasets.slice(1));
-            datasets = [datasets[0]];
-            if (folder) datasets[0].name = folder.name;
-            interviews(datasets[0]).source = datasets[0].sources[0];
-          } else if (route === "text") {
+          if (route === "text") {
             // These documents can later become an interview coding project.
             if (!project.datasets.length) project.interviewGoalStage = "goal";
             for (const set of datasets) set.textPurpose = "documents";

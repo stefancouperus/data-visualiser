@@ -18,7 +18,7 @@ export function referencesFigure(text) {
 // passage content and the free text on student-created buttons.
 const controlActions = new Set(
   (
-    "upload restore deviceOpen continue-goal choose-survey-fields suggest-survey-fields " +
+    "upload paste-transcript restore deviceOpen continue-goal choose-survey-fields suggest-survey-fields " +
     "start-survey-visuals variables openanswers applyselection " +
     "finish-survey-figure finish-interview-figure survey-back-previews interview-back-previews " +
     "change-interview-themes charttype compare answers passages sharedpassages botpatterns " +
@@ -122,6 +122,12 @@ export function workspaceHelp(question, controls) {
       return "Save visual keeps an editable copy in this project. Download figure creates a PNG or SVG image. To reopen the whole project on another device, use Save and export and choose Download project with data.";
   }
   if (!/\b(?:how|where|can i|could i|do i|help me)\b/.test(q)) return;
+  if (/\b(?:interviews?|transcripts?|transcriptions?)\b/.test(q)) {
+    if (/\bpast(?:e|ing)\b/.test(q))
+      return "For a new project, choose Paste a transcript under Interview data on Home. To add another interview, open Step 1 of your interview project and choose Paste a transcript. Give it a unique name, paste one interview with each speaker’s turn on a new line, then choose Add transcript.";
+    if (/\bshare\b/.test(q) && /\b(?:project|classmate|team|partner|colleague|someone|group members?)\b/.test(q))
+      return "Choose Save coding project or Download project with data. Share the ZIP with your group. They can select Open a saved project on Home and choose the ZIP. Each person edits their own copy. For a readable Word copy, choose Download coded interviews (.docx) in Step 3.";
+  }
   if (
     has("Change strategy") &&
     /\b(?:change|switch|different|another|go back)\b/.test(q) &&
