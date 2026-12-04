@@ -1,3 +1,4 @@
+import { chooseProjectFile } from "./backup-helpers.js";
 import { openInterviewStep } from "./exploration-helpers.js";
 import { test, expect } from "@playwright/test";
 import { corpus, texts } from "../../src/import.js";
@@ -23,7 +24,7 @@ test("students can enter later question wording, change its category and remove 
   };
   await page.goto("/");
   const file = page.waitForEvent("filechooser");
-  await page.getByRole("button", { name: "Open a saved project" }).click();
+  await chooseProjectFile(page);
   await (
     await file
   ).setFiles({

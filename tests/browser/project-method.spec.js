@@ -1,3 +1,4 @@
+import { chooseProjectFile } from "./backup-helpers.js";
 import { test, expect } from "@playwright/test";
 import { fresh } from "../../src/project.js";
 import { makeTable, texts, corpus } from "../../src/import.js";
@@ -35,7 +36,8 @@ function interview() {
 }
 async function file(page, label, name, bytes, type = "application/json") {
   const picker = page.waitForEvent("filechooser");
-  await button(page, label).click();
+  if (label === "Open a saved project") await chooseProjectFile(page);
+  else await button(page, label).click();
   await (
     await picker
   ).setFiles({ name, mimeType: type, buffer: Buffer.from(bytes) });

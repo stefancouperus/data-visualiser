@@ -1,5 +1,5 @@
 import { enterResearchGoal, openInterviewStep } from "./exploration-helpers.js";
-import { backupContents } from "./backup-helpers.js";
+import { backupContents, chooseProjectFile } from "./backup-helpers.js";
 import { test, expect } from "@playwright/test";
 import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -320,7 +320,7 @@ test("a downloaded survey report opens as an offline document with its filtered 
     page.getByRole("button", { name: label, exact: true });
   await page.goto("/");
   const picker = page.waitForEvent("filechooser");
-  await button("Open a saved project").click();
+  await chooseProjectFile(page);
   await (
     await picker
   ).setFiles({

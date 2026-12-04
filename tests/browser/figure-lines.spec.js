@@ -1,3 +1,4 @@
+import { chooseProjectFile } from "./backup-helpers.js";
 import { expect, test } from "@playwright/test";
 import { selectSurveyQuestions } from "./exploration-helpers.js";
 
@@ -136,7 +137,7 @@ test("time lines and cumulative panels draw chosen marks in the large figure and
     };
     await page.goto("/");
     const file = page.waitForEvent("filechooser");
-    await button(page, "Open a saved project").click();
+    await chooseProjectFile(page);
     await (
       await file
     ).setFiles({

@@ -9,11 +9,17 @@ export function backupContents(bytes) {
   expect(unzipSync(files[word])["word/document.xml"]).toBeTruthy();
   return JSON.parse(strFromU8(files["project.json"]));
 }
+
+export async function chooseProjectFile(page) {
+  const disclosure = page.locator("#project-drop");
+  if (!(await disclosure.evaluate((element) => element.open)))
+    await disclosure.getByText("Open a saved project", { exact: true }).click();
+  await disclosure.getByRole("button", { name: "Choose project file" }).click();
+}
+
 export async function openBackup(page, buffer) {
   const chooser = page.waitForEvent("filechooser");
-  await page
-    .getByRole("button", { name: "Open a saved project", exact: true })
-    .click();
+  await chooseProjectFile(page);
   await (
     await chooser
   ).setFiles({ name: "backup.zip", mimeType: "application/zip", buffer });

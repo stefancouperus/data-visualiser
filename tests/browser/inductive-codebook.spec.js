@@ -1,5 +1,5 @@
 import { enterResearchGoal } from "./exploration-helpers.js";
-import { backupContents, openBackup } from "./backup-helpers.js";
+import { backupContents, openBackup, chooseProjectFile } from "./backup-helpers.js";
 import { test, expect } from "@playwright/test";
 
 const button = (scope, name) =>
@@ -46,7 +46,7 @@ async function downloadProject(page, asFile = false) {
 async function openProject(page, project) {
   await page.goto("/");
   const chosen = page.waitForEvent("filechooser");
-  await button(page, "Open a saved project").click();
+  await chooseProjectFile(page);
   await (
     await chosen
   ).setFiles({

@@ -1,4 +1,4 @@
-import { backupContents } from "./backup-helpers.js";
+import { backupContents, chooseProjectFile } from "./backup-helpers.js";
 import { test, expect } from "@playwright/test";
 import { fresh } from "../../src/project.js";
 import { corpus } from "../../src/import.js";
@@ -76,7 +76,7 @@ test("passage percentages, supporting text and saved edits agree for manual and 
   );
   await page.goto("/");
   const chooser = page.waitForEvent("filechooser");
-  await button("Open a saved project").click();
+  await chooseProjectFile(page);
   await (
     await chooser
   ).setFiles({

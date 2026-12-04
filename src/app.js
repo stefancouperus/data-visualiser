@@ -6273,14 +6273,14 @@ async function action(act, el) {
     case "botsavehelp": {
       const answers = {
         botfilehelp:
-          "For a questionnaire, choose your Qualtrics export or a table of responses. For interviews, choose transcripts or coded passages. To continue a previous project, choose Open a saved project and select your downloaded project file.",
+          "For a survey, upload your Qualtrics export or a table of responses. For interviews, upload files or choose Paste a transcript. To reopen a download, expand Open a saved project below Other file types and select Choose project file.",
         bottexthelp: isInterview(d)
           ? interviews(d).established
             ? "In step 3, choose an interview on the left. Select a passage or highlight a quotation, then choose Code manually. Code with the bot lets you select one or more interviews and review the proposed assignments."
             : "In step 2, choose whether to develop labels from your passages or use an existing codebook. Either route allows manual entry or help from the Data bot. Approve your labels here, then apply them in step 3."
           : "Read a passage with its surrounding words. If it is already coded, check whether its labels capture what the speaker means. If you are starting from scratch, you can build labels from the passages or apply a codebook you already have.",
         botsavehelp:
-          "Choose Download project with data. To continue on this or another computer, choose Open a saved project on Upload and select that file.",
+          "Choose Download project with data. On this or another computer, expand Open a saved project below Other file types on Home. Select Choose project file and open the ZIP.",
       };
       history.push(
         { role: "user", content: el.textContent.trim() },

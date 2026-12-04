@@ -43,10 +43,6 @@ export function landing(local, method = "") {
     ],
   ].filter(([route]) => canImport(method, route));
   return `<div class="hero"><h1>${method ? "Add files to this " + methodLabels[method].toLowerCase() + " project" : "Data visualiser"}</h1><p>${method ? "Return to Home to start a different project." : "visualising and interpreting your survey or interview data"}</p></div>
-    <section class="project-open" id="project-drop" aria-label="Open a saved project">
-      <div class="action-row">${b("open", icon("project") + " Open a saved project")}${local ? b("deviceOpen", "Resume on this device", "plain") : ""}</div>
-      <small>Choose your project ZIP or an earlier JSON file. You can also drop it here.</small></section>
-    <section class="card" id="coding-copies" aria-labelledby="device-projects-heading"><h2 id="device-projects-heading">${method ? "Recent projects" : "Projects on this device"}</h2><div data-project-list><p>Checking this browser for saved projects…</p></div></section>
     <div class="choices">
       ${
         canImport(method, "survey")
@@ -62,7 +58,7 @@ export function landing(local, method = "") {
         <div class="action-row">${b("upload", "Upload uncoded transcripts", "", 'data-route="interview"')}${b("paste-transcript", "Paste a transcript")}${b("upload", "Upload coded interviews", "", 'data-route="coded"')}${b("upload", "Choose a transcript folder", "plain", 'data-route="interview-folder"')}${method === "interview" ? b("upload", "Add participant information", "plain", 'data-route="participant-information"') : ""}</div></section>`
           : ""
       }
-    </div><details class="other-files"><summary>Other file types</summary><div class="list">${choices
+    </div><details class="other-files" data-chart-options="other-files"><summary>Other file types</summary><div class="list">${choices
       .map(([r, i, t, s]) =>
         b(
           "upload",
@@ -76,7 +72,19 @@ export function landing(local, method = "") {
           'data-route="' + r + '"',
         ),
       )
-      .join("")}</div></details>`;
+      .join("")}</div></details>
+    <details id="project-drop" data-chart-options="saved-project">
+      <summary>Open a saved project</summary>
+      <div class="project-open">
+        <div class="action-row">${b("open", icon("project") + " Choose project file")}</div>
+        <small>Choose your project ZIP or an earlier JSON file. You can also drop it here.</small>
+      </div>
+    </details>
+    <section class="card" id="coding-copies" aria-labelledby="device-projects-heading">
+      <h2 id="device-projects-heading">${method ? "Recent projects" : "Projects on this device"}</h2>
+      ${local ? b("deviceOpen", "Resume on this device", "plain") : ""}
+      <div data-project-list><p>Checking this browser for saved projects…</p></div>
+    </section>`;
 }
 export function datasetSelect(p) {
   const choices = workingDatasets(p);
@@ -1008,7 +1016,7 @@ function savedFigures(p, interview) {
 }
 export function saveScreen(p) {
   const interview = isInterview(p.datasets.find((d) => d.id === p.active));
-  const saveProject = `<section class="card save-task" aria-labelledby="save-project-heading"><h2 id="save-project-heading">Save your project</h2><p>The ZIP includes your editable data and a Word report of your work and findings. Choose <strong>Open a saved project</strong> to reopen the ZIP directly.</p><details data-chart-options="save-options"><summary>Other save options</summary><label class="tick"><input id="includeBotChat" type="checkbox" ${p.includeBotChat ? "checked" : ""}>Include full Data bot conversations</label><small>Chat is saved in this browser. Tick this box to include it in the downloaded project too.</small><div class="bar">${b("device", "Save on this device")}${b("settings", "Download settings only")}</div><small>A settings-only file requires matching datasets to be imported first.</small></details><div class="action-row step-actions">${b("download", "Download project with data", "primary")}</div>${readingDownloads(interview)}</section>`;
+  const saveProject = `<section class="card save-task" aria-labelledby="save-project-heading"><h2 id="save-project-heading">Save your project</h2><p>The ZIP includes your editable data and a Word report of your work and findings. On Home, expand <strong>Open a saved project</strong> and select <strong>Choose project file</strong> to reopen the ZIP.</p><details data-chart-options="save-options"><summary>Other save options</summary><label class="tick"><input id="includeBotChat" type="checkbox" ${p.includeBotChat ? "checked" : ""}>Include full Data bot conversations</label><small>Chat is saved in this browser. Tick this box to include it in the downloaded project too.</small><div class="bar">${b("device", "Save on this device")}${b("settings", "Download settings only")}</div><small>A settings-only file requires matching datasets to be imported first.</small></details><div class="action-row step-actions">${b("download", "Download project with data", "primary")}</div>${readingDownloads(interview)}</section>`;
   const panelOptions = interview
     ? ""
     : figureExportControl(p, "panels") + figureExportControl(p, "layout");

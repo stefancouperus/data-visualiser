@@ -2,7 +2,7 @@ import { expect, test } from "@playwright/test";
 import { newView } from "../../src/analysis.js";
 import { corpus, makeTable, texts } from "../../src/import.js";
 import { fresh } from "../../src/project.js";
-import { backupContents, openBackup } from "./backup-helpers.js";
+import { backupContents, openBackup, chooseProjectFile } from "./backup-helpers.js";
 import { openInterviewStep } from "./exploration-helpers.js";
 
 const button = (page, name) => page.getByRole("button", { name, exact: true });
@@ -75,7 +75,7 @@ test("unmatching a previously linked participant changes the chart and the reope
   };
   await page.goto("/");
   const chooser = page.waitForEvent("filechooser");
-  await button(page, "Open a saved project").click();
+  await chooseProjectFile(page);
   await (
     await chooser
   ).setFiles({

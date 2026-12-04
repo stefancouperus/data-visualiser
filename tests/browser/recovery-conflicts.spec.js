@@ -1,3 +1,4 @@
+import { chooseProjectFile } from "./backup-helpers.js";
 import { expect, test } from "@playwright/test";
 import { makeTable } from "../../src/import.js";
 import { fresh } from "../../src/project.js";
@@ -45,7 +46,7 @@ async function openSharedSurvey(first, context) {
   };
   await first.goto("/");
   const chooser = first.waitForEvent("filechooser");
-  await button(first, "Open a saved project").click();
+  await chooseProjectFile(first);
   await (
     await chooser
   ).setFiles({

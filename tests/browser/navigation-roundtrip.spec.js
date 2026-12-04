@@ -3,7 +3,7 @@ import { makeTable } from "../../src/import.js";
 import { fresh } from "../../src/project.js";
 import { newView } from "../../src/analysis.js";
 import { setQuestionRoles } from "../../src/open-answers.js";
-import { backupContents } from "./backup-helpers.js";
+import { backupContents, chooseProjectFile } from "./backup-helpers.js";
 
 const button = (page, name) => page.getByRole("button", { name, exact: true });
 
@@ -28,7 +28,7 @@ async function openProject(page, name) {
     views: [view, structuredClone(view)],
   };
   const choose = page.waitForEvent("filechooser");
-  await button(page, "Open a saved project").click();
+  await chooseProjectFile(page);
   await (
     await choose
   ).setFiles({

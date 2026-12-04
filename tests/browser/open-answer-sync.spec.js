@@ -7,7 +7,7 @@ import { fresh } from "../../src/project.js";
 import { makeTable } from "../../src/import.js";
 import { newView } from "../../src/analysis.js";
 import { setQuestionRoles } from "../../src/open-answers.js";
-import { backupContents } from "./backup-helpers.js";
+import { backupContents, chooseProjectFile } from "./backup-helpers.js";
 
 test("QSF labels, exclusions and restored respondents keep their original written-answer coding", async ({
   page,
@@ -41,7 +41,8 @@ test("QSF labels, exclusions and restored respondents keep their original writte
   };
   const load = async (name, filename, data) => {
     const task = page.waitForEvent("filechooser");
-    await button(name).click();
+    if (name === "Open a saved project") await chooseProjectFile(page);
+    else await button(name).click();
     await (
       await task
     ).setFiles({

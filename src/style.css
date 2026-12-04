@@ -279,7 +279,8 @@ aside.rail {
 }
 .choice { border-radius: 8px; }
 .choice > p { font-size: .95rem; }
-.choice .action-row { margin-top: auto; padding-top: .5rem; }
+.choice .action-row { padding-top: .5rem; }
+.choice .action-row button { padding-inline: .65rem; }
 .choice .pict {
   height: 43px;
   width: 68px;
@@ -1174,6 +1175,9 @@ label.tick, label.iv-match { cursor: pointer; }
 .chatlog .msg-assistant { align-self: flex-start; color: #18362d; background: #eff6f3; border: 1px solid #c5dbd3; border-inline-start: 3px solid #508070; border-radius: .18rem .9rem .9rem .9rem; }
 
 .other-files { margin-top: 1.25rem; }
+.other-files > summary, #project-drop > summary { padding-block: .25rem; }
+.other-files > .list, #project-drop > .project-open { margin-top: .5rem; }
+#project-drop { margin-bottom: 1.25rem; }
 .figure-actions, .export-main { display: flex; align-items: center; flex-wrap: wrap; gap: .6rem; }
 .export-main { align-items: end; margin-bottom: 1rem; }
 .chart-picker { position: relative; margin: 0; }

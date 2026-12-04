@@ -1,3 +1,4 @@
+import { chooseProjectFile } from "./backup-helpers.js";
 import { expect, test } from "@playwright/test";
 import { makeTable, corpus } from "../../src/import.js";
 import { fresh } from "../../src/project.js";
@@ -13,9 +14,7 @@ async function openView(page, dataset, view) {
   };
   await page.goto("/");
   const chooser = page.waitForEvent("filechooser");
-  await page
-    .getByRole("button", { name: "Open a saved project", exact: true })
-    .click();
+  await chooseProjectFile(page);
   await (
     await chooser
   ).setFiles({

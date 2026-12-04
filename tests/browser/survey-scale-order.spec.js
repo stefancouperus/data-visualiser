@@ -1,3 +1,4 @@
+import { chooseProjectFile } from "./backup-helpers.js";
 import { test, expect } from "@playwright/test";
 import { makeTable } from "../../src/import.js";
 import { labelledSurvey } from "../../src/survey-labels.js";
@@ -61,7 +62,7 @@ test("the overlay and its exported evidence follow the questionnaire, even for a
   const button = (name) => page.getByRole("button", { name, exact: true });
   await page.goto("/");
   const file = page.waitForEvent("filechooser");
-  await button("Open a saved project").click();
+  await chooseProjectFile(page);
   await (
     await file
   ).setFiles({

@@ -4,7 +4,7 @@ import { makeTable } from "../../src/import.js";
 import { newView } from "../../src/analysis.js";
 import { fresh } from "../../src/project.js";
 import { figureScope } from "../../src/figure-edits.js";
-import { openBackup } from "./backup-helpers.js";
+import { openBackup, chooseProjectFile } from "./backup-helpers.js";
 
 async function bytes(download) {
   const parts = [];
@@ -35,7 +35,7 @@ test("the current Word log is available on its own and in the directly reopenabl
   await page.goto("/");
   const pick = page.waitForEvent("filechooser");
   const btn = (name) => page.getByRole("button", { name, exact: true });
-  await btn("Open a saved project").click();
+  await chooseProjectFile(page);
   await (
     await pick
   ).setFiles({
@@ -143,7 +143,7 @@ test("edited names and small model estimates agree across the project log and bo
   const btn = (name) => page.getByRole("button", { name, exact: true });
   await page.goto("/");
   const pick = page.waitForEvent("filechooser");
-  await btn("Open a saved project").click();
+  await chooseProjectFile(page);
   await (
     await pick
   ).setFiles({

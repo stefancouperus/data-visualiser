@@ -4,7 +4,7 @@ import {
   selectSurveyQuestions,
   openSurveyImportSettings,
 } from "./exploration-helpers.js";
-import { backupContents } from "./backup-helpers.js";
+import { backupContents, chooseProjectFile } from "./backup-helpers.js";
 import { test, expect } from "@playwright/test";
 import { zipSync, strToU8 } from "fflate";
 async function upload(page, route, name, data) {
@@ -892,7 +892,7 @@ test("portable download reopens from the start screen with optional bot memory",
   const bytes = await save();
   await page.goto("/");
   const picker = page.waitForEvent("filechooser");
-  await btn("Open a saved project").click();
+  await chooseProjectFile(page);
   await (
     await picker
   ).setFiles({
@@ -1023,7 +1023,7 @@ test("figure styles preview the current data and survive comparison, export and 
   const data = await downloaded("Download project with data");
   await page.goto("/");
   const picked = page.waitForEvent("filechooser");
-  await btn("Open a saved project").click();
+  await chooseProjectFile(page);
   await (
     await picked
   ).setFiles({
@@ -2108,7 +2108,7 @@ test("two interviews share an approved inductive codebook, resume a bot draft an
     chunks.push(c);
   await page.goto("/");
   const reopen = page.waitForEvent("filechooser");
-  await btn("Open a saved project").click();
+  await chooseProjectFile(page);
   await (
     await reopen
   ).setFiles({

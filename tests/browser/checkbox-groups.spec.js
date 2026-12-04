@@ -1,3 +1,4 @@
+import { chooseProjectFile } from "./backup-helpers.js";
 import { expect, test } from "@playwright/test";
 import { makeTable } from "../../src/import.js";
 import { fresh } from "../../src/project.js";
@@ -51,9 +52,7 @@ test("a saved checkbox grouping asks for a single answer and keeps checkbox outc
   };
   await page.goto("/");
   const picker = page.waitForEvent("filechooser");
-  await page
-    .getByRole("button", { name: "Open a saved project", exact: true })
-    .click();
+  await chooseProjectFile(page);
   await (
     await picker
   ).setFiles({

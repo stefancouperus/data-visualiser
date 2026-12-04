@@ -2,7 +2,7 @@
 
 Visualising and interpreting your survey or interview data.
 
-[Open the student workspace](https://stefancouperus.github.io/data-visualiser/). Bring your own files or reopen a downloaded project. The visualisation workspace runs in the browser. Students enter their workshop code when using the Data bot.
+[Open the student workspace](https://stefancouperus.github.io/data-visualiser/). Bring your own files, paste an interview transcript or reopen a downloaded project. The visualisation workspace runs in the browser. Students enter their workshop code when using the Data bot.
 
 ## Use the workspace
 
@@ -30,7 +30,7 @@ With one interview in the comparison, **Spot patterns** reports which selected t
 
 In **Style and colours**, choose a style by its visible features, such as outlined bars or a dark heading. Each figure has its own palette. For line charts and ordered answer overlays, you can use one colour for all lines, choose a shared stroke and point symbol, or adjust individual lines. For example, give two lines the same blue colour and distinguish them with a solid stroke and a dashed stroke. The legend, saved visual and exported figure use your choices.
 
-Use **Download project with data** for a portable ZIP. On the start page, choose **Open a saved project** or drop the file there. The full project includes a dataset-specific bot activity record. Tick **Include full Data bot conversations** to save the questions and replies as well. Settings-only exports omit both. Older project downloads still open.
+Use **Download project with data** for a portable ZIP. On Home, expand **Open a saved project** below **Other file types**. Select **Choose project file** or drop the ZIP there. The full project includes a dataset-specific bot activity record. Tick **Include full Data bot conversations** to save the questions and replies as well. Settings-only exports omit both. Older project downloads still open.
 
 **Opening the Data bot.** Chat and bot-assisted tasks share a session in the same browser tab. If a task asks for the workshop course code, choose **Confirm code** to continue directly with that task. You can enter labels by hand and review saved suggestions without signing in. The unlocked panel opens with an optional research question or puzzle above the chat. Save it with the project, skip it for now, or start chatting immediately. **Help settings** lets you choose Contextual hints (the default), Help on request or Guided exploration. Hover or focus an option, or tap its question mark, for an explanation. The browser remembers your choice. **Chat tools** contains the current selection, extra actions and project activity.
 

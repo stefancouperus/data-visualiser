@@ -3,7 +3,7 @@ import { readFile } from "node:fs/promises";
 import { corpus } from "../../src/import.js";
 import { fresh } from "../../src/project.js";
 import { newView } from "../../src/analysis.js";
-import { backupContents, openBackup } from "./backup-helpers.js";
+import { backupContents, openBackup, chooseProjectFile } from "./backup-helpers.js";
 
 test("theme units and the new grouping survive staged edits and a project round trip", async ({
   page,
@@ -63,7 +63,7 @@ test("theme units and the new grouping survive staged edits and a project round 
     scope.getByRole("button", { name, exact: true });
   await page.goto("/");
   const picker = page.waitForEvent("filechooser");
-  await button(page, "Open a saved project").click();
+  await chooseProjectFile(page);
   await (
     await picker
   ).setFiles({

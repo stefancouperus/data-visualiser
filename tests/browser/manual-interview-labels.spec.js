@@ -1,5 +1,5 @@
 import { enterResearchGoal, openInterviewStep } from "./exploration-helpers.js";
-import { backupContents } from "./backup-helpers.js";
+import { backupContents, chooseProjectFile } from "./backup-helpers.js";
 import { test, expect } from "@playwright/test";
 import { fresh } from "../../src/project.js";
 import { corpus, texts } from "../../src/import.js";
@@ -13,7 +13,8 @@ const other = "The last bus was cancelled.";
 async function importFiles(page, files, button) {
   await page.goto("/");
   const chooser = page.waitForEvent("filechooser");
-  await page.getByRole("button", { name: button }).click();
+  if (button === "Open a saved project") await chooseProjectFile(page);
+  else await page.getByRole("button", { name: button }).click();
   await (await chooser).setFiles(files);
   if (button !== "Open a saved project") await enterResearchGoal(page);
   await expect(

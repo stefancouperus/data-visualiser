@@ -3,7 +3,7 @@ import { expect, test } from "@playwright/test";
 import { newView } from "../../src/analysis.js";
 import { makeTable } from "../../src/import.js";
 import { fresh } from "../../src/project.js";
-import { backupContents } from "./backup-helpers.js";
+import { backupContents, chooseProjectFile } from "./backup-helpers.js";
 
 const button = (page, name) => page.getByRole("button", { name, exact: true });
 const qsf = {
@@ -43,7 +43,8 @@ function survey(name) {
 }
 async function selectFile(page, label, name, contents) {
   const chooser = page.waitForEvent("filechooser");
-  await button(page, label).click();
+  if (label === "Open a saved project") await chooseProjectFile(page);
+  else await button(page, label).click();
   await (
     await chooser
   ).setFiles({
@@ -124,7 +125,7 @@ test("a different project in the same browser returns the first tab to Home with
   await second.goto("/");
   await expect(button(page, "Save visual")).toBeVisible(); // Home alone makes no claim.
   await open(second, b);
-  await expect(button(page, "Open a saved project")).toBeVisible();
+  await expect(page.getByText("Open a saved project", { exact: true })).toBeVisible();
   await expect(button(page, "Save visual")).toBeHidden();
   await expect(second.locator(".project-path")).toContainText("Libraries");
   await page.evaluate(() => window.history.back());

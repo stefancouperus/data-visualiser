@@ -1,5 +1,5 @@
 import { openInterviewStep } from "./exploration-helpers.js";
-import { backupContents } from "./backup-helpers.js";
+import { backupContents, chooseProjectFile } from "./backup-helpers.js";
 import { test, expect } from "@playwright/test";
 import { fresh } from "../../src/project.js";
 import { corpus, texts } from "../../src/import.js";
@@ -45,7 +45,7 @@ function project(lines = samples, established = true) {
 async function open(page, project) {
   await page.goto("/");
   const picker = page.waitForEvent("filechooser");
-  await button(page, "Open a saved project").click();
+  await chooseProjectFile(page);
   await (
     await picker
   ).setFiles({

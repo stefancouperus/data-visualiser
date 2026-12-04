@@ -1,9 +1,30 @@
+import { chooseProjectFile } from "./backup-helpers.js";
 import { expect, test } from "@playwright/test";
 import { fresh } from "../../src/project.js";
 import { makeTable } from "../../src/import.js";
 import { newView } from "../../src/analysis.js";
 
 const button = (page, name) => page.getByRole("button", { name, exact: true });
+
+test("Home offers saved projects below other file types in a separate disclosure", async ({ page }) => {
+  await page.goto("/");
+  const other = page.locator("details").filter({ has: page.getByText("Other file types", { exact: true }) });
+  const saved = page.locator("#project-drop");
+  const choose = button(page, "Choose project file");
+  await expect(page.locator("summary").filter({ hasText: /^(Other file types|Open a saved project)$/ })).toHaveText([
+    "Other file types",
+    "Open a saved project",
+  ]);
+  await expect(choose).toBeHidden();
+  await expect(page.getByText("Projects on this device", { exact: true })).toBeVisible();
+  await other.locator("summary").click();
+  await expect(choose).toBeHidden();
+  await saved.locator("summary").click();
+  await expect(choose).toBeVisible();
+  await other.locator("summary").click();
+  await expect(choose).toBeVisible();
+});
+
 async function openSurvey(page, name) {
   const d = makeTable([["Trip"], ["By train"], ["By bike"]], name);
   const view = newView(d);
@@ -16,7 +37,7 @@ async function openSurvey(page, name) {
     views: [view, { ...view }],
   };
   const picker = page.waitForEvent("filechooser");
-  await button(page, "Open a saved project").click();
+  await chooseProjectFile(page);
   await (
     await picker
   ).setFiles({

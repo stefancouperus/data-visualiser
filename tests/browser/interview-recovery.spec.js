@@ -1,4 +1,4 @@
-import { backupContents, openBackup } from "./backup-helpers.js";
+import { backupContents, openBackup, chooseProjectFile } from "./backup-helpers.js";
 import { test, expect } from "@playwright/test";
 import { fresh } from "../../src/project.js";
 import { corpus, texts } from "../../src/import.js";
@@ -32,9 +32,7 @@ function seed() {
 }
 async function openFile(page, data) {
   const picker = page.waitForEvent("filechooser");
-  await page
-    .getByRole("button", { name: "Open a saved project", exact: true })
-    .click();
+  await chooseProjectFile(page);
   await (
     await picker
   ).setFiles({

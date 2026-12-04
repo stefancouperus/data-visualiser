@@ -3,7 +3,7 @@ import { readFile } from "node:fs/promises";
 import { fresh } from "../../src/project.js";
 import { corpus } from "../../src/import.js";
 import { newView } from "../../src/analysis.js";
-import { backupContents } from "./backup-helpers.js";
+import { backupContents, chooseProjectFile } from "./backup-helpers.js";
 
 const button = (scope, name) =>
   scope.getByRole("button", { name, exact: true });
@@ -69,7 +69,7 @@ function project() {
 async function open(page, p = project()) {
   await page.goto("/");
   const pick = page.waitForEvent("filechooser");
-  await button(page, "Open a saved project").click();
+  await chooseProjectFile(page);
   await (
     await pick
   ).setFiles({

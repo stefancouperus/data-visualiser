@@ -1,3 +1,4 @@
+import { chooseProjectFile } from "./backup-helpers.js";
 import {
   openSurveyImportSettings,
   selectSurveyQuestions,
@@ -51,7 +52,7 @@ test("exported comparison names the filter on each panel, including a fitted mod
   };
   await page.goto("/");
   const file = page.waitForEvent("filechooser");
-  await page.getByRole("button", { name: "Open a saved project" }).click();
+  await chooseProjectFile(page);
   await (
     await file
   ).setFiles({

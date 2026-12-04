@@ -1,5 +1,5 @@
 import { test, expect } from "@playwright/test";
-import { backupContents } from "./backup-helpers.js";
+import { backupContents, chooseProjectFile } from "./backup-helpers.js";
 import { fresh } from "../../src/project.js";
 import { corpus, texts } from "../../src/import.js";
 import { newView } from "../../src/analysis.js";
@@ -46,7 +46,7 @@ async function openDocuments(
   };
   await page.goto("/");
   const file = page.waitForEvent("filechooser");
-  await button(page, "Open a saved project").click();
+  await chooseProjectFile(page);
   await (
     await file
   ).setFiles({

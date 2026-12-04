@@ -1,3 +1,4 @@
+import { chooseProjectFile } from "./backup-helpers.js";
 import { enterResearchGoal } from "./exploration-helpers.js";
 import { test, expect } from "@playwright/test";
 import { fresh } from "../../src/project.js";
@@ -140,7 +141,7 @@ test("a downloaded legacy cloud opens with the same theme and source as a word t
   };
   await page.goto("/");
   const pick = page.waitForEvent("filechooser");
-  await page.getByRole("button", { name: "Open a saved project" }).click();
+  await chooseProjectFile(page);
   await (
     await pick
   ).setFiles({

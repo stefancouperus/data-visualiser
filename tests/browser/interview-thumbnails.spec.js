@@ -1,3 +1,4 @@
+import { chooseProjectFile } from "./backup-helpers.js";
 import { expect, test } from "@playwright/test";
 import { fresh } from "../../src/project.js";
 import { corpus } from "../../src/import.js";
@@ -53,9 +54,7 @@ test("interview preview cards distinguish mentions, within-group shares and each
   };
   await page.goto("/");
   const chooser = page.waitForEvent("filechooser");
-  await page
-    .getByRole("button", { name: "Open a saved project", exact: true })
-    .click();
+  await chooseProjectFile(page);
   await (
     await chooser
   ).setFiles({

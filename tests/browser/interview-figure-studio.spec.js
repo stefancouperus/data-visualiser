@@ -1,3 +1,4 @@
+import { chooseProjectFile } from "./backup-helpers.js";
 import { thumbnail } from "./thumbnail-helpers.js";
 import { expect, test } from "@playwright/test";
 import { fresh } from "../../src/project.js";
@@ -65,7 +66,7 @@ function interviewProject() {
 async function open(page, project) {
   await page.goto("/");
   const picker = page.waitForEvent("filechooser");
-  await button(page, "Open a saved project").click();
+  await chooseProjectFile(page);
   await (
     await picker
   ).setFiles({

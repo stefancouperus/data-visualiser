@@ -2,7 +2,7 @@ import { test, expect } from "@playwright/test";
 import { makeTable, corpus } from "../../src/import.js";
 import { fresh } from "../../src/project.js";
 import { newView } from "../../src/analysis.js";
-import { openBackup } from "./backup-helpers.js";
+import { openBackup, chooseProjectFile } from "./backup-helpers.js";
 import { readFile } from "node:fs/promises";
 
 const button = (scope, name) =>
@@ -19,7 +19,7 @@ async function open(page, data, views, settings = {}) {
   };
   await page.goto("/");
   const chooser = page.waitForEvent("filechooser");
-  await button(page, "Open a saved project").click();
+  await chooseProjectFile(page);
   await (
     await chooser
   ).setFiles({

@@ -1,4 +1,4 @@
-import { backupContents } from "./backup-helpers.js";
+import { backupContents, chooseProjectFile } from "./backup-helpers.js";
 import { test, expect } from "@playwright/test";
 import { makeTable } from "../../src/import.js";
 import { fresh } from "../../src/project.js";
@@ -24,7 +24,7 @@ async function openSurvey(page, name) {
     views: [view, { ...view }],
   };
   const file = page.waitForEvent("filechooser");
-  await button(page, "Open a saved project").click();
+  await chooseProjectFile(page);
   await (
     await file
   ).setFiles({
